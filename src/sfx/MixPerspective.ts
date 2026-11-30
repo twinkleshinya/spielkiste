@@ -1,6 +1,7 @@
 import type { AudioAsset, SoundEvent, SoundPlacement, SfxRun } from "./models.js";
 import { round } from "./models.js";
 import { isCharacterVocal } from "./ClipEdit.js";
+import { isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 
 type Importance = "key" | "support" | "detail";
@@ -13,6 +14,25 @@ export function isOrdinaryFootstep(event: SoundEvent | undefined, asset?: Pick<A
   return /foot.?step|footfall|(?:^|[_\s])step(?:[_\s]|$)|脚步|行走|走路|普通迈步/i.test(action)
     || /foot.?step|footfall|脚步/i.test([event.query,asset?.fileName].join(" "));
 }
+export function planFootstepGain(asset: Pick<AudioAsset,"rmsDb"|"peakDb">) {
+  const policy=SFX_WORKFLOW.mix.footsteps;
+  if(asset.rmsDb===undefined) return { gainDb: policy.fallbackGainDb, evidence: {
+    targetRmsDb: policy.targetRmsDb, appliedGainDb: policy.fallbackGainDb,
+    maxBoostLimited:false, peakLimited:false, fallback:true
+  } };
+  const rawGain=policy.targetRmsDb-asset.rmsDb;
+  const boostLimited=rawGain>policy.maxBoostDb;
+  const cappedBoost=Math.min(rawGain,policy.maxBoostDb);
+  const peakGain=asset.peakDb===undefined?Infinity:policy.peakCeilingDb-asset.peakDb;
+  const peakLimited=cappedBoost>peakGain;
+  const gainDb=round(Math.max(-60,Math.min(6,cappedBoost,peakGain)));
+  return { gainDb, evidence: {
+    sourceRmsDb:asset.rmsDb, sourcePeakDb:asset.peakDb, targetRmsDb:policy.targetRmsDb,
+    appliedGainDb:gainDb, appliedRmsDb:round(asset.rmsDb+gainDb),
+    appliedPeakDb:asset.peakDb===undefined?undefined:round(asset.peakDb+gainDb),
+    maxBoostLimited:boostLimited, peakLimited, fallback:false
+  } };
+}
 export function isScreenOrBed(event: SoundEvent | undefined, p: Pick<SoundPlacement,"category">) {
   return ["music","ambience"].includes(p.category) || /^(?:ui|hud)$/i.test(event?.actor || "") || /^(?:ui|hud)_/i.test(event?.type || "");
 }
@@ -21,6 +41,7 @@ export function trustedDistance(distance: SoundEvent["distance"]) {
 }
 export function mixImportance(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset,"fileName">): Importance {
   if (p.role === "texture" || p.role === "tail") return "detail";
+  if (event && isDecorativeNonContactMaterialAsset(event, asset || { fileName: "" })) return "detail";
   // A mislabeled minor layer must not bury an actual vocal warning or held charge.
   if (isCharacterVocal(event,p,asset) || /warning|telegraph|charge|charging|预警|蓄力|充能/i.test(event?.type || "")) return "key";
   // Ordinary movement is supporting texture even when the vision model marks

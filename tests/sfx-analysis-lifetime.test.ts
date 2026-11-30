@@ -7,6 +7,14 @@ import os from "node:os";
 import path from "node:path";
 import {SfxService} from "../src/sfx/SfxService.js";
 import {SfxVideoAnalyzer} from "../src/sfx/SfxVideoAnalyzer.js";
+import {analyzeTemporal} from "../src/sfx/TemporalAnalysis.js";
+
+export async function testLongVideoCanBeginWindowedAnalysis() {
+  let sampled=false;
+  const media:any={sampleFrames:async()=>{sampled=true;throw new Error("sampling reached");}};
+  await assert.rejects(analyzeTemporal("long-video",601,"unused",media,{analyzeFrames:async()=>({events:[]})}),/sampling reached/);
+  assert.equal(sampled,true,"a video longer than five minutes must reach frame extraction rather than a duration veto");
+}
 
 export async function testAnalysisCanProgressPastThirtyMinutes(){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"spielkiste-long-analysis-"));

@@ -1,7 +1,7 @@
 import { AudioLibraryIndexer } from "./AudioLibraryIndexer.js";
 import { AudioLibraryIndex, SoundEvent } from "./models.js";
 import { LayerPlanner } from "./LayerPlanner.js";
-import { assetNameAdvice, isChargeSustain, isLoopAsset } from "./AssetIntent.js";
+import { assetNameAdvice, isChargeSustain, isLoopAsset, isStaticIdleEvent, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { diverseCandidates } from "./CandidateDiversity.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import {keywordPreferencesFor,preferredSearchQuery} from "./LibraryPreferences.js";
@@ -11,6 +11,17 @@ import {taskCheckpoint} from './TaskControl.js';
 /** Populate semantic candidates for every event while keeping ambience as its own layer. */
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
+  // A static idle pose with no visible motion is context only. Clear breathing,
+  // chest movement, hair or cloth motion remains eligible and is mixed as detail
+  // or support according to the visual importance returned by Gemini.
+  if (isStaticIdleEvent(event)) { event.layers=[]; event.candidates=[]; return event; }
+  const idleText = `${event.type} ${event.description || ""} ${event.query || ""}`;
+  if (/(呼吸|喘息|breath|breathing|chest.*(?:rise|fall))/i.test(idleText)) {
+    event.query = `breathing body idle ${event.query || event.description || ""}`;
+  }
+  if (isNonContactBodyMovement(event)) {
+    event.query = `restrained body movement whoosh ${event.query || event.description || ""}`;
+  }
   if (event.evidence?.startsWith("密集帧未确认接触")) { event.layers = []; event.candidates = []; return event; }
   const indexer = new AudioLibraryIndexer();
   const planner = new LayerPlanner();
@@ -28,7 +39,8 @@ export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex)
     const eligible = index.assets;
     const rank = (results: ReturnType<AudioLibraryIndexer["search"]>) => results.map(r => {
       const advice = assetNameAdvice(event, layer.role, r.asset);
-      return { ...r, score: Math.max(.001, r.score + advice.score), reason: `${r.reason}${advice.warnings.length ? `；${advice.warnings.join("；")}` : ""}` };
+      const decorativePenalty = isDecorativeNonContactMaterialAsset(event, r.asset) ? -14 : 0;
+      return { ...r, score: Math.max(.001, r.score + advice.score + decorativePenalty), reason: `${r.reason}${decorativePenalty ? "；材质证据不足，仅作低权重点缀" : ""}${advice.warnings.length ? `；${advice.warnings.join("；")}` : ""}` };
     }).sort((a,b) => b.score-a.score);
     let results = rank(indexer.search(index, layer.query, 30,event));
     if (isChargeSustain(event)) {

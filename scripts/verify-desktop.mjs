@@ -7,12 +7,25 @@ const exec=promisify(execFile);
 const root=path.resolve('.output/desktop-acceptance',String(Date.now())),workspace=path.join(root,'workspace'),release=process.env.SPIELKISTE_TEST_EXE?path.dirname(path.resolve(process.env.SPIELKISTE_TEST_EXE)):path.resolve('.output/desktop-release/win-unpacked');
 await fs.mkdir(workspace,{recursive:true});await fs.rm(path.join(workspace,'desktop-smoke.json'),{force:true});
 const launchEnv={...process.env,SPIELKISTE_DATA_DIR:workspace,SPIELKISTE_SMOKE_HOLD:'1'};
+if(process.argv.includes('--ai')) {
+ const original=process.env.SFX_AI_CONFIG_PATH||(process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'Spielkiste','ai-config.json'):path.join(process.env.USERPROFILE||'','.spielkiste','ai-config.json'));
+ const isolated=path.join(workspace,'isolated-ai','ai-config.json');
+ await fs.mkdir(path.dirname(isolated),{recursive:true});
+ try{await fs.copyFile(original,isolated);}catch(error){if(error.code!=='ENOENT')throw error;}
+ launchEnv.SFX_AI_CONFIG_PATH=isolated;
+}
+if(!process.argv.includes('--ai')) {
+ for(const key of Object.keys(launchEnv))if(key.startsWith('SFX_CCSWITCH_')||key==='SFX_USE_CCSWITCH')delete launchEnv[key];
+ launchEnv.SFX_AI_CONFIG_PATH=path.join(workspace,'clean-user','ai-config.json');
+ launchEnv.CODEX_HOME=path.join(workspace,'clean-user','.codex');
+}
 const executable=process.env.SPIELKISTE_TEST_EXE||path.join(release,'Spielkiste.exe');
 const child=spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0'],{windowsHide:true,stdio:'ignore',env:launchEnv});
 const report={started:new Date().toISOString(),checks:[]};
+let launchError,exitCode;child.on('error',error=>{launchError=error;});child.on('exit',code=>{exitCode=code;});
 let boot;
 try{
- for(let i=0;i<240;i++){try{boot=JSON.parse(await fs.readFile(path.join(workspace,'desktop-smoke.json'),'utf8'));break;}catch{await new Promise(resolve=>setTimeout(resolve,500));}}
+ for(let i=0;i<240;i++){if(launchError)throw launchError;if(exitCode!==undefined)throw new Error(`Packaged app exited before ready (${exitCode})`);try{boot=JSON.parse(await fs.readFile(path.join(workspace,'desktop-smoke.json'),'utf8'));break;}catch{await new Promise(resolve=>setTimeout(resolve,500));}}
  assert.ok(boot?.ready,'packaged desktop UI starts');assert.equal(boot.packaged,true);assert.equal(boot.nativeFolderPicker,true,'native folder picker is exposed by the sandboxed preload');report.checks.push('packaged UI, backend startup and native folder picker bridge');report.port=boot.port;
  const base=`http://127.0.0.1:${boot.port}`;
  async function api(url,body){const response=await fetch(base+url,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const value=await response.json();if(!response.ok)throw new Error(`${url}: ${JSON.stringify(value)}`);return value;}
@@ -20,6 +33,10 @@ try{
  const health=await api('/api/sfx/health');for(const capability of ['described-event-inline-feedback','generation-without-fixed-deadlines','completion-after-final-save','task-pause-resume-terminate','bounded-creative-context','supplement-scoped-requirements-and-coverage'])assert.ok(health.capabilities.includes(capability),capability);report.checks.push('latest described-event feedback, unlimited generation, task controls, bounded model context, supplement scope and coverage, final-save status');
  for(const route of ['/sfx','/sfx.js','/sfx-git.js','/sfx-clip-edit.js','/sfx-asset-exclusions.js','/WorkflowPolicy.js','/assets/spielkiste.ico','/api/sfx/workflow/guide','/api/sfx/workflow/bundle'])assert.equal((await fetch(base+route)).status,200,route);
  report.checks.push('static resources, icon, internal workflow resources');
+ for(const route of ['/sfx-three-compare.html','/sfx-method-review.html','/spielkiste-design-preview.html'])assert.equal((await fetch(base+route)).status,404,`private development page omitted: ${route}`);
+ const workflow=await api('/api/sfx/workflow');report.workflowVersion=workflow.profile.version;
+ assert.equal(workflow.profile.version,'1.0.13');assert.equal('maxVideoSeconds' in workflow.profile.timing,false);
+ report.checks.push('current workflow, no fixed video duration cap, private historical pages excluded');
  assert.deepEqual(await api('/api/sfx/projects'),[]);assert.equal((await api('/api/sfx/git-config')).configured,false);report.checks.push('fresh user contains no private projects or Git settings');
  const runtime=boot.runtime,ffmpeg=path.join(runtime,'ffmpeg.exe'),ffprobe=path.join(runtime,'ffprobe.exe'),git=path.join(runtime,'git/cmd/git.exe');
  const tools={};for(const [name,binary,args] of [['ffmpeg',ffmpeg,['-version']],['ffprobe',ffprobe,['-version']],['git',git,['--version']]])tools[name]=(await exec(binary,args,{windowsHide:true})).stdout.split(/\r?\n/)[0];report.tools=tools;report.checks.push('bundled FFmpeg, FFprobe, Git execute');
@@ -83,6 +100,7 @@ try{
   report.checks.push(`native REAPER ${channelMode}, WAV 24-bit 44100 Hz verified by FFprobe`);
  }
  const ai=await api('/api/sfx/ai-config');report.ai={configured:ai.configured,ready:ai.ready,model:ai.model,source:ai.source};
+ if(!process.argv.includes('--ai')){assert.equal(ai.configured,false);assert.equal(ai.ready,false);report.checks.push('clean user has no AI credentials or inherited connection readiness');}
  if(process.argv.includes('--ai')){const test=await api('/api/sfx/ai-config/test',{});assert.equal(test.ok,true);assert.equal(test.model,ai.model);report.ai.test={ok:test.ok,model:test.model,capabilities:test.capabilities,elapsedMs:test.elapsedMs};report.checks.push('actual configured Gemini image and audio connection');}
  report.ok=true;
 }catch(error){report.ok=false;report.error=error.stack;throw error;}

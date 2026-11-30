@@ -30,6 +30,8 @@
 | REAPER只输入工程名、有待更新的修改 | 自动补.rpp且不重复已有后缀；名称模式打包独立媒体工程。暂存未应用时导出提示先更新，不暗中渲染。见testReaperNamesWithoutExtension、testReaperUiAcceptsNamesAndNeverRendersEdits |
 | 工作台呈现 | 不展示技能包、技能文档或下载入口；内部技能继续使用。见simple-edit-verification浏览器证据 |
 | 远处Boss吼叫、捶胸，同时有脚步和碎屑 | 远处主体相对近处衰减，仍明显高于远处细节；普通脚步接触不因impact类别被保护为前景。见testDistanceMixHierarchy |
+| 清晰呼吸/待机动作与高权重攻击同屏 | 呼吸、身体起伏或衣物动作有画面证据时保留为detail/support；待机成为画面主体时可提高；与攻击、预警、吼叫重叠时自动避让，不能压住主线。无明显动作的静止待机不生成前景拟音。见testIdleBreathingAndMaterialEvidenceAreLayered |
+| 非接触动作出现铠甲、金属、链条或叮当候选 | 没有明确材质证据时保留候选但降为detail点缀；画面明确显示摩擦/接触时允许按support/key提升，不能一律硬拒绝或一律放大。见testIdleBreathingAndMaterialEvidenceAreLayered |
 | 远处Boss投出的石头落在玩家身旁 | 起手/吼叫在远处，命中按实际近处落点；30FPS复核可纠正distance，纯校时不抹掉已有依据。见testDistanceAnalysisAndPersistence |
 | 所有声源都在远景，总线自动归一 | 距离余量降低有效目标，线性总线保留远近关系，实际输出远景更轻；不是一律补到−20LUFS。见真实FFmpeg testDistanceRenderedHeadroom |
 | 未知距离、置信度不足、UI或音乐 | 未知保持中性并标复核；UI/音乐/环境底床不继承Boss距离，不能编造米数。见testDistanceMixHierarchy |
@@ -45,7 +47,7 @@ python -X utf8 C:/Users/jiangxy2/.codex/skills/.system/skill-creator/scripts/qui
 
 本轮独立子代理调用没有收到工具提供的任务正文，未取得有效的“有/无skill”新上下文对照，不能声称已通过此类模型遵从性评估；此处报告的通过项仅是元数据、运行行为与浏览器/媒体证据。后续若测试环境支持，可用表中情景盲测独立执行者。
 
-| 点击本机目录选择、取消或路径不可读 | 页面内列一级目录，取消恢复操作，失败可改路径；不会等待失效的后台系统弹窗。见testLocalFolderBrowserApi及library-priority-verification浏览器证据 |
+| 点击本机目录选择、取消或路径不可读 | 桌面版使用 Windows 原生 openDirectory，网页版由本机 helper 打开系统窗口；取消后恢复操作，失败可粘贴完整路径。目录属于服务所在电脑。见 testNativeFolderSelection、testBrowserFolderSelectionExplainsSystemPathLimit 及文件夹桥接回归 |
 | 总库和优先子目录/外部目录 | 相关性优先、有界路径加分，重叠取max，外部目录懒索引、来源校验接受显式指定目录；配置进入保存/导出/Gemini依据。见testLibraryPathRanking、testLibraryPreferenceIndexAndFork、testGeminiReceivesLibraryPreference |
 
 | 描述栏或声音要求写“只要叫声” | Gemini提取同等约束，常规分析后逐窗复核，移除其他动作/环境/音乐，补定位遗漏发声；候选明确符合描述才启用，模型失败无规则兜底。见testDescriptionConstraints |

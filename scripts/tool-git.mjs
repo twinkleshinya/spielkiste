@@ -20,7 +20,8 @@ export async function sourceFiles(root){
  for(const skill of skillNames)await walk(`.agents/skills/${skill}`);
  await walk(guideAssets);
  for(const name of [...rootFiles,...scriptNames.map(name=>`scripts/${name}`),...guideFiles]){try{if((await fs.stat(path.join(root,name))).isFile())files.push(name);}catch{}}
- return files.filter(name=>name!=='src/ui/public/spielkiste-design-preview.html').sort();
+ const localOnly=new Set(['src/ui/public/spielkiste-design-preview.html','src/ui/public/sfx-three-compare.html','src/ui/public/sfx-method-review.html']);
+ return files.filter(name=>!localOnly.has(name)).sort();
 }
 export class ToolCodeGit {
  constructor(root,options={}){this.root=path.resolve(root);this.mirror=path.resolve(options.mirror||path.join(root,'.output/tool-code-git'));this.allowLocal=!!options.allowLocal;this.repository=options.repository;}

@@ -27,7 +27,7 @@ function crc32(buffer:Buffer) {
 /** Store-only ZIP of explicitly allowed skill files; no workspace enumeration or credentials. */
 export async function workflowBundle() {
   const entries:{name:string;data:Buffer}[]=[];
-  for(const skill of WORKFLOW_SKILLS) for(const file of ["SKILL.md","agents/openai.yaml",...(skill.id==="video-sfx-workflow"?["scripts/run.mjs","references/reference-v6.md","references/acceptance-scenarios.md"]:[])]) {
+  for(const skill of WORKFLOW_SKILLS) for(const file of ["SKILL.md","agents/openai.yaml",...(skill.id==="video-sfx-workflow"?["scripts/run.mjs","references/reference-v6.md","references/acceptance-scenarios.md","references/professional-mix-hierarchy.md"]:[])]) {
     entries.push({name:`.agents/skills/${skill.id}/${file}`,data:await fs.readFile(path.join(skillRoot(),skill.id,file))});
   }
   entries.push({name:"workflow-profile.json",data:Buffer.from(JSON.stringify(workflowResources(),null,2))});

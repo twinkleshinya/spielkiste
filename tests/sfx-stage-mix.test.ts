@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { fitsAssetIntent } from "../src/sfx/AssetIntent.js";
+import { fitsAssetIntent, isStaticIdleEvent, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "../src/sfx/AssetIntent.js";
 import { planEventCandidates } from "../src/sfx/CandidatePlanner.js";
 import { createPlacements } from "../src/sfx/PlacementEngine.js";
 import { AudioAsset, EventSchema } from "../src/sfx/models.js";
@@ -13,6 +13,7 @@ import { readConfig } from "../src/sfx/CcSwitchVisionProvider.js";
 import { LayerPlanner } from "../src/sfx/LayerPlanner.js";
 import { planAllEventCandidates } from "../src/sfx/CandidatePlanner.js";
 import { buildWorkflowReport } from "../src/sfx/WorkflowReport.js";
+import { mixImportance } from "../src/sfx/MixPerspective.js";
 
 const asset = (id: string, fileName: string, duration = 2): AudioAsset => ({ id, fileName, relativePath: fileName,
   path: fileName, size: 100, mtimeMs: 1, tags: [], usable: true, duration, onset: 0, rmsDb: -24, peakDb: -6 });
@@ -51,6 +52,58 @@ export function testFilenameStageConstraints() {
   const castFallback = cue({ ...cast, layers: undefined, candidates: [] });
   planEventCandidates(castFallback, { version: 1, root: ".", generatedAt: "now", assets: [genericMagic], warnings: [] });
   assert.equal(castFallback.candidates[0]?.assetId, "magic", "cast intent must also retrieve semantic magic material without a literal cast token");
+}
+
+export function testStaticIdleAndBodyMovementAvoidMetallicFoley() {
+  const idle = cue({ id: "idle", type: "player_idle", phase: "sustain", actor: "player", category: "foley",
+    description: "玩家原地静止待机，画面没有明显身体动作", query: "idle", start: 0, end: 4 });
+  assert.equal(isStaticIdleEvent(idle), true, "a static idle pose must not create a heavy foley cue");
+  const movement = cue({ id: "movement", type: "boss_move", phase: "preparation", actor: "boss", category: "foley",
+    description: "Boss抬起手臂但没有接触地面", query: "arm cloth rustle", start: .5, end: 1.5 });
+  assert.equal(isNonContactBodyMovement(movement), true, "non-contact body movement needs a restrained movement cue");
+  assert.equal(fitsAssetIntent(movement, "foley", asset("armor", "Play_PLYR_Movement_Armor_Rustle.wav")), true,
+    "material candidates must remain available for visual/audio review when the frame does not explicitly rule them out");
+  assert.equal(fitsAssetIntent(movement, "foley", asset("whoosh", "giant_body_movement_whoosh.wav")), true);
+}
+
+export function testIdleBreathingAndMaterialEvidenceAreLayered() {
+  const visibleBreathing = cue({ id: "visible-breathing", type: "boss_idle", phase: "sustain", actor: "boss", category: "foley",
+    description: "Boss待机时胸口明显起伏，呼吸动作清晰可见", query: "visible breathing body movement", importance: "support", start: 0, end: 3 });
+  assert.equal(isStaticIdleEvent(visibleBreathing), false, "明显呼吸属于可表达的画面动作");
+  const quietIdle = cue({ id: "quiet-idle", type: "boss_idle", phase: "sustain", actor: "boss", category: "foley",
+    description: "Boss原地静止待机，没有明显身体动作", query: "idle", importance: "detail", start: 0, end: 3 });
+  assert.equal(isStaticIdleEvent(quietIdle), true, "没有明显动作的静止待机仍不应生成前景拟音");
+  const armorVisible = cue({ id: "armor-visible", type: "boss_move", phase: "preparation", actor: "boss", category: "foley",
+    description: "Boss抬臂时肩甲与金属护甲明显摩擦，铠甲接触清晰可见", query: "armor metal movement", importance: "support" });
+  const armor = asset("armor-visible", "Play_Boss_Armor_Clank.wav");
+  assert.equal(fitsAssetIntent(armorVisible, "foley", armor), true, "画面明确出现铠甲摩擦时允许金属素材");
+  assert.equal(isDecorativeNonContactMaterialAsset(armorVisible, armor), false, "有明确材质证据时不应把金属降为装饰");
+  const ambiguousMetal = cue({ id: "ambiguous-metal", type: "boss_move", phase: "preparation", actor: "boss", category: "foley",
+    description: "Boss抬臂但画面看不清是否有铠甲接触", query: "body movement", importance: "detail" });
+  const clank = asset("clank", "metal_chain_clank.wav");
+  assert.equal(fitsAssetIntent(ambiguousMetal, "foley", clank), true, "没有明确排除金属时不能把候选彻底删掉");
+  assert.equal(isDecorativeNonContactMaterialAsset(ambiguousMetal, clank), true, "证据不足的金属候选应只作为低权重点缀");
+  const decorativePlacement = { category: "foley" as const, role: "foley" as const } as any;
+  assert.equal(mixImportance(ambiguousMetal, decorativePlacement, clank), "detail", "证据不足的金属层在混音中必须降为细节层");
+  const breathingAssets = [asset("breath", "monster_breathing_loop.wav", 3), clank];
+  const breathingIndex = { version: 1 as const, root: ".", generatedAt: "now", warnings: [], assets: breathingAssets };
+  planEventCandidates(visibleBreathing, breathingIndex);
+  assert.ok(visibleBreathing.candidates.some(c => c.assetId === "breath"), "明显呼吸事件必须保留可选素材");
+  planEventCandidates(quietIdle, breathingIndex);
+  assert.equal(quietIdle.candidates.length, 0, "没有明显动作的待机不应生成贴片候选");
+}
+
+export function testNonContactMovementWithUnknownLevelStaysSubtle() {
+  const movement = cue({ id: "movement-level", type: "boss_move", phase: "preparation", actor: "boss", category: "foley",
+    description: "Boss抬臂但尚未接触地面", query: "restrained body movement whoosh", importance: "support",
+    start: .7, end: 1.4, candidates: [{ assetId: "move", score: 1, reason: "body movement" }] });
+  const source = asset("move", "clo_arm_str.wav");
+  delete source.rmsDb;
+  delete source.peakDb;
+  const placement = createPlacements([movement], [source], 4)[0];
+  assert.ok(placement.gainDb <= -20, "unmeasured non-contact movement must use a restrained fallback gain");
+  const mixed = planAutoMix({ duration: 4, events: [movement], assets: [source], placements: [placement] });
+  assert.ok(mixed.placements[0].gainDb <= -20, "auto mix must keep unmeasured non-contact movement behind the action");
 }
 
 export function testNaturalOneShotTails() {
@@ -128,6 +181,30 @@ export function testOrdinaryFootstepsStaySecondary() {
   assert.equal(isForeground(landing,createPlacements([landing],assets,6)[0],assets[1]),true,"a genuine key landing remains eligible for foreground");
   const bossStep=cue({...step,id:'boss-step',type:'boss_footstep',description:'Boss普通迈步',query:'footstep'});
   assert.equal(isForeground(bossStep,createPlacements([bossStep],assets,6)[0],assets[1]),false,"actor prefixes must not bypass ordinary-footstep handling");
+}
+
+export function testFootstepGainFollowsMeasuredLoudness() {
+  const step = cue({ id: "measured-step", type: "footstep", phase: "contact", category: "foley", actor: "player",
+    importance: "detail", start: 1, end: 1.2, description: "角色普通脚步", query: "player footstep",
+    candidates: [{ assetId: "step", score: 1, reason: "name" }] });
+  const quiet = asset("step", "player_footstep_quiet.wav");
+  quiet.rmsDb = -60; quiet.peakDb = -52;
+  const quietPlacement = createPlacements([step], [quiet], 4)[0];
+  assert.ok(quietPlacement.gainDb <= 3, "极低 RMS 的普通脚步不能被抬成前景声");
+  assert.equal((quietPlacement as any).mixEvidence.maxBoostLimited, true, "应记录脚步最大提升限制");
+  assert.ok((quietPlacement as any).mixEvidence.appliedRmsDb <= -57, "最大提升后仍应保持在细节层");
+
+  const loud = asset("step", "player_footstep_loud.wav");
+  loud.rmsDb = -30; loud.peakDb = -1;
+  const loudPlacement = createPlacements([step], [loud], 4)[0];
+  assert.ok(loudPlacement.gainDb <= -23, "本身很响的脚步必须被压低并满足峰值上限");
+  assert.equal((loudPlacement as any).mixEvidence.peakLimited, true, "应记录脚步峰值限制");
+
+  const unmeasured = asset("step", "player_footstep_unmeasured.wav");
+  delete unmeasured.rmsDb; delete unmeasured.peakDb;
+  const fallbackPlacement = createPlacements([step], [unmeasured], 4)[0];
+  assert.ok(fallbackPlacement.gainDb <= -34, "没有测量数据时应使用保守回退增益");
+  assert.equal((fallbackPlacement as any).mixEvidence.fallback, true, "应记录使用了回退增益");
 }
 
 export async function testAutoMixFork() {

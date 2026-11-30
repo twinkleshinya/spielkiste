@@ -58,6 +58,7 @@ export const PlacementSchema = z.object({
   fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),
   category: CategorySchema, enabled: z.boolean(), loop: z.boolean().optional(),
   sourceEdit: z.object({ assetId: z.string(), sourceOffset: z.number().nonnegative(), duration: z.number().positive(), basis: z.enum(["gemini-audio", "local-bounded", "manual"]), reason: z.string().max(2000) }).optional(),
+  mixEvidence: z.object({ sourceRmsDb: z.number().optional(), sourcePeakDb: z.number().optional(), targetRmsDb: z.number(), appliedGainDb: z.number(), appliedRmsDb: z.number().optional(), appliedPeakDb: z.number().optional(), maxBoostLimited: z.boolean(), peakLimited: z.boolean(), fallback: z.boolean() }).optional(),
   perspective: PerspectiveSchema.optional()
 });
 export type SoundPlacement = z.infer<typeof PlacementSchema>;
@@ -87,6 +88,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   originalMuted:z.boolean().optional(),
   sourceReview: z.object({model:z.string(),status:z.enum(["skipped","complete","partial","fallback"]),reviewed:z.number().int().nonnegative()}).optional(),
   mixReport: z.object({ workflow: z.string(), extendedTails: z.number(), naturalTailClips: z.number().optional(), adjustedClips: z.number(), peakConcurrency: z.number(), duckWindows: z.number(), targetLufs: z.number(), truePeakDb: z.number(), measuredLufs: z.number().nullable().optional(), measuredTruePeakDb: z.number().nullable().optional(),
+    footsteps:z.object({measured:z.number().int().nonnegative(),maxBoostLimited:z.number().int().nonnegative(),peakLimited:z.number().int().nonnegative(),fallback:z.number().int().nonnegative()}).optional(),
     perspective:z.object({workflow:z.literal("visual-distance-priority-v1"),knownClips:z.number(),attenuatedClips:z.number(),unknownClips:z.number(),exemptClips:z.number(),lockedClips:z.number(),energyReserveDb:z.number(),baseTargetLufs:z.number()}).optional(),
     mastering:z.enum(["linear-distance-headroom","loudnorm-two-pass","peak-only"]).optional()
   }).optional(),

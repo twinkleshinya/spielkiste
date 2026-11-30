@@ -1,11 +1,26 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {accessSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const root=path.resolve('.output/desktop-runtime');
 await fs.mkdir(root,{recursive:true});
+function locate(name) {
+  const configured=process.env[`${name.toUpperCase()}_PATH`];
+  if (configured) return configured;
+  const existing=path.join(root,`${name}.exe`);
+  try { accessSync(existing); return existing; } catch {}
+  const candidates=[
+    path.join(process.env.LOCALAPPDATA||'', 'Microsoft','WinGet','Packages','Gyan.FFmpeg_Microsoft.Winget.Source_8wekyb3d8bbwe','ffmpeg-8.1.1-full_build','bin',`${name}.exe`),
+    path.join(process.env.ProgramFiles||'', 'ffmpeg','bin',`${name}.exe`),
+    path.join(process.env.ProgramFiles||'', 'FFmpeg','bin',`${name}.exe`)
+  ];
+  for(const candidate of candidates){try { accessSync(candidate); return candidate; } catch {}}
+  try { return execFileSync(process.platform==='win32'?'where.exe':'which',[`${name}.exe`],{encoding:'utf8'}).trim().split(/\r?\n/)[0]; }
+  catch { throw new Error(`找不到 ${name}.exe。请设置 ${name.toUpperCase()}_PATH，或把 FFmpeg 安装到系统 PATH。`); }
+}
 for (const name of ['ffmpeg','ffprobe']) {
-  const binary=process.env[`${name.toUpperCase()}_PATH`] || execFileSync('where.exe',[`${name}.exe`],{encoding:'utf8'}).trim().split(/\r?\n/)[0];
+  const binary=locate(name);
   await fs.copyFile(binary,path.join(root,`${name}.exe`));
   const distribution=path.dirname(path.dirname(binary));
   for(const file of ['LICENSE','LICENSE.txt','README.txt']) {

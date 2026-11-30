@@ -1,9 +1,9 @@
 import type { AudioAsset, SfxRun, SoundEvent, SoundPlacement } from "./models.js";
-import { isChargeSustain } from "./AssetIntent.js";
+import { isChargeSustain, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { round } from "./models.js";
 import { edgeFades, planSourceEdit, isCharacterVocal } from "./ClipEdit.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
-import { isOrdinaryFootstep, mixImportance, planPerspective, perspectiveSummary } from "./MixPerspective.js";
+import { isOrdinaryFootstep, mixImportance, planFootstepGain, planPerspective, perspectiveSummary } from "./MixPerspective.js";
 export { isCharacterVocal } from "./ClipEdit.js";
 
 export type DuckWindow = { start: number; full: number; hold: number; end: number };
@@ -51,11 +51,16 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     if(!options.preserveLevels && !preservePlacement) {
     const target = targetLevel(event, p, a);
     const footstep=isOrdinaryFootstep(event,a);
-    const gain = a.rmsDb === undefined ? footstep ? SFX_WORKFLOW.mix.footsteps.fallbackGainDb : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb;
+    const decorativeMaterialPenalty = isDecorativeNonContactMaterialAsset(event, a) ? -6 : 0;
+    const footstepPlan=footstep ? planFootstepGain(a) : undefined;
+    const gain = footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
     const peakCeiling = footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : isForeground(event, p, a) ? -6 : -11;
     const baseGain=Math.max(-60, Math.min(6, gain, peakCeiling - (a.peakDb ?? 0)));
     const perspective=planPerspective(event,p,a);
     p.gainDb = round(Math.max(-60,baseGain+perspective.distanceGainDb));
+    if(footstepPlan) p.mixEvidence={...footstepPlan.evidence,appliedGainDb:p.gainDb,
+      ...(footstepPlan.evidence.appliedRmsDb!==undefined?{appliedRmsDb:round(footstepPlan.evidence.appliedRmsDb+perspective.distanceGainDb)}:{}),
+      ...(footstepPlan.evidence.appliedPeakDb!==undefined?{appliedPeakDb:round(footstepPlan.evidence.appliedPeakDb+perspective.distanceGainDb)}:{})};
     p.perspective={...perspective,distanceGainDb:round(p.gainDb-baseGain)};
     }
     if(!options.preserveSourceEdits && !preservePlacement)Object.assign(p, edgeFades(p.duration, p.sourceOffset+p.duration < (a.duration ?? Infinity)-.001, p.fadeIn, p.fadeOut));
@@ -83,9 +88,11 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     peakConcurrency = Math.max(peakConcurrency, placements.filter(p => audible(p) && !["music","ambience"].includes(p.category) && p.start <= time && p.start + p.duration > time).length);
   }
   const perspective=perspectiveSummary({...run,placements:placements.filter(audible)});
+  const footstepEvidence=placements.filter(p=>audible(p)&&p.mixEvidence);
   return { placements, ducks, report: { workflow: "sound-aware-distance-priority-duck-v4", extendedTails, naturalTailClips,
     adjustedClips: placements.filter(p => p.gainDb !== original.get(p.id)?.gainDb || p.duration !== original.get(p.id)?.duration).length,
-    peakConcurrency, duckWindows: ducks.length, targetLufs: round(SFX_WORKFLOW.mix.targetLufs+perspective.energyReserveDb), truePeakDb: SFX_WORKFLOW.mix.truePeakDb, perspective } };
+    peakConcurrency, duckWindows: ducks.length, targetLufs: round(SFX_WORKFLOW.mix.targetLufs+perspective.energyReserveDb), truePeakDb: SFX_WORKFLOW.mix.truePeakDb,
+    footsteps:{measured:footstepEvidence.filter(p=>p.mixEvidence?.fallback===false).length,maxBoostLimited:footstepEvidence.filter(p=>p.mixEvidence?.maxBoostLimited).length,peakLimited:footstepEvidence.filter(p=>p.mixEvidence?.peakLimited).length,fallback:footstepEvidence.filter(p=>p.mixEvidence?.fallback).length}, perspective } };
 }
 
 function duckFloor(p: SoundPlacement) {

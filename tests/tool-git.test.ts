@@ -12,6 +12,9 @@ export async function testToolCodeGit(){
   const source=path.join(root,'source'),remote=path.join(root,'remote.git');await fs.mkdir(path.join(source,'src'),{recursive:true});
   await exec('git',['init','--bare',remote]);await exec('git',['init',source]);
   await fs.writeFile(path.join(source,'src/tool.ts'),'export const version=1;');
+  await fs.mkdir(path.join(source,'src/ui/public'),{recursive:true});
+  await fs.writeFile(path.join(source,'src/ui/public/sfx-three-compare.html'),'private historical run snapshot');
+  await fs.writeFile(path.join(source,'src/ui/public/sfx-method-review.html'),'private historical project review');
   await fs.writeFile(path.join(source,'private.txt'),'never publish');await fs.mkdir(path.join(source,'projects'));await fs.writeFile(path.join(source,'projects','private.json'),'secret');
   await exec('git',['add','private.txt'],{cwd:source});
   const tool=new ToolCodeGit(source,{repository:remote,allowLocal:true});

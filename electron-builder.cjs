@@ -3,7 +3,7 @@ module.exports = {
   directories:{output:'.output/desktop-release'},
   files:['desktop/**','dist/src/**','src/ui/public/**','src/templates/**','templates/**',
     '.agents/skills/video-sfx-*/**','scripts/stamp-sfx-frames.ps1','scripts/pick-folder.ps1','scripts/scan-audio-library.ps1','scripts/Spielkiste.FolderPicker.cs','package.json',
-    '!src/ui/public/spielkiste-design-preview.html'],
+    '!src/ui/public/spielkiste-design-preview.html','!src/ui/public/sfx-three-compare.html','!src/ui/public/sfx-method-review.html'],
   extraFiles:[{from:'docs/Spielkiste-使用指南.html',to:'Spielkiste-使用指南.html'}],
   extraResources:[{from:'.output/desktop-runtime',to:'runtime'},
     {from:'docs/Spielkiste-团队使用说明.md',to:'使用说明.md'},

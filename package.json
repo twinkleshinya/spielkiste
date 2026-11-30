@@ -1,6 +1,6 @@
 {
   "name": "game-audio-outsourcing-doc-tool",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "description": "Spielkiste local video sound workstation",
@@ -19,6 +19,7 @@
     "desktop": "npm run build && npm run desktop:prepare && electron .",
     "desktop:pack": "node scripts/release-desktop.mjs --dir",
     "desktop:dist": "node scripts/release-desktop.mjs",
+    "desktop:verify": "node scripts/verify-desktop.mjs",
     "tool:sync": "node scripts/tool-git.mjs sync",
     "tool:watch": "node scripts/tool-git.mjs watch",
     "tool:history": "node scripts/tool-git.mjs history",
