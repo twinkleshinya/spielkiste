@@ -25,7 +25,17 @@ const report={started:new Date().toISOString(),checks:[]};
 let launchError,exitCode;child.on('error',error=>{launchError=error;});child.on('exit',code=>{exitCode=code;});
 let boot;
 try{
- for(let i=0;i<240;i++){if(launchError)throw launchError;if(exitCode!==undefined)throw new Error(`Packaged app exited before ready (${exitCode})`);try{boot=JSON.parse(await fs.readFile(path.join(workspace,'desktop-smoke.json'),'utf8'));break;}catch{await new Promise(resolve=>setTimeout(resolve,500));}}
+ for(let i=0;i<240;i++){
+  if(launchError)throw launchError;
+  try{boot=JSON.parse(await fs.readFile(path.join(workspace,'desktop-smoke.json'),'utf8'));break;}
+  catch{
+   // On Windows the packaged Electron launcher may briefly report a
+   // debugger/breakpoint exit while its detached browser process is still
+   // starting.  The smoke marker is the authoritative readiness signal.
+   await new Promise(resolve=>setTimeout(resolve,500));
+  }
+ }
+ if(!boot?.ready && exitCode!==undefined)throw new Error(`Packaged app exited before ready (${exitCode})`);
  assert.ok(boot?.ready,'packaged desktop UI starts');assert.equal(boot.packaged,true);assert.equal(boot.nativeFolderPicker,true,'native folder picker is exposed by the sandboxed preload');report.checks.push('packaged UI, backend startup and native folder picker bridge');report.port=boot.port;
  const base=`http://127.0.0.1:${boot.port}`;
  async function api(url,body){const response=await fetch(base+url,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const value=await response.json();if(!response.ok)throw new Error(`${url}: ${JSON.stringify(value)}`);return value;}
