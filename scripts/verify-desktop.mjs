@@ -20,7 +20,8 @@ if(!process.argv.includes('--ai')) {
  launchEnv.CODEX_HOME=path.join(workspace,'clean-user','.codex');
 }
 const executable=process.env.SPIELKISTE_TEST_EXE||path.join(release,'Spielkiste.exe');
-const child=spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0'],{windowsHide:true,stdio:'ignore',env:launchEnv});
+const child=spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0'],{windowsHide:true,stdio:'ignore',env:launchEnv,detached:true});
+child.unref();
 const report={started:new Date().toISOString(),checks:[]};
 let launchError,exitCode;child.on('error',error=>{launchError=error;});child.on('exit',code=>{exitCode=code;});
 let boot;
