@@ -4,7 +4,7 @@ import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import assert from 'node:assert/strict';
 const exec=promisify(execFile);
-const root=path.resolve('.output/desktop-acceptance',String(Date.now())),workspace=path.join(root,'workspace'),release=process.env.SPIELKISTE_TEST_EXE?path.dirname(path.resolve(process.env.SPIELKISTE_TEST_EXE)):path.resolve('.output/desktop-release/win-unpacked');
+const root=path.resolve('.output/desktop-acceptance',String(Date.now())),workspace=process.env.SPIELKISTE_EXISTING_WORKSPACE?path.resolve(process.env.SPIELKISTE_EXISTING_WORKSPACE):path.join(root,'workspace'),release=process.env.SPIELKISTE_TEST_EXE?path.dirname(path.resolve(process.env.SPIELKISTE_TEST_EXE)):path.resolve('.output/desktop-release/win-unpacked');
 await fs.mkdir(workspace,{recursive:true});await fs.rm(path.join(workspace,'desktop-smoke.json'),{force:true});
 const launchEnv={...process.env,SPIELKISTE_DATA_DIR:workspace,SPIELKISTE_SMOKE_HOLD:'1'};
 if(process.argv.includes('--ai')) {
@@ -20,10 +20,10 @@ if(!process.argv.includes('--ai')) {
  launchEnv.CODEX_HOME=path.join(workspace,'clean-user','.codex');
 }
 const executable=process.env.SPIELKISTE_TEST_EXE||path.join(release,'Spielkiste.exe');
-const child=spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0'],{windowsHide:true,stdio:'ignore',env:launchEnv,detached:true});
-child.unref();
+const child=process.env.SPIELKISTE_EXISTING_WORKSPACE?null:spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0'],{windowsHide:true,stdio:'ignore',env:launchEnv,detached:true});
+child?.unref();
 const report={started:new Date().toISOString(),checks:[]};
-let launchError,exitCode;child.on('error',error=>{launchError=error;});child.on('exit',code=>{exitCode=code;});
+let launchError,exitCode;child?.on('error',error=>{launchError=error;});child?.on('exit',code=>{exitCode=code;});
 let boot;
 try{
  for(let i=0;i<240;i++){
@@ -115,4 +115,4 @@ try{
  if(process.argv.includes('--ai')){const test=await api('/api/sfx/ai-config/test',{});assert.equal(test.ok,true);assert.equal(test.model,ai.model);report.ai.test={ok:test.ok,model:test.model,capabilities:test.capabilities,elapsedMs:test.elapsedMs};report.checks.push('actual configured Gemini image and audio connection');}
  report.ok=true;
 }catch(error){report.ok=false;report.error=error.stack;throw error;}
-finally{report.finished=new Date().toISOString();await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,2));await fs.writeFile(path.resolve('.output/desktop-acceptance/latest.json'),JSON.stringify({...report,root},null,2));if(process.platform==='win32'){for(const pid of new Set([boot?.processId,child.pid].filter(Boolean))){try{await exec('taskkill.exe',['/PID',String(pid),'/T','/F'],{windowsHide:true});}catch{}}}else child.kill();console.log(JSON.stringify(report,null,2));}
+finally{report.finished=new Date().toISOString();await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,2));await fs.writeFile(path.resolve('.output/desktop-acceptance/latest.json'),JSON.stringify({...report,root},null,2));if(process.platform==='win32'){for(const pid of new Set([boot?.processId,child?.pid].filter(Boolean))){try{await exec('taskkill.exe',['/PID',String(pid),'/T','/F'],{windowsHide:true});}catch{}}}else child?.kill();console.log(JSON.stringify(report,null,2));}
