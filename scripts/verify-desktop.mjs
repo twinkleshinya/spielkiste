@@ -5,7 +5,7 @@ import {promisify} from 'node:util';
 import assert from 'node:assert/strict';
 const exec=promisify(execFile);
 const root=path.resolve('.output/desktop-acceptance',String(Date.now())),workspace=process.env.SPIELKISTE_EXISTING_WORKSPACE?path.resolve(process.env.SPIELKISTE_EXISTING_WORKSPACE):path.join(root,'workspace'),release=process.env.SPIELKISTE_TEST_EXE?path.dirname(path.resolve(process.env.SPIELKISTE_TEST_EXE)):path.resolve('.output/desktop-release/win-unpacked');
-await fs.mkdir(workspace,{recursive:true});await fs.rm(path.join(workspace,'desktop-smoke.json'),{force:true});
+await fs.mkdir(workspace,{recursive:true});if(!process.env.SPIELKISTE_EXISTING_WORKSPACE)await fs.rm(path.join(workspace,'desktop-smoke.json'),{force:true});
 const launchEnv={...process.env,SPIELKISTE_DATA_DIR:workspace,SPIELKISTE_SMOKE_HOLD:'1'};
 if(process.argv.includes('--ai')) {
  const original=process.env.SFX_AI_CONFIG_PATH||(process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'Spielkiste','ai-config.json'):path.join(process.env.USERPROFILE||'','.spielkiste','ai-config.json'));
