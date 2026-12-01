@@ -3,6 +3,9 @@ import {testKeywordRanking,testKeywordPlannerScope,testKeywordPersistence,testGe
 import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBoundaries,testExclusionsPersistenceAndManualSelection,testExclusionsHttpRoutes} from "./sfx-library-exclusions.test.js";
 import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,testFailedGenerationShowsCauseAndAllowsRetry} from "./sfx-edit-preview-ui.test.js";
 import assert from "node:assert/strict";
+await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleCannotBecomeGenericResearch();
+await (await import('./sfx-project-style.test.js')).testProjectStyleRequiresSuccessfulAudition();
+await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleUiAndReviewScope();
 import {testPlaybackDoesNotLoadLibrarySnapshot} from './sfx-project-recovery.test.js';
 await testPlaybackDoesNotLoadLibrarySnapshot();
 await (await import('./sfx-edit-preview-ui.test.js')).testVideoErrorsReportActualFailure();

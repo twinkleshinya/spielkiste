@@ -1,4 +1,4 @@
-import {compatibilityEvidence,type CreativeBrief} from "./CreativeBrief.js";
+import {compatibilityEvidence,requiresProjectAudioReview,type CreativeBrief} from "./CreativeBrief.js";
 import { AudioAsset, AudioLibraryIndex, SoundEvent, SoundPlacement } from "./models.js";
 import { assetNameAdvice } from "./AssetIntent.js";
 import { promises as fs } from "node:fs";
@@ -24,7 +24,7 @@ export type SelectionOptions = { outputDir: string; cacheDir: string; signal?: A
 export type SelectionReport = { elapsedMs?: number; model: string; status: "complete" | "partial" | "fallback" | "skipped"; analyzedAssets: number; cachedAssets: number; selectedLayers: number; rejectedLayers: number; fallbackLayers: number; warnings: string[]; decisions: { eventIds: string[]; taskId: string; assetId: string | null; reason: string; basis: "audio-context" | "fallback" }[]; audio: AudioDescription[] };
 
 const descriptionSchema = z.object({ assetId: z.string(), summary: z.string().min(1).max(2000), tags: z.array(z.string().max(100)).max(20), energy: z.number().min(0).max(1), hasMusic: z.boolean(), hasSpeech: z.boolean() });
-const choicesSchema = z.object({ choices: z.array(z.object({ taskId: z.string(), assetId: z.string().nullable(), reason: z.string().min(1).max(2000), confidence: z.number().min(0).max(1),meetsDescription:z.boolean().optional() })).max(100) });
+const choicesSchema = z.object({ choices: z.array(z.object({ taskId: z.string(), assetId: z.string().nullable(), reason: z.string().min(1).max(2000), confidence: z.number().min(0).max(1),meetsDescription:z.boolean().optional(),meetsProjectStyle:z.boolean().optional() })).max(100) });
 
 export class GeminiAudioSelector {
   constructor(private model: AudioSelectionModel, private clips: AudioClipSource) {}
@@ -97,7 +97,7 @@ export class GeminiAudioSelector {
           if (matching.length === 1) { descriptions.set(sample.assetId, matching[0]); await writeJson(keys.get(sample.assetId)!, matching[0]); }
           else report.warnings.push(`候选 ${assets.get(sample.assetId)!.fileName} 缺少有效音频分析。`);
         }
-      } catch { options.signal?.throwIfAborted();report.warnings.push(`Gemini 第 ${Math.floor(i/3)+1} 批音频分析未完成，其余批次继续处理；本批未听取的有效候选仅保留规则匹配，需复核。`); }
+      } catch { options.signal?.throwIfAborted();report.warnings.push(`Gemini 第 ${Math.floor(i/3)+1} 批音频分析未完成，其余批次继续处理；${requiresProjectAudioReview(index)?'本批未听取的候选仅供人工试听，不自动选用。':'本批未听取的有效候选仅保留规则匹配，需复核。'}`); }
     }
     report.audio = [...descriptions.values()]; report.analyzedAssets = descriptions.size;
     for(const group of groups) {
@@ -136,7 +136,7 @@ export class GeminiAudioSelector {
           }
           choices = choicesSchema.parse(await this.model.choose(batch, options.signal,audio)).choices;
         }
-        catch { options.signal?.throwIfAborted(); report.warnings.push("Gemini 选材决策失败，本批候选保留文件名规则。" ); }
+        catch { options.signal?.throwIfAborted(); report.warnings.push(requiresProjectAudioReview(index)?"Gemini 项目风格选材决策失败，本批候选仅供人工试听，未确认声音保留缺口。":"Gemini 选材决策失败，本批候选保留文件名规则。" ); }
       }
       for (const task of tasks.slice(i, i + 8)) {
         const group = groups.find(g => g.taskId === task.taskId)!;
@@ -153,6 +153,15 @@ export class GeminiAudioSelector {
         const matches = choices.filter(c => c.taskId === task.taskId);
         const choice = matches.length === 1 ? matches[0] : undefined;
         const strictDescription=Boolean(index.descriptionConstraints&&(index.descriptionConstraints.exclusive||index.descriptionConstraints.restrictions.length||group.events.some(e=>e.descriptionRequirementIds?.length)));
+        if(requiresProjectAudioReview(index)&&(!choice||choice.meetsProjectStyle!==true||choice.assetId===null||!task.candidates.some(c=>c.assetId===choice.assetId))){
+          for(const layer of group.layers)layer.candidates=[];
+          for(const event of group.events)event.requiresHumanReview=true;
+          report.rejectedLayers+=group.layers.length;
+          const reason=choice?.reason||'未获得项目风格试听符合性判断';
+          report.warnings.push(`${task.event.start.toFixed(3)}秒 ${task.event.description}：项目风格未通过试听复核，保留缺口与人工备选。`);
+          report.decisions.push({taskId:task.taskId,eventIds:group.events.map(e=>e.id),assetId:null,basis:'audio-context',reason});
+          continue;
+        }
         if(strictDescription&&(!choice||choice.meetsDescription!==true||choice.assetId!==null&&!task.candidates.some(c=>c.assetId===choice.assetId))){
           for(const layer of group.layers)layer.candidates=[];
           report.rejectedLayers+=group.layers.length;
@@ -181,7 +190,7 @@ export class GeminiAudioSelector {
         const reason = `Gemini 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}：${preferred.path}（相关性优先）`:""}`;
         for (const layer of group.layers) {
           if (choice.assetId === null) layer.candidates = [];
-          else layer.candidates = [{ assetId: choice.assetId, score: choice.confidence * 100, reason }, ...(strictDescription?[]:layer.candidates.filter(c => c.assetId !== choice.assetId))];
+          else layer.candidates = [{ assetId: choice.assetId, score: choice.confidence * 100, reason }, ...(strictDescription||requiresProjectAudioReview(index)?[]:layer.candidates.filter(c => c.assetId !== choice.assetId))];
         }
         if (choice.assetId === null) report.rejectedLayers += group.layers.length; else report.selectedLayers += group.layers.length;
         report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: choice.assetId, reason, basis: "audio-context" });
@@ -266,14 +275,14 @@ export class GeminiAudioSelector {
       event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     }
     const remaining=unlocked.flatMap(event=>(event.layers||[]).filter(l=>!l.candidates.length).map(l=>`${event.start.toFixed(3)}秒 ${event.description}（${l.query}）`));
-    report.warnings=report.warnings.filter(w=>!unlocked.some(e=>(e.layers||[]).every(l=>l.candidates.length)&&w.startsWith(`${e.start.toFixed(3)}秒 ${e.description}：素材未通过描述要求复核`)));
+    report.warnings=report.warnings.filter(w=>!unlocked.some(e=>(e.layers||[]).every(l=>l.candidates.length)&&[`${e.start.toFixed(3)}秒 ${e.description}：素材未通过描述要求复核`,`${e.start.toFixed(3)}秒 ${e.description}：项目风格未通过试听复核`].some(prefix=>w.startsWith(prefix))));
     for(const {event,taskId} of missing)if(!report.decisions.some(d=>d.taskId===taskId)){
       report.rejectedLayers++;report.decisions.push({taskId,eventIds:[event.id],assetId:null,basis:'audio-context',reason:'初筛及扩展检索均未获得可验证候选，声音尚未匹配'});
     }
     if(remaining.length)report.warnings.push(`声音尚未匹配，需补充素材或重试：${remaining.join('；')}`);
     report.status = !groups.length&&!missing.length ? "skipped" : remaining.length ? "partial" : report.fallbackLayers === 0 ? "complete" : report.selectedLayers + report.rejectedLayers > 0 ? "partial" : "fallback";
     report.warnings = [...new Set(report.warnings)];
-    if (wanted.length < new Set(groups.flatMap(g => g.ids)).size) report.warnings.push("候选音频分析达到160份上限，未分析的候选保留规则匹配。");
+    if (wanted.length < new Set(groups.flatMap(g => g.ids)).size) report.warnings.push(`候选音频分析达到${SFX_WORKFLOW.selection.maxAudioAssets}份上限，${requiresProjectAudioReview(index)?'未分析的候选仅供人工试听，不自动选用。':'未分析的候选保留规则匹配。'}`);
     report.elapsedMs = Date.now() - selectionStarted;
     await writeJson(path.join(options.outputDir, "selection-report.json"), report);
     return report;

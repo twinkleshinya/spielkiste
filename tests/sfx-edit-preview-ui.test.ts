@@ -11,6 +11,7 @@ export async function editorHarness(storage = new Map<string, string>()) {
   const source = await fs.readFile(path.resolve("src/ui/public/sfx.js"), "utf8");
   const elements = new Map<string, any>();
   const node = () => ({ value: "", textContent: "", hidden: false, disabled: false, checked: false, dataset: {}, style: {}, children: [] as any[], paused: true, currentTime: .7, src: "accepted-preview.mp4", elements: [],
+    get options(){return this.children;},insertBefore(value:any,before:any){const index=this.children.indexOf(before);if(index<0)this.children.push(value);else this.children.splice(index,0,value);},
     classList: { toggle() {}, add() {}, remove() {} }, append(...values: any[]) { this.children.push(...values); }, replaceChildren(...values: any[]) { this.children = values; },
     addEventListener() {}, setAttribute() {}, removeAttribute() {}, scrollIntoView() {}, focus() {}, load() {}, showModal() { this.open=true; }, close() { this.open=false; }, open:false, reportValidity: () => true,
     pause() { this.paused = true; }, async play() { this.paused = false; }, add(value: any) { this.children.push(value); }

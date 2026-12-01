@@ -79,6 +79,14 @@ export async function synthesizeStyle(prompt:string,model:string,effort:AiReason
 export class StyleResearcher {
   private pending=new Map<string,Promise<StyleProfile>>();
   constructor(private root:string,private sources=collectStyleReferences,private synthesize=synthesizeStyle){}
+  private async projectProfiles(){
+    const directory=path.join(this.root,'project-styles'),profiles:StyleProfile[]=[];
+    for(const name of await fs.readdir(directory).catch(()=>[]))if(/^[a-z0-9-]+\.json$/.test(name)){
+      const file=path.join(directory,name);if((await fs.lstat(file)).isSymbolicLink())continue;
+      try{const profile=StyleProfileSchema.parse(JSON.parse(await fs.readFile(file,'utf8')));if(profile.projectPolicy)profiles.push(profile);}catch{/* incomplete private imports never become a usable style */}
+    }
+    return profiles;
+  }
   async list() {
     const profiles:StyleProfile[]=[];
     for(const directory of [appResource('templates/sfx-styles'),this.root]){
@@ -86,6 +94,7 @@ export class StyleResearcher {
         try{const profile=StyleProfileSchema.parse(JSON.parse(await fs.readFile(path.join(directory,name),'utf8')));const index=profiles.findIndex(p=>p.style===profile.style&&(p.targetType||'style')===(profile.targetType||'style'));if(index<0)profiles.push(profile);else profiles[index]=profile;}catch{/* invalid cache must not claim completed research */}
       }
     }
+    for(const profile of await this.projectProfiles()){const index=profiles.findIndex(p=>key(p.style)===key(profile.style));if(index<0)profiles.push(profile);else profiles[index]=profile;}
     return profiles;
   }
   /** Cache depends on the actual profiles, requirements, model and effort, never a client approval flag. */
@@ -120,6 +129,8 @@ export class StyleResearcher {
   }
   async research(style:string,model:string,effort:AiReasoningEffort='high',signal?:AbortSignal,refresh=false,targetType:'style'|'work'='style'):Promise<StyleProfile> {
     style=z.string().trim().min(1).max(120).parse(style);
+    // A reviewed private project pack must never be replaced by public-topic research.
+    const project=(await this.projectProfiles()).find(p=>key(p.style)===key(style));if(project)return project;
     if(referenceWork(style))targetType='work';
     if(!refresh){const existing=(await this.list()).find(p=>key(p.style)===key(style)&&(p.targetType||'style')===targetType);if(existing)return existing;}
     const id=key(targetType==='work'?`work:${style}`:style);if(this.pending.has(id))return this.pending.get(id)!;

@@ -1,6 +1,6 @@
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher} from "./StyleResearch.js";
-import {creativeContext,type CreativeBrief} from "./CreativeBrief.js";
+import {creativeContext,requiresProjectAudioReview,type CreativeBrief} from "./CreativeBrief.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -602,7 +602,7 @@ export class SfxService {
   }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
     run.aiSelection = true;
-    const scope = run.selectionScope || "full";
+    const scope = requiresProjectAudioReview(run)?"full":run.selectionScope || "full";
     const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;}));
     run.selectionReport = await usagePhase("audio-selection", () => this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high").select(reviewed,this.runIndex(run), { outputDir: this.store.directory(run.id), cacheDir: path.join(this.root, "audio-selection-cache"), signal, previousPlacements: run.placements, progress: message => { run.progress = message; } }));
@@ -648,7 +648,7 @@ export class SfxService {
         audio: [...run.selectionReport.audio, ...report.audio]
       };
     } else run.selectionReport = report;
-    run.selectionReport.scope = run.selectionScope || "selective";
+    run.selectionReport.scope = requiresProjectAudioReview(index)?"full":run.selectionScope || "selective";
     run.warnings.push(...report.warnings);
   }
   async reselect(id: string, body: unknown) {

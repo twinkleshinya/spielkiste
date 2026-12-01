@@ -454,7 +454,7 @@ function loadProjectInputs() {
   $("reanalyze-sound-requirements").value=run.soundRequirements||"";
   $("reanalyze-sound-style").value=run.style||"";
   $("reanalyze-reference-works").value=referenceWorksFrom(run).join("；");
-  const preset=["修仙","武侠","暗黑奇幻","科幻","写实战争","恐怖悬疑","卡通喜剧","史诗冒险","魔法","现代动作","赛博朋克","像素复古"];$("sound-style").value=run.style?(preset.includes(run.style)?run.style:"custom"):"";$("custom-style").value=run.style||"";$("sound-style").onchange();if(run.styleProfile)showStyleProfile(run.styleProfile);for(const [i,reference] of (run.referenceStyles||[]).entries())showStyleProfile(reference.profile,Boolean(run.styleProfile)||i>0);
+  $("sound-style").value=run.style?([...($("sound-style").options||[])].some(option=>option.value===run.style)?run.style:"custom"):"";$("custom-style").value=run.style||"";$("sound-style").onchange();if(run.styleProfile)showStyleProfile(run.styleProfile);for(const [i,reference] of (run.referenceStyles||[]).entries())showStyleProfile(reference.profile,Boolean(run.styleProfile)||i>0);
 }
 async function reanalyzeProject(mode) {
   if (!run || busy) return;
@@ -665,6 +665,9 @@ function referenceWorksFrom(input){
 }
 function selectedReferenceWorks(){return [...new Map($("reference-works").value.split(/[；;\n]+/u).map(name=>[name.normalize("NFKC").trim().toLowerCase(),name.trim()])).values()].filter(Boolean);}
 function selectedStyle(){return $("sound-style").value==="custom"?$("custom-style").value.trim():$("sound-style").value;}
+async function loadProjectStyles(){
+  try{const result=await api('/api/sfx/styles');for(const profile of result.profiles||[]){if(!profile.projectPolicy)continue;const select=$('sound-style');if(![...select.options].some(option=>option.value===profile.style)){const option=new Option(profile.style,profile.style);select.insertBefore(option,[...select.options].find(option=>option.value==='custom')||null);}}}catch{/* generic styles remain usable when private profiles are unavailable */}
+}
 function showStyleProfile(profile,append=false){
   $("style-profile-panel").hidden=false;$("style-profile-title").textContent=`${profile.style} · 风格档案 · ${profile.researchedAt.slice(0,10)}`;
   const content=$("style-profile-content");if(!append)content.replaceChildren();else $("style-profile-title").textContent="声音风格与参考作品研究档案";const heading=document.createElement("p");heading.textContent=`${profile.targetType==="work"?"参考作品":"声音风格"}：${profile.style}`;content.append(heading);
@@ -997,6 +1000,7 @@ $("open-project-window").onclick = guard(async () => {
 $("switch-project").onclick = () => { $("history").focus(); $("saved-projects").scrollIntoView({behavior:"smooth",block:"center"}); };
 window.addEventListener("beforeunload", event => { if (dirty && !persistDraft()) { event.preventDefault(); event.returnValue = ""; } });
 const initialParams=new URLSearchParams(location.search),initialId = initialParams.get("run");
+await loadProjectStyles();
 const historyLoad=refreshHistory();
 if(initialId) {
   setBusy(true);status(initialId?"正在打开已保存项目…":"正在恢复上次打开的本机项目…");
