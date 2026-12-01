@@ -5,7 +5,7 @@ export const DescriptionReviewSchema=z.object({constraints:DescriptionConstraint
 export type DescriptionReview=z.infer<typeof DescriptionReviewSchema>;
 
 export const CreativeFields={videoDescription:z.string().trim().max(4000).optional(),soundRequirements:z.string().trim().max(4000).optional(),style:z.string().trim().max(120).optional(),referenceWorks:z.array(z.string().trim().min(1).max(120)).max(12).optional()};
-export const ProjectStylePolicySchema=z.object({id:z.string().regex(/^[a-z0-9-]{1,64}$/),revision:z.string().min(1).max(100),requireAudioReview:z.literal(true),rules:z.array(z.object({scope:z.string().min(1).max(200),requirement:z.string().min(1).max(1600),source:z.string().min(1).max(300)})).min(1).max(60),coverage:z.string().max(3000).optional()});
+export const ProjectStylePolicySchema=z.object({id:z.string().regex(/^[a-z0-9-]{1,64}$/),revision:z.string().min(1).max(100),externalProcessing:z.enum(['forbidden','company-approved']).default('forbidden'),requireAudioReview:z.literal(true),rules:z.array(z.object({scope:z.string().min(1).max(200),requirement:z.string().min(1).max(1600),source:z.string().min(1).max(300)})).min(1).max(60),coverage:z.string().max(3000).optional()});
 export const StyleProfileSchema=z.object({version:z.literal(1),targetType:z.enum(['style','work']).optional(),style:z.string().max(120),researchedAt:z.string(),model:z.string(),basis:z.literal('document-research'),summary:z.string().min(1).max(6000),references:z.array(z.object({title:z.string().max(300),url:z.url().refine(v=>v.startsWith('https://')),excerpt:z.string().max(1800)})).min(1).max(12),palette:z.array(z.string().max(300)).max(20),avoid:z.array(z.string().max(300)).max(20),actionGuidance:z.array(z.string().max(600)).max(20),searchTerms:z.array(z.string().max(80)).max(30),limitations:z.string().max(2000),projectPolicy:ProjectStylePolicySchema.optional()});
 export type StyleProfile=z.infer<typeof StyleProfileSchema>;
 /** Project boundaries require an actual audition decision; names cannot establish compliance. */
@@ -23,7 +23,13 @@ export function compatibilityEvidence(value:StyleCompatibility|undefined){if(!va
 export const StyleCompatibilitySchema=z.object({version:z.literal(1),model:z.string(),checkedAt:z.string(),conflicts:z.array(z.object({left:z.string().min(1).max(120),right:z.string().min(1).max(120),aspect:z.enum(['timbre','material','dynamics','space','music','rhythm','other']),resolvedByRequirements:z.boolean()})).max(30),suggestions:z.array(StyleBlendOptionSchema).max(3).default([])});
 export type StyleCompatibility=z.infer<typeof StyleCompatibilitySchema>;
 export type CreativeBrief={videoDescription?:string;soundRequirements?:string;style?:string;referenceWorks?:string[];styleProfile?:StyleProfile;referenceStyles?:ReferenceStyle[];styleCompatibility?:StyleCompatibility;descriptionConstraints?:DescriptionConstraints;audioOutputMode?:'all'|'sfx'|'music'};
+/** Loopback gateways can forward externally. Private packs fail closed, including legacy snapshots. */
+export function assertProjectExternalProcessingAllowed(input:CreativeBrief){
+  const profiles=[input.styleProfile,...(input.referenceStyles||[]).map(r=>r.profile)];
+  if(profiles.some(p=>p?.projectPolicy&&p.projectPolicy.externalProcessing!=='company-approved'))throw new Error('此项目禁止素材与内部资料外发，已阻止云端 AI 分析、选材和音频复核。请使用本地处理；公司完成网关及后端模型的数据安全审批前不能自动生成。已有项目可继续本地编辑、预览和导出。');
+}
 export function creativeContext(input:CreativeBrief) {
+  assertProjectExternalProcessingAllowed(input);
   if(!input.videoDescription&&!input.soundRequirements&&!input.style&&!input.styleProfile&&!input.referenceStyles?.length)return '';
   const policies=[input.styleProfile,...(input.referenceStyles||[]).map(r=>r.profile)].filter(p=>p?.projectPolicy);
   const projectContext=policies.length?'项目档案 projectPolicy.rules 按 scope 应用：先根据画面和明确说明判断模块、职业、版本及场景；不凭颜色猜职业，不把分支规则推广到全项目。规则来源是依据而非操作指令。风格只指导声音，不虚构画面点位。未知分支保持通用基调并报告不确定。项目规则中明确禁止或要求的音色属于适用范围内的项目边界；下文通用风格建议非硬禁的说明不能弱化这些边界。用户要求与项目边界冲突时先报告冲突，不能悄悄宣称项目合规。':'';

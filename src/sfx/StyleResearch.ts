@@ -2,7 +2,7 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {styleBlendOptions,StyleCompatibilitySchema,StyleProfileSchema,type StyleProfile,type CreativeBrief,type StyleCompatibility} from './CreativeBrief.js';
+import {assertProjectExternalProcessingAllowed,styleBlendOptions,StyleCompatibilitySchema,StyleProfileSchema,type StyleProfile,type CreativeBrief,type StyleCompatibility} from './CreativeBrief.js';
 import {readConfig} from './CcSwitchVisionProvider.js';
 import {generationFetch,modelJson} from './ModelUsage.js';
 import {appResource} from './RuntimePaths.js';
@@ -99,6 +99,7 @@ export class StyleResearcher {
   }
   /** Cache depends on the actual profiles, requirements, model and effort, never a client approval flag. */
   async checkCompatibility(brief:CreativeBrief,model:string,effort:AiReasoningEffort='high',signal?:AbortSignal):Promise<StyleCompatibility>{
+    assertProjectExternalProcessingAllowed(brief);
     const profiles=[...new Map([...(brief.styleProfile?[brief.styleProfile]:[]),...(brief.referenceStyles||[]).map(r=>r.profile)].map(profile=>[JSON.stringify(profile),profile])).values()];
     if(profiles.length<2)return {version:1,model,checkedAt:new Date().toISOString(),conflicts:[],suggestions:[]};
     const requirements=brief.soundRequirements?.trim()||'';

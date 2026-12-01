@@ -5,9 +5,11 @@ import { isCharacterVocal, planSourceEdit, edgeFades } from "./ClipEdit.js";
 import { writeJson } from "./SfxRunStore.js";
 import path from "node:path";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import {assertProjectExternalProcessingAllowed} from './CreativeBrief.js';
 export type SourceEditTask = { placementId: string; assetId: string; fileName: string; duration: number; event: { start: number; end: number; type: string; description: string; evidence?: string }; proposed: { sourceStart: number; duration: number } };
 export type SourceEditModel = {model:string;editSources(tasks:SourceEditTask[],samples:import("./GeminiAudioSelector.js").AudioSample[],signal?:AbortSignal):Promise<unknown>};
 export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, clips: AudioClipSource, outputDir: string, signal?: AbortSignal) {
+  assertProjectExternalProcessingAllowed(run);
   const assets=new Map(run.assets.map(a=>[a.id,a])),events=new Map(run.events.map(e=>[e.id,e]));
   const report={model:model.model,status:"skipped",decisions:[] as {placementId:string;assetId:string;sourceOffset:number;duration:number;basis:"gemini-audio"|"local-bounded";reason:string}[],warnings:[] as string[]};
   const wanted=run.placements.filter(p=>{const e=events.get(p.eventId);return p.enabled&&!p.locked&&!e?.locked&&(isCharacterVocal(e,p,assets.get(p.assetId))||Boolean(e&&e.category==='impact'&&e.phase==='contact'));}).slice(0,24);

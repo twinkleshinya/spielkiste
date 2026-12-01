@@ -1,4 +1,4 @@
-import {compatibilityEvidence,requiresProjectAudioReview,type CreativeBrief} from "./CreativeBrief.js";
+import {assertProjectExternalProcessingAllowed,compatibilityEvidence,requiresProjectAudioReview,type CreativeBrief} from "./CreativeBrief.js";
 import { AudioAsset, AudioLibraryIndex, SoundEvent, SoundPlacement } from "./models.js";
 import { assetNameAdvice } from "./AssetIntent.js";
 import { promises as fs } from "node:fs";
@@ -29,6 +29,7 @@ const choicesSchema = z.object({ choices: z.array(z.object({ taskId: z.string(),
 export class GeminiAudioSelector {
   constructor(private model: AudioSelectionModel, private clips: AudioClipSource) {}
   async select(events: SoundEvent[], index: AudioLibraryIndex, options: SelectionOptions): Promise<SelectionReport> {
+    assertProjectExternalProcessingAllowed(index);
     const selectionStarted = Date.now();
     options.signal?.throwIfAborted();
     await this.model.initialize?.();

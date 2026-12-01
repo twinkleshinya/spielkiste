@@ -1,6 +1,6 @@
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher} from "./StyleResearch.js";
-import {creativeContext,requiresProjectAudioReview,type CreativeBrief} from "./CreativeBrief.js";
+import {assertProjectExternalProcessingAllowed,creativeContext,requiresProjectAudioReview,type CreativeBrief} from "./CreativeBrief.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
@@ -207,8 +207,9 @@ export class SfxService {
     if(!input.style&&!input.referenceWorks?.length)return {};
     const config=requested||await new AiConfigService().resolve(),effort=config.reasoningEffort||'high';
     const styleProfile=input.style?await this.styles.research(input.style,config.model,effort,undefined,refresh):undefined;
+    assertProjectExternalProcessingAllowed({styleProfile});
     const referenceStyles=[];
-    for(const name of input.referenceWorks||[])referenceStyles.push({keyword:name,profile:await this.styles.research(name,config.model,effort,undefined,refresh,'work')});
+    for(const name of input.referenceWorks||[]){const profile=await this.styles.research(name,config.model,effort,undefined,refresh,'work');assertProjectExternalProcessingAllowed({styleProfile:profile});referenceStyles.push({keyword:name,profile});}
     const brief:CreativeBrief={...input,styleProfile,referenceStyles};
     const compatibility=await this.styles.checkCompatibility(brief,config.model,effort);
     const unresolved=compatibility.conflicts.filter(c=>!c.resolvedByRequirements);
@@ -601,6 +602,7 @@ export class SfxService {
     return { runId: child.id, projectId, git: result.git };
   }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
+    assertProjectExternalProcessingAllowed(run);
     run.aiSelection = true;
     const scope = requiresProjectAudioReview(run)?"full":run.selectionScope || "full";
     const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
@@ -622,6 +624,8 @@ export class SfxService {
 
   /** Run candidate selection only for events introduced by a described-event operation. */
   private async selectAudioForEvents(run: SfxRun, events: SfxRun["events"], signal?: AbortSignal, brief?: CreativeBrief) {
+    assertProjectExternalProcessingAllowed(run);
+    if(brief)assertProjectExternalProcessingAllowed(brief);
     if (!events.length) return;
     run.aiSelection = true;
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };

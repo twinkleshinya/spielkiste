@@ -26,6 +26,7 @@ export const SFX_REQUIRED_CAPABILITIES = [
   "ai-reasoning-effort",
   "style-research",
   "private-project-styles",
+  "private-project-egress-guard",
   "reference-work-style",
   "style-conflict-clarification",
   "style-conflict-options",
