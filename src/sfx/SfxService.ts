@@ -85,7 +85,7 @@ export class SfxService {
   private controls = new Map<string,TaskControl>();
   private static readonly MAX_ACTIVE_GENERATIONS = 1;
   private generationSlots = 0;
-  private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string}>();
+  private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string;ready:Promise<void>;started:Promise<void>;wake:()=>void}>();
   constructor(
     public root = path.resolve(".output/sfx"),
     private selectorFactory = (model?:string, effort?:AiReasoningEffort) => new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort), new AudioCandidateClips()),
@@ -128,15 +128,15 @@ export class SfxService {
   private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath)),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
   private audioProvider(run:SfxRun) {return new CcSwitchAudioProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high");}
   async status(id: string) {
-    const run = this.failedWrites.get(id) || this.active.get(id) || await this.readRun(id);
+    const run = this.failedWrites.get(id) || this.active.get(id) || this.queued.get(id)?.run || await this.readRun(id);
     const finishing = this.pending.has(id) && !["analyzing", "rendering", "paused", "cancelled"].includes(run.status);
-    return { id: run.id, status: finishing ? "analyzing" : run.status, progress: finishing ? "正在保存项目版本与生成记录…" : run.progress, error: run.error, revision: run.revision,taskControl:run.taskControl,canResume:this.controls.has(id)||this.queued.has(id)||['failed','paused'].includes(run.status) };
+    return { id: run.id, status: finishing ? "analyzing" : run.status, progress: finishing ? "正在保存项目版本与生成记录…" : run.progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:this.queued.has(id),canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
   }
   async controlTask(id:string,action:'pause'|'resume'|'terminate'){
     const control=this.controls.get(id);
     const queued=this.queued.get(id);
-    if(!control&&queued&&action==='resume'){this.queued.delete(id);queued.run.status='analyzing';queued.run.progress='开始处理排队中的生成任务';this.launch(queued.run,queued.work,queued.operation);return {runId:id,...await this.status(id)};}
-    if(!control&&queued&&action==='terminate'){this.queued.delete(id);queued.run.status='cancelled';queued.run.progress='本次任务已终止，原版本保持不变';queued.run.taskControl={state:'cancelled',stage:queued.run.progress,operation:queued.operation,updatedAt:new Date().toISOString()};await this.store.save(queued.run);return {runId:id,...await this.status(id)};}
+    if(!control&&queued&&action==='resume')return {runId:id,...await this.status(id)};
+    if(!control&&queued&&action==='terminate'){this.queued.delete(id);await queued.ready;queued.run.status='cancelled';queued.run.progress='本次任务已终止，原版本保持不变';queued.run.taskControl={state:'cancelled',stage:queued.run.progress,operation:queued.operation,updatedAt:new Date().toISOString()};try{await this.store.save(queued.run);}finally{queued.wake();}return {runId:id,...await this.status(id)};}
     if(control){
       if(action==='pause')await control.pause();
       else if(action==='resume')await control.resume();
@@ -182,6 +182,7 @@ export class SfxService {
   async readRun(id: string) {
     if (this.failedWrites.has(id)) return this.failedWrites.get(id)!;
     if (this.active.has(id)) return structuredClone(this.active.get(id)!);
+    if (this.queued.has(id)) return structuredClone(this.queued.get(id)!.run);
     const run = await this.store.readRun(id);
     // Legacy runs predate stable project IDs. Derive the ID on read so the
     // current editor can immediately show project actions and version history;
@@ -923,9 +924,10 @@ export class SfxService {
       run.status = "paused";
       run.progress = "等待其他生成任务完成，完成后会自动开始";
       run.taskControl = { state: "paused", stage: run.progress, operation, updatedAt: new Date().toISOString() };
-      this.queued.set(run.id,{run,work,operation});
-      this.queued.set(run.id,{run,work,operation});
-      void this.store.save(run);
+      let wake!:()=>void;
+      const started=new Promise<void>(resolve=>{wake=resolve;});
+      const ready=this.store.save(run).catch(error=>{run.error=`排队状态保存失败：${String(error)}`;this.failedWrites.set(run.id,structuredClone(run));});
+      this.queued.set(run.id,{run,work,operation,ready,started,wake});
       return;
     }
     this.generationSlots++;
@@ -954,12 +956,21 @@ export class SfxService {
       try {const usage=JSON.parse(await fs.readFile(path.join(this.store.directory(run.id),"usage-report.json"),"utf8"));await writeJson(path.join(this.store.directory(run.id),"workflow-report.json"),buildWorkflowReport(run,usage));} catch { /* export route can reconstruct the report if a write was interrupted */ }
       this.pending.delete(run.id); this.active.delete(run.id);this.controls.delete(run.id);
       this.generationSlots = Math.max(0, this.generationSlots - 1);
-      const next=this.queued.entries().next();
-      if(!next.done&&this.generationSlots<SfxService.MAX_ACTIVE_GENERATIONS){const [queuedId,queued]=next.value;this.queued.delete(queuedId);queued.run.status='analyzing';queued.run.progress='开始处理排队中的生成任务';this.launch(queued.run,queued.work,queued.operation);}
+      while(this.queued.size&&this.generationSlots<SfxService.MAX_ACTIVE_GENERATIONS){
+        const [queuedId,queued]=this.queued.entries().next().value!;
+        await queued.ready;
+        if(this.queued.get(queuedId)!==queued)continue;
+        if(this.generationSlots>=SfxService.MAX_ACTIVE_GENERATIONS)break;
+        this.queued.delete(queuedId);this.failedWrites.delete(queuedId);
+        queued.run.status='analyzing';queued.run.progress='开始处理排队中的生成任务';
+        this.launch(queued.run,queued.work,queued.operation);queued.wake();
+      }
     });
     this.pending.set(run.id, task);
   }
-  async waitForIdle(id: string) { await this.pending.get(id); return this.readRun(id); }
+  async waitForIdle(id: string) {
+    for(;;){const queued=this.queued.get(id);if(queued){await queued.started;continue;}const task=this.pending.get(id);if(task){await task;continue;}return this.readRun(id);}
+  }
   async search(id: string, query: string, category?: string,options:{eventId?:string;keywordPreferences?:KeywordPreference[]}&AssetExclusions={}) {
     if (this.locks.has(id) || this.pending.has(id)) throw new SfxError("任务处理中，请稍后搜索", 409);
     this.locks.add(id);

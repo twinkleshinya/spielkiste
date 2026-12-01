@@ -10,9 +10,9 @@ function renderTaskControls(id,state){
   taskRunId=id;taskState=state;
   const active=['analyzing','rendering','paused'].includes(state?.status),failed=state?.status==='failed';
   $('task-controls').hidden=!active&&!failed;
-  $('task-control-title').textContent=failed?'任务未完成':state?.status==='paused'?'任务已停止':state?.taskControl?.state==='pausing'?'正在停止':'任务进行中';
+  $('task-control-title').textContent=failed?'任务未完成':state?.queued?'任务排队中':state?.status==='paused'?'任务已停止':state?.taskControl?.state==='pausing'?'正在停止':'任务进行中';
   $('task-control-note').textContent=state?.taskControl?.state==='pausing'?'已收到停止请求，将在当前请求或处理步骤结束后暂停；已完成结果会保留。':failed?`${state.error||state.progress||'处理失败'}；点击继续会重试未完成操作，原版本保持不变。`:state?.status==='paused'?state.progress||'进度已保留，点击继续接着处理。':state?.progress||'';
-  $('resume-task').hidden=!(failed||state?.status==='paused'||state?.taskControl?.state==='pausing');
+  $('resume-task').hidden=state?.queued||!(failed||state?.status==='paused'||state?.taskControl?.state==='pausing');
   $('pause-task').hidden=!active||state?.status==='paused'||state?.taskControl?.state==='pausing';
   $('terminate-task').hidden=!active;
   $('reconfigure-task').hidden=!failed;
@@ -90,7 +90,7 @@ function keepDraftBeforeLeaving() {
 function requireUpdatedPreview() {
   if (dirty || run?.render && run.render.revision !== run.revision) throw new Error("有待更新的修改，请先点击“更新视频预览”，完成后再操作。");
 }
-function setBusy(value) { busy = value; for (const id of ["refresh-library-index","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value); $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
+function setBusy(value) { busy = value; for (const id of ["refresh-library-index","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPaths.setBusy(value);libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value); $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
 function renderAiConfig(snapshot) {
   aiConfig = snapshot;
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
@@ -628,6 +628,7 @@ function rememberLibrarySettings() {
   try {const previous=JSON.parse(localStorage.getItem("sfx-last-input")||"{}");localStorage.setItem("sfx-last-input",JSON.stringify({...previous,libraryPath:$("library-path").value,libraryPaths:[$("library-path").value,...libraryPaths.read()].filter(Boolean),musicLibraryPath:$("music-library-path").value,referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings()}));}catch { /* optional preference storage */ }
 }
 function resetToNewProject() {
+  reconfigureFailedRun=false;
   taskRunId=null;taskState=null;$('task-controls').hidden=true;
   $("video").pause();
   $("video").removeAttribute("src");
@@ -702,7 +703,7 @@ $("research-style").onclick=guard(()=>researchSelectedStyle());$("refresh-style"
 $("refresh-library-index").onclick=guard(async()=>{
   if(busy)return;
   const clean=value=>value.trim().replace(/^"|"$/g, "");
-  const paths=[clean($("library-path").value),...libraryPreferences.read().map(p=>clean(p.path)),clean($("music-library-path").value)].filter(Boolean);
+  const paths=[clean($("library-path").value),...libraryPaths.read().map(clean),...libraryPreferences.read().map(p=>clean(p.path)),clean($("music-library-path").value)].filter(Boolean);
   if(!paths.length)throw new Error("请先选择素材库目录，再更新索引");
   setBusy(true);const output=$("library-index-status");
   try{
@@ -729,11 +730,11 @@ $("analyze").onclick = guard(async () => {
   if($("sound-style").value==="custom"&&!selectedStyle())throw new Error("请输入自定义风格名称");
   keepDraftBeforeLeaving();
   hideStyleConflict();status("正在检查声音方向…");
-  const input = { projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
+  const input = { parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
   setBusy(true);
   try {
     const result = await api("/api/sfx/runs", input); localStorage.setItem("sfx-last-input", JSON.stringify(input));
-    selectedId = null; await poll(result.runId, true); reconfigureFailedRun = false;
+    selectedId = null; reconfigureFailedRun = false; await poll(result.runId, true);
     if(result.reused)status("已打开相同条件下的已有版本；点位、素材、剪辑和混音保持原样。");
   }catch(error) {
     if (/Gemini AI 连接未就绪/.test(error.message)) { await loadAiConfig(); fillAiConfig(aiConfig); $("ai-config-message").className="ai-config-message error"; $("ai-config-message").textContent=error.message; $("ai-config-dialog").showModal(); }

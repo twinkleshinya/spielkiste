@@ -85,6 +85,54 @@ export async function testTaskControlUi(){
  await testTaskControlApi();
 }
 
+export async function testGenerationQueueWaitsAndKeepsProjectsIndependent(){
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-generation-queue-')),service=new SfxService(root);
+ let release!:()=>void,entered!:()=>void;
+ const gate=new Promise<void>(r=>release=r),started=new Promise<void>(r=>entered=r);
+ const first=await service.store.createRun({videoPath:'first.mp4',libraryPath:root});
+ const second=await service.store.createRun({videoPath:'second.mp4',libraryPath:root});
+ const cancelled=await service.store.createRun({videoPath:'cancelled.mp4',libraryPath:root});
+ let secondStarted=false,cancelledStarted=false,settled=false;
+ try{
+  (service as any).launch(first,async()=>{entered();await gate;first.status='ready';await service.store.save(first);});
+  await started;
+  (service as any).launch(second,async()=>{secondStarted=true;second.status='ready';await service.store.save(second);});
+  const waiting=service.waitForIdle(second.id).then(run=>{settled=true;return run;});
+  await new Promise(r=>setTimeout(r,40));
+  assert.equal(secondStarted,false,'second project must not consume heavy resources while first runs');
+  assert.equal(settled,false,'waiting for a queued task must wait for its eventual completion');
+  assert.match((await service.status(second.id)).progress,/等待/);
+  (service as any).launch(cancelled,async()=>{cancelledStarted=true;});
+  const cancelledWaiting=service.waitForIdle(cancelled.id);
+  await service.controlTask(cancelled.id,'terminate');
+  assert.equal((await cancelledWaiting).status,'cancelled','terminating a queued task releases its waiter');
+  release();
+  assert.equal((await waiting).status,'ready');assert.equal(secondStarted,true);
+  assert.equal((await service.waitForIdle(first.id)).videoPath,first.videoPath);
+  assert.equal((await service.store.readRun(second.id)).videoPath,second.videoPath);
+  assert.equal(cancelledStarted,false,'cancelled queue entries never begin');
+ }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await fs.rm(root,{recursive:true,force:true});}
+}
+
+export async function testFailedTaskCanReconfigureAllInputs(){
+ const ui=await editorHarness();
+ ui.exec('run.status="failed";run.libraryPaths=[run.libraryPath,"D:/SoundLibrary/Extra"];renderTaskControls(run.id,run);');
+ assert.equal(ui.$('reconfigure-task').hidden,false);
+ await ui.$('reconfigure-task').onclick();
+ assert.equal(ui.$('new-project-setup').hidden,false);
+ ui.$('library-path').value='D:/SoundLibrary/New';ui.$('audio-output-mode').value='sfx';
+ ui.$('sound-requirements').value='只要吼叫';
+ await ui.$('analyze').onclick();
+ const request=ui.calls.find(call=>call.url==='/api/sfx/runs');
+ assert.ok(request);assert.equal(request.body.parentRunId,ui.context.fixture.id,'retry must link to the failed version');
+ assert.equal(request.body.reusePreserved,false);
+ assert.equal(request.body.audioOutputMode,'sfx');assert.equal(request.body.soundRequirements,'只要吼叫');
+ assert.equal(request.body.libraryPath,'D:/SoundLibrary/New');
+ assert.ok(request.body.libraryPaths.includes('D:/SoundLibrary/Extra'),'additional libraries survive failed-run reconfiguration');
+ ui.exec('reconfigureFailedRun=true;resetToNewProject()');
+ assert.equal(ui.exec('reconfigureFailedRun'),false,'new project must leave failed-run reconfiguration mode');
+}
+
 async function testTaskControlApi(){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-control-api-')),service=new SfxService(root);
  const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,`http://${req.headers.host}`),service);});

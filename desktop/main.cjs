@@ -77,7 +77,7 @@ async function openProjectWindow() {
   window.once('closed',()=>windows.delete(window));
   window.webContents.setWindowOpenHandler(({url})=>{if(/^https?:\/\//i.test(url))shell.openExternal(url);return {action:'deny'};});
   window.webContents.on('will-navigate',(event,url)=>{if(!url.startsWith(`${origin}/`))event.preventDefault();});
-  window.once('ready-to-show',()=>{if(!smoke)window.show();});
+  window.once('ready-to-show',()=>{if(!smoke||process.argv.includes('--spielkiste-smoke-visible'))window.show();});
   await window.loadURL(`${origin}/sfx?new=1`);
   return window;
 }

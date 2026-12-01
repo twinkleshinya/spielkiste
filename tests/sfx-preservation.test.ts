@@ -36,6 +36,8 @@ export async function testPreservedVersionReuse() {
     assert.equal((await reusedViaApi.json() as {runId:string}).runId,run.id);
     const same=await recreated.create({videoPath:copy,libraryPath:library});
     assert.equal(same.runId,run.id,"identical video uploaded at a new path must open the preserved sounds instead of reselecting");
+    const extraLibrary=path.join(root,'extra-library');await fs.mkdir(extraLibrary);
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,libraryPaths:[library,extraLibrary]}),/Gemini AI/,'adding a library must not silently reuse the old single-library result');
     await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,audioOutputMode:"sfx"}),/Gemini AI/,
       "changing from all audio to SFX only must not reopen a preserved full-audio preview");
     await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,style:'修仙'}),/Gemini AI/,'a new style must not reopen an old unstyled take');

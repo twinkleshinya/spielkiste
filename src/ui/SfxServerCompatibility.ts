@@ -1,7 +1,10 @@
-export const SFX_API_VERSION = "2026-11-27";
+export const SFX_API_VERSION = "2026-12-01";
 
 export const SFX_REQUIRED_CAPABILITIES = [
   "project-name-from-video",
+  "multiple-library-paths",
+  "generation-queue",
+  "failed-generation-reconfigure",
   "task-pause-resume-terminate",
   "bounded-creative-context",
   "supplement-scoped-requirements-and-coverage",

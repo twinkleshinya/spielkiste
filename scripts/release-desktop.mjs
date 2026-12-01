@@ -28,6 +28,6 @@ try {
 await run(['scripts/prepare-desktop.mjs']);
 await run(['node_modules/electron-builder/cli.js','--config','electron-builder.cjs','--win',...(process.argv.includes('--dir')?['--dir']:[])]);
 const {ToolCodeGit}=await import('./tool-git.mjs');
-const result=await new ToolCodeGit(process.cwd()).checkpoint({message:'Spielkiste: desktop 0.1.3 workflow and release checks'});
+const result=await new ToolCodeGit(process.cwd()).checkpoint({message:`Spielkiste: desktop ${JSON.parse(await fs.readFile('package.json','utf8')).version} workflow and release checks`});
 console.log('Tool source Git:',JSON.stringify(result));
 if(result.status!=='synced')process.exitCode=2;

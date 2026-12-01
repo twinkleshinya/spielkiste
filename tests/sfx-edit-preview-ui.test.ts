@@ -25,6 +25,7 @@ export async function editorHarness(storage = new Map<string, string>()) {
   let failSaveVersion=false;
   const keywords = { values: [] as any[], read() { return this.values; }, load(values: any[] = []) { this.values = values; }, setBusy() {} };
   const directories = { values: [] as any[], read() { return this.values; }, load(values: any[] = []) { this.values = values; }, setBusy() {} };
+  const extraLibraries={values:[] as string[],busy:false,read(){return this.values;},load(values:string[]=[]){this.values=values.slice(1);},setBusy(value:boolean){this.busy=value;}};
   const exclusions:Record<string,any>={};
   const createExclusions=(container:any,options:any)=>{const key=container===$("excluded-library-paths")?"paths":"keywords";return exclusions[key]={values:[] as string[],read(){return this.values;},load(values:string[]=[]){this.values=values;},setBusy(){},change(values:string[]){this.values=values;options.onChange();}};};
   const context = vm.createContext({
@@ -33,6 +34,7 @@ export async function editorHarness(storage = new Map<string, string>()) {
     location: { href: "http://localhost/sfx", search: "" }, history: { replaceState() {} }, URL, URLSearchParams, structuredClone, crypto,
     Option: function(value: string, id: string) { return { textContent: value, value: id }; }, setTimeout, clearTimeout, planSourceEdit, edgeFades,
     chooseLocalFolder: async () => null, createKeywordPreferences: () => keywords, createLibraryPreferences: () => directories,
+    createLibraryPaths:()=>extraLibraries,
     createLibraryExclusions:createExclusions,createKeywordExclusions:createExclusions,assetExclusionReasonResolver,
     fetch: async (url: string, options?: any) => {
       const body = options?.body ? JSON.parse(options.body) : undefined;

@@ -74,8 +74,9 @@ export async function testLibraryIndexRefreshUi(){
   };
   ui.$("library-path").value="D:\\Library";ui.$("music-library-path").value="D:\\Music";
   ui.exec('libraryPreferences.load([{path:"E:\\\\Priority",weight:3}])');
+  ui.exec('libraryPaths.load(["D:/Library","D:/ExtraSounds"])');
   const before=ui.getRun();await ui.$("refresh-library-index").onclick();
-  assert.deepEqual(sent.paths,["D:\\Library","E:\\Priority","D:\\Music"]);assert.equal(statusReads,1);
+  assert.deepEqual(sent.paths,["D:\\Library","D:/ExtraSounds","E:\\Priority","D:\\Music"]);assert.equal(statusReads,1);
   assert.equal(ui.$("refresh-library-index").disabled,false);assert.deepEqual(ui.getRun(),before,"refresh never changes project sounds or renders video");
   ui.exec("resetToNewProject()");assert.equal(ui.$("library-path").value,"");assert.match(ui.$("library-index-status").textContent,/首次/);
   ui.$("library-path").value="D:\\Library";let oldRequests=0;

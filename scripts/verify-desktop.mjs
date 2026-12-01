@@ -20,7 +20,7 @@ if(!process.argv.includes('--ai')) {
  launchEnv.CODEX_HOME=path.join(workspace,'clean-user','.codex');
 }
 const executable=process.env.SPIELKISTE_TEST_EXE||path.join(release,'Spielkiste.exe');
-const child=spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0'],{windowsHide:true,stdio:'ignore',env:launchEnv});
+const child=spawn(executable,['--spielkiste-smoke','--remote-debugging-port=0',...(process.argv.includes('--multiwindow')?['--spielkiste-smoke-visible']:[])],{windowsHide:true,stdio:'ignore',env:launchEnv});
 const report={started:new Date().toISOString(),checks:[]};
 let launchError,exitCode;child.on('error',error=>{launchError=error;});child.on('exit',code=>{exitCode=code;});
 let boot;
@@ -43,12 +43,13 @@ try{
  const library=path.join(root,'中文音效库');await fs.mkdir(library,{recursive:true});const video=path.join(root,'中文测试视频.mp4'),audio=path.join(library,'boss_charge_cast.wav');
  await exec(ffmpeg,['-y','-f','lavfi','-i','color=c=0x536353:s=640x360:r=24:d=3','-f','lavfi','-i','sine=frequency=220:duration=3','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest',video],{windowsHide:true});
  await exec(ffmpeg,['-y','-f','lavfi','-i','sine=frequency=110:duration=1.4','-ac','2','-ar','48000','-c:a','pcm_s24le',audio],{windowsHide:true});
- const indexJob=await api('/api/sfx/library-index',{paths:[library]});let indexStatus;
+ const extraLibrary=path.join(root,'额外音效库');await fs.mkdir(extraLibrary);await fs.copyFile(audio,path.join(extraLibrary,'second_roar.wav'));
+ const indexJob=await api('/api/sfx/library-index',{paths:[library,extraLibrary]});let indexStatus;
  for(let i=0;i<90;i++){indexStatus=await api(`/api/sfx/library-index/${indexJob.id}`);if(indexStatus.status!=='indexing')break;await new Promise(resolve=>setTimeout(resolve,500));}
- assert.equal(indexStatus.status,'ready',indexStatus.error);assert.equal(indexStatus.libraries[0].count,1);
+ assert.equal(indexStatus.status,'ready',indexStatus.error);assert.equal(indexStatus.libraries[0].count,1);assert.equal(indexStatus.libraries[1].count,1);
  const indexes=await fs.readdir(path.join(workspace,'.output/sfx/indexes'));assert.ok(indexes.some(file=>file.endsWith('.json')));report.checks.push('persistent library scan index and manual refresh API');
- const created=await api('/api/sfx/runs',{name:'',videoPath:video,libraryPath:library,analysisMode:'scene',workflowPreset:'custom',aiSelection:false,autoMix:false,autoRender:false,musicEnabled:false,reusePreserved:false});
- await wait(created.runId);const run=JSON.parse(await fs.readFile(path.join(workspace,'.output/sfx/runs',created.runId,'run.json'),'utf8'));assert.equal(run.assets.length,1);assert.equal(run.name,'中文测试视频');assert.equal((await api('/api/sfx/projects')).find(project=>project.projectId===run.projectId)?.name,'中文测试视频');report.checks.push('blank project name uses Unicode video filename in saved projects, lazy local library indexing, analysis API');
+ const created=await api('/api/sfx/runs',{name:'',videoPath:video,libraryPath:library,libraryPaths:[library,extraLibrary,library],analysisMode:'scene',workflowPreset:'custom',aiSelection:false,autoMix:false,autoRender:false,musicEnabled:false,reusePreserved:false});
+ await wait(created.runId);const run=JSON.parse(await fs.readFile(path.join(workspace,'.output/sfx/runs',created.runId,'run.json'),'utf8'));assert.equal(run.assets.length,2);assert.equal(run.libraryPaths.length,2);assert.equal(run.name,'中文测试视频');assert.equal((await api('/api/sfx/projects')).find(project=>project.projectId===run.projectId)?.name,'中文测试视频');report.checks.push('multiple library indexes merge and deduplicate; blank project name uses Unicode video filename in saved projects, analysis API');
  const event={id:'charge',start:0.5,end:1.8,type:'charge',description:'Boss 蓄力',query:'charge cast',actor:'boss',category:'foley',confidence:1,source:'manual',candidates:[],requiresHumanReview:false};
  const placement={id:'charge-sound',eventId:'charge',assetId:run.assets[0].id,start:0.5,duration:1.25,sourceOffset:0.05,gainDb:-12,fadeIn:0.02,fadeOut:0.1,category:'foley',enabled:true};
  const edited=await api(`/api/sfx/runs/${run.id}/edit-preview`,{revision:run.revision,events:[event],placements:[placement],originalGainDb:-60,originalMuted:true,musicEnabled:false});
@@ -68,6 +69,26 @@ try{
    let opened=false;for(let n=0;n<120;n++){opened=await evaluate(`document.getElementById('project-title')?.textContent?.length>0`);if(opened)break;await new Promise(r=>setTimeout(r,250));}assert.ok(opened,'actual project editor loads');
    const layout=await evaluate(`(async()=>{const list=document.getElementById('event-list'),editor=document.getElementById('event-editor'),panel=document.querySelector('.inspector');for(let n=0;n<40;n++){const row=document.createElement('div');row.style.height='65px';row.textContent='滚动检查';list.append(row);}const spacer=document.createElement('div');spacer.style.height='1600px';editor.append(spacer);document.querySelector('.workspace-grid').scrollIntoView({block:'start'});await new Promise(r=>requestAnimationFrame(r));list.scrollTop=120;editor.scrollTop=0;const before={left:list.scrollTop,page:scrollY};editor.scrollTop=200;await new Promise(r=>requestAnimationFrame(r));const right={left:list.scrollTop,page:scrollY,editor:editor.scrollTop};list.scrollTop=240;await new Promise(r=>requestAnimationFrame(r));const after={left:list.scrollTop,page:scrollY,editor:editor.scrollTop};return {before,right,after,contain:getComputedStyle(editor).overscrollBehaviorY,height:editor.clientHeight,overflow:editor.scrollHeight,panelHeight:panel.clientHeight};})()`);
    assert.ok(layout.right.editor>0,'right editor actually scrolls');assert.equal(layout.right.left,layout.before.left,'right scroll leaves sound list fixed');assert.equal(layout.right.page,layout.before.page,'right scroll leaves page fixed');assert.ok(layout.after.left>layout.right.left);assert.equal(layout.after.editor,layout.right.editor,'sound list scroll leaves editor fixed');assert.equal(layout.contain,'contain');report.layout=layout;report.checks.push('real Chromium layout: independent sound list and placement editor scrolling');
+   const wheel=async expression=>{
+    const before=await evaluate(expression);
+    await cdp('Page.bringToFront');
+    await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:before.x,y:before.y});
+    await cdp('Input.dispatchMouseEvent',{type:'mouseWheel',x:before.x,y:before.y,deltaX:0,deltaY:310});
+    await new Promise(r=>setTimeout(r,250));
+    return {before,after:await evaluate(`({page:scrollY,list:document.getElementById('event-list').scrollTop,editor:document.getElementById('event-editor').scrollTop})`)};
+   };
+   const listWheel=await wheel(`(()=>{const e=document.getElementById('event-list');e.scrollTop=0;const r=e.getBoundingClientRect();return {x:r.x+r.width/2,y:Math.max(25,r.y)+60,page:scrollY,list:e.scrollTop,editor:document.getElementById('event-editor').scrollTop}})()`);
+   report.wheelList=listWheel;
+   assert.ok(listWheel.after.list>listWheel.before.list,'mouse wheel scrolls the event list');assert.equal(listWheel.after.editor,listWheel.before.editor);
+   const editorWheel=await wheel(`(()=>{const e=document.getElementById('event-editor');e.scrollTop=0;const r=e.getBoundingClientRect();return {x:r.x+25,y:Math.max(25,r.y)+65,page:scrollY,list:document.getElementById('event-list').scrollTop,editor:e.scrollTop}})()`);
+   assert.ok(editorWheel.after.editor>editorWheel.before.editor,'mouse wheel scrolls placements');assert.equal(editorWheel.after.list,editorWheel.before.list);
+   await evaluate(`document.getElementById('open-new-project').click();scrollTo(0,0)`);
+   const pageWheel=await wheel(`({x:35,y:350,page:scrollY,list:0,editor:0})`);
+   assert.ok(pageWheel.after.page>pageWheel.before.page,'mouse wheel scrolls new-project settings');
+   await evaluate(`document.getElementById('add-library-path').click();document.querySelector('.library-path-extra').value='D:/ExtraSounds'`);
+   const extraPaths=await evaluate(`({count:document.querySelectorAll('.library-path-extra').length,value:document.querySelector('.library-path-extra').value})`);
+   assert.equal(extraPaths.count,1);assert.equal(extraPaths.value,'D:/ExtraSounds');
+   report.wheel={listWheel,editorWheel,pageWheel};report.checks.push('actual mouse wheel input scrolls settings, events and placements; multiple library path rows editable');
    await evaluate('window.spielkisteDesktop.newWindow()');assert.equal((await targets()).length,2,'button opens another project window');
    const second=spawn(executable,['--spielkiste-smoke'],{windowsHide:true,stdio:'ignore',env:launchEnv});second.on('error',()=>{});
    // Portable launchers unpack their bundled runtime before delivering the
