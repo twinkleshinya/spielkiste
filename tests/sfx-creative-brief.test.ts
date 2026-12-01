@@ -46,3 +46,17 @@ export async function testReanalysisUsesNewBriefAndPreservesParent() {
     assert.equal((await service.store.readRun(source.id)).error,source.error,'retry preserves the original failure evidence');
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
+
+export async function testReanalysisAcceptsFullInputOverrides() {
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-reanalysis-inputs-'));
+  try {
+    const video=path.join(root,'old.mp4'),nextVideo=path.join(root,'next.mp4'),library=path.join(root,'library'),library2=path.join(root,'library2');
+    await fs.mkdir(library);await fs.mkdir(library2);await fs.writeFile(video,'video');await fs.writeFile(nextVideo,'video');
+    const service=new SfxService(path.join(root,'output'));
+    const source=await service.store.createRun({projectId:'22222222-2222-4222-8222-222222222222',videoPath:video,libraryPath:library,libraryPaths:[library],name:'失败输入',soundRequirements:'旧要求'});
+    source.status='failed';source.error='测试失败';await service.store.save(source);
+    let captured:any; (service as any).create=async(input:any)=>{captured=input;return {runId:'new-run'}};
+    const result=await service.reanalyze(source.id,{mode:'brief',videoPath:nextVideo,libraryPath:library2,libraryPaths:[library2],audioOutputMode:'sfx',musicLibraryPath:'',libraryPreferences:[],excludedKeywords:['bad'],videoDescription:'新描述',soundRequirements:'只要叫声',style:'暗黑奇幻',referenceWorks:['黑神话：悟空']});
+    assert.equal(result.runId,'new-run');assert.equal(captured.parentRunId,source.id);assert.equal(captured.videoPath,nextVideo);assert.deepEqual(captured.libraryPaths,[library2]);assert.equal(captured.audioOutputMode,'sfx');assert.deepEqual(captured.excludedKeywords,['bad']);assert.equal(captured.soundRequirements,'只要叫声');
+  } finally { await fs.rm(root,{recursive:true,force:true}); }
+}

@@ -15,13 +15,13 @@ export async function writeJson(file: string, value: unknown) {
   await fs.rename(temporary, file);
 }
 
-const SummarySchema=RunSchema.pick({id:true,projectId:true,name:true,createdAt:true,status:true,revision:true,parentRunId:true,videoPath:true,libraryPath:true,musicLibraryPath:true,libraryPreferences:true,keywordPreferences:true,excludedLibraryPaths:true,excludedKeywords:true,workflow:true}).extend({
+const SummarySchema=RunSchema.pick({id:true,projectId:true,name:true,createdAt:true,status:true,revision:true,parentRunId:true,videoPath:true,libraryPath:true,libraryPaths:true,musicLibraryPath:true,libraryPreferences:true,keywordPreferences:true,excludedLibraryPaths:true,excludedKeywords:true,workflow:true}).extend({
   eventCount:z.number().int().nonnegative(),placementCount:z.number().int().nonnegative(),hasPreview:z.boolean()
 });
 const SummaryCacheSchema=z.object({version:z.literal(1),source:z.object({size:z.number(),mtimeMs:z.number()}),project:SummarySchema});
 type ProjectSummary=z.infer<typeof SummarySchema>;
 function projectSummary(run:SfxRun):ProjectSummary {
-  return {id:run.id,projectId:run.projectId,name:run.name,createdAt:run.createdAt,status:run.status,revision:run.revision,parentRunId:run.parentRunId,videoPath:run.videoPath,libraryPath:run.libraryPath,musicLibraryPath:run.musicLibraryPath,libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords,workflow:run.workflow,eventCount:run.events.length,placementCount:run.placements.length,hasPreview:Boolean(run.render)};
+  return {id:run.id,projectId:run.projectId,name:run.name,createdAt:run.createdAt,status:run.status,revision:run.revision,parentRunId:run.parentRunId,videoPath:run.videoPath,libraryPath:run.libraryPath,libraryPaths:run.libraryPaths,musicLibraryPath:run.musicLibraryPath,libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords,workflow:run.workflow,eventCount:run.events.length,placementCount:run.placements.length,hasPreview:Boolean(run.render)};
 }
 
 export class SfxRunStore {
@@ -32,7 +32,7 @@ export class SfxRunStore {
   }
   async createRun(input: z.input<typeof CreateRunSchema>): Promise<SfxRun> {
     const parsed = CreateRunSchema.parse(input);
-    const run: SfxRun = { version: 1, id: randomUUID(), projectId: parsed.projectId, name: parsed.name, createdAt: new Date().toISOString(), revision: 0, status: "analyzing", progress: "等待分析", videoPath: path.resolve(parsed.videoPath), libraryPath: path.resolve(parsed.libraryPath), duration: 0, originalGainDb: parsed.originalGainDb, originalMuted:parsed.workflowPreset==="reference-v6",audioOutputMode: parsed.audioOutputMode || "all",analysisMode: parsed.analysisMode, warnings: [], scenes: [], assets: [], events: [], placements: [] };
+    const run: SfxRun = { version: 1, id: randomUUID(), projectId: parsed.projectId, name: parsed.name, createdAt: new Date().toISOString(), revision: 0, status: "analyzing", progress: "等待分析", videoPath: path.resolve(parsed.videoPath), libraryPath: path.resolve(parsed.libraryPath), libraryPaths: (parsed.libraryPaths || [parsed.libraryPath]).map(value => path.resolve(value)), duration: 0, originalGainDb: parsed.originalGainDb, originalMuted:parsed.workflowPreset==="reference-v6",audioOutputMode: parsed.audioOutputMode || "all",analysisMode: parsed.analysisMode, warnings: [], scenes: [], assets: [], events: [], placements: [] };
     run.workflow=workflowSnapshot(parsed.workflowPreset,parsed);
     run.audioOutputMode = parsed.audioOutputMode || "all";
     run.musicEnabled = parsed.musicEnabled; run.musicLibraryPath = parsed.musicLibraryPath; run.aiSelection = parsed.aiSelection;
@@ -45,6 +45,7 @@ export class SfxRunStore {
     if(parsed.excludedLibraryPaths?.length)run.excludedLibraryPaths=normalizeExcludedLibraryPaths(parsed.excludedLibraryPaths);
     if(parsed.excludedKeywords?.length)run.excludedKeywords=normalizeExcludedKeywords(parsed.excludedKeywords);
     run.workflow.options.libraryPreferences=run.libraryPreferences||[];
+    run.workflow.options.libraryPaths=run.libraryPaths;
     run.workflow.options.keywordPreferences=run.keywordPreferences||[];
     run.workflow.options.excludedLibraryPaths=run.excludedLibraryPaths||[];
     run.workflow.options.excludedKeywords=run.excludedKeywords||[];
@@ -155,7 +156,7 @@ export async function exportTimeline(run: SfxRun, outputDir: string) {
   await writeJson(path.join(outputDir, "music-cues.json"), { musicEnabled: run.musicEnabled !== false, cues: run.events.filter(e => e.category === "music").map(e => ({ ...e, placements: placements.filter(p => p.eventId === e.id) })) });
   if (run.selectionReport) await writeJson(path.join(outputDir, "selection-report.json"), run.selectionReport);
   if (run.mixReport) await writeJson(path.join(outputDir, "mix-report.json"), run.mixReport);
-  await writeJson(path.join(outputDir, "placements.json"), { version: 1, timeUnit: "seconds", descriptionConstraints:run.descriptionConstraints,videoDescription:run.videoDescription,soundRequirements:run.soundRequirements,style:run.style,referenceWorks:run.referenceWorks,styleProfile:run.styleProfile,styleCompatibility:run.styleCompatibility,referenceStyles:run.referenceStyles, revision: run.revision, videoPath: run.videoPath, libraryPath:run.libraryPath,libraryPreferences:run.libraryPreferences||[],keywordPreferences:run.keywordPreferences||[],excludedLibraryPaths:run.excludedLibraryPaths||[],excludedKeywords:run.excludedKeywords||[],originalGainDb: run.originalGainDb, originalMuted:run.originalMuted,workflow:run.workflow,audioOutputMode:run.audioOutputMode||"all",musicEnabled: run.musicEnabled !== false, analysisReport: run.analysisReport, selectionReport: run.selectionReport,events:run.events,mixReport:run.mixReport,placements });
+  await writeJson(path.join(outputDir, "placements.json"), { version: 1, timeUnit: "seconds", descriptionConstraints:run.descriptionConstraints,videoDescription:run.videoDescription,soundRequirements:run.soundRequirements,style:run.style,referenceWorks:run.referenceWorks,styleProfile:run.styleProfile,styleCompatibility:run.styleCompatibility,referenceStyles:run.referenceStyles, revision: run.revision, videoPath: run.videoPath, libraryPath:run.libraryPath,libraryPaths:run.libraryPaths||[run.libraryPath],libraryPreferences:run.libraryPreferences||[],keywordPreferences:run.keywordPreferences||[],excludedLibraryPaths:run.excludedLibraryPaths||[],excludedKeywords:run.excludedKeywords||[],originalGainDb: run.originalGainDb, originalMuted:run.originalMuted,workflow:run.workflow,audioOutputMode:run.audioOutputMode||"all",musicEnabled: run.musicEnabled !== false, analysisReport: run.analysisReport, selectionReport: run.selectionReport,events:run.events,mixReport:run.mixReport,placements });
   const quote = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
   const header = "eventId,layerId,role,start,end,assetPath,gainDb,fadeIn,fadeOut,category,enabled,locked,sourceOffset,duration,loop,musicStage,intensity,evidence,sourceEditBasis,sourceEditReason,eventMuted,distance,distanceConfidence,distanceEvidence,importance,distanceGainDb,mixSourceRmsDb,mixSourcePeakDb,mixTargetRmsDb,mixAppliedRmsDb,mixAppliedPeakDb,mixMaxBoostLimited,mixPeakLimited,mixFallback";
   const rows = placements.map(p => { const event = run.events.find(e => e.id === p.eventId); return [p.eventId, p.layerId, p.role, p.start, p.end, p.assetPath, p.gainDb, p.fadeIn, p.fadeOut, p.category, outputEnabled(p), p.locked, p.sourceOffset, p.duration, p.loop || false, event?.musicStage || "", event?.intensity ?? "", event?.evidence || "",p.sourceEdit?.basis||"",p.sourceEdit?.reason||"",p.eventMuted,event?.distance?.range||"",event?.distance?.confidence??"",event?.distance?.evidence||"",p.perspective?.importance||event?.importance||"",p.perspective?.distanceGainDb??"",p.mixEvidence?.sourceRmsDb??"",p.mixEvidence?.sourcePeakDb??"",p.mixEvidence?.targetRmsDb??"",p.mixEvidence?.appliedRmsDb??"",p.mixEvidence?.appliedPeakDb??"",p.mixEvidence?.maxBoostLimited??"",p.mixEvidence?.peakLimited??"",p.mixEvidence?.fallback??""].map(quote).join(","); });

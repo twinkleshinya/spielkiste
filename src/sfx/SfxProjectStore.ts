@@ -48,8 +48,8 @@ function normalizePath(value: string) {
   return path.resolve(value).replaceAll("/", "\\").toLowerCase();
 }
 
-function projectFingerprint(run: Pick<SfxRun, "videoPath" | "libraryPath" | "musicLibraryPath" | "libraryPreferences">) {
-  return JSON.stringify({ video: normalizePath(run.videoPath), library: normalizePath(run.libraryPath), music: run.musicLibraryPath ? normalizePath(run.musicLibraryPath) : "", preferences: (run.libraryPreferences || []).map(item => ({ path: normalizePath(item.path), weight: item.weight })) });
+function projectFingerprint(run: Pick<SfxRun, "videoPath" | "libraryPath" | "libraryPaths" | "musicLibraryPath" | "libraryPreferences">) {
+  return JSON.stringify({ video: normalizePath(run.videoPath), libraries: (run.libraryPaths || [run.libraryPath]).map(normalizePath), music: run.musicLibraryPath ? normalizePath(run.musicLibraryPath) : "", preferences: (run.libraryPreferences || []).map(item => ({ path: normalizePath(item.path), weight: item.weight })) });
 }
 
 export class SfxProjectStore {
@@ -123,7 +123,7 @@ export class SfxProjectStore {
       eventCount: run.events.length,
       placementCount: run.placements.length,
       videoName: path.basename(run.videoPath),
-      libraryName: path.basename(run.libraryPath)
+      libraryName: (run.libraryPaths || [run.libraryPath]).map(item => path.basename(item)).join(", ")
     };
   }
 

@@ -12,6 +12,13 @@ export async function testDesktopRuntimeResources() {
   } finally {if(previous===undefined)delete process.env.SPIELKISTE_RESOURCE_ROOT;else process.env.SPIELKISTE_RESOURCE_ROOT=previous;}
 }
 
+export async function testDesktopPageKeepsWheelScrolling() {
+  const fs = await import('node:fs/promises');
+  const css = await fs.readFile(path.resolve('src/ui/public/sfx.css'),'utf8');
+  assert.match(css,/html\{min-height:100%;overflow-y:auto/);
+  assert.match(css,/body\{margin:0;min-height:100%;overflow-y:auto/);
+}
+
 export async function testDesktopAllowsMultipleInstancesAndIndependentPanels() {
   const fs = await import("node:fs/promises");
   const main = await fs.readFile(path.resolve("desktop/main.cjs"), "utf8");

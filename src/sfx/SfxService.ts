@@ -83,6 +83,9 @@ export class SfxService {
   private locks = new Set<string>();
   private failedWrites = new Map<string, SfxRun>();
   private controls = new Map<string,TaskControl>();
+  private static readonly MAX_ACTIVE_GENERATIONS = 1;
+  private generationSlots = 0;
+  private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string}>();
   constructor(
     public root = path.resolve(".output/sfx"),
     private selectorFactory = (model?:string, effort?:AiReasoningEffort) => new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort), new AudioCandidateClips()),
@@ -127,10 +130,13 @@ export class SfxService {
   async status(id: string) {
     const run = this.failedWrites.get(id) || this.active.get(id) || await this.readRun(id);
     const finishing = this.pending.has(id) && !["analyzing", "rendering", "paused", "cancelled"].includes(run.status);
-    return { id: run.id, status: finishing ? "analyzing" : run.status, progress: finishing ? "正在保存项目版本与生成记录…" : run.progress, error: run.error, revision: run.revision,taskControl:run.taskControl,canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
+    return { id: run.id, status: finishing ? "analyzing" : run.status, progress: finishing ? "正在保存项目版本与生成记录…" : run.progress, error: run.error, revision: run.revision,taskControl:run.taskControl,canResume:this.controls.has(id)||this.queued.has(id)||['failed','paused'].includes(run.status) };
   }
   async controlTask(id:string,action:'pause'|'resume'|'terminate'){
     const control=this.controls.get(id);
+    const queued=this.queued.get(id);
+    if(!control&&queued&&action==='resume'){this.queued.delete(id);queued.run.status='analyzing';queued.run.progress='开始处理排队中的生成任务';this.launch(queued.run,queued.work,queued.operation);return {runId:id,...await this.status(id)};}
+    if(!control&&queued&&action==='terminate'){this.queued.delete(id);queued.run.status='cancelled';queued.run.progress='本次任务已终止，原版本保持不变';queued.run.taskControl={state:'cancelled',stage:queued.run.progress,operation:queued.operation,updatedAt:new Date().toISOString()};await this.store.save(queued.run);return {runId:id,...await this.status(id)};}
     if(control){
       if(action==='pause')await control.pause();
       else if(action==='resume')await control.resume();
@@ -208,10 +214,11 @@ export class SfxService {
   async create(input: unknown) {
     const parsed = CreateRunSchema.parse(input);
     parsed.projectId = parsed.projectId || randomUUID();
-    const video = path.resolve(parsed.videoPath); const library = path.resolve(parsed.libraryPath);
+    const video = path.resolve(parsed.videoPath); const libraries = [...new Set((parsed.libraryPaths || [parsed.libraryPath]).map(value => path.resolve(value)))]; const library = libraries[0];
     if (!/\.(mp4|mov|mkv|webm|avi|m4v)$/i.test(video)) throw new SfxError("请选择支持的视频文件");
     try { if (!(await fs.stat(video)).isFile() || !(await fs.stat(library)).isDirectory()) throw new Error(); }
     catch { throw new SfxError("视频文件或音效文件夹不存在"); }
+    for(const directory of libraries.slice(1)) { try { if (!(await fs.stat(directory)).isDirectory()) throw new Error(); } catch { throw new SfxError(`音效素材库路径不存在或无法读取：${directory}`); } }
     const musicLibrary = parsed.musicLibraryPath ? path.resolve(parsed.musicLibraryPath) : undefined;
     if (musicLibrary) { try { if (!(await fs.stat(musicLibrary)).isDirectory()) throw new Error(); } catch { throw new SfxError("背景音乐文件夹不存在"); } }
     parsed.libraryPreferences=normalizeLibraryPreferences(parsed.libraryPreferences);
@@ -241,7 +248,7 @@ export class SfxService {
     // accepted version above remains usable without a live model connection.
     const requestedModel = await assertAutomaticAiReady(parsed);
     const direction=await this.checkStyleDirection(parsed,requestedModel);
-    const run = await this.store.createRun({ ...parsed, videoPath: video, libraryPath: library });
+    const run = await this.store.createRun({ ...parsed, videoPath: video, libraryPath: library, libraryPaths: libraries });
     Object.assign(run,{styleProfile:direction.styleProfile,referenceStyles:direction.referenceStyles,styleCompatibility:direction.styleCompatibility});
     if (parsed.parentRunId) {
       run.parentRunId = parsed.parentRunId;
@@ -272,6 +279,11 @@ export class SfxService {
         return result.index;
       };
       const index=await scan(library);
+      for(const directory of libraries.slice(1)){
+        const extra=await scan(directory),existing=new Set(index.assets.map(a=>a.id));
+        for(const asset of extra.assets)if(!existing.has(asset.id))index.assets.push({...asset,relativePath:`[素材库 ${path.basename(directory)}] ${asset.relativePath}`});
+        index.warnings.push(...extra.warnings);
+      }
       for(const directory of additionalLibraryRoots(library,run.libraryPreferences)){
         const extra=await scan(directory),existing=new Set(index.assets.map(a=>a.id));
         for(const asset of extra.assets)if(!existing.has(asset.id))index.assets.push({...asset,relativePath:`[优先目录 ${path.basename(directory)}] ${asset.relativePath}`});
@@ -352,6 +364,16 @@ export class SfxService {
     if (!["ready","failed"].includes(source.status)) throw new SfxError("请等待当前项目完成后再重新分析", 409);
     const input = z.object({
       mode: z.enum(["visual", "brief"]),
+      videoPath: z.string().trim().min(1).optional(),
+      libraryPath: z.string().trim().min(1).optional(),
+      libraryPaths: z.array(z.string().trim().min(1).max(2000)).max(14).optional(),
+      libraryPreferences: z.array(z.object({path:z.string().trim().min(1).max(2000),weight:z.number().finite().min(1).max(10)})).max(12).optional(),
+      musicLibraryPath: z.string().trim().optional(),
+      audioOutputMode: z.enum(["all","sfx","music"]).optional(),
+      musicEnabled: z.boolean().optional(),
+      autoMix: z.boolean().optional(),
+      excludedLibraryPaths: z.array(z.string().trim().min(1).max(2000)).max(12).optional(),
+      excludedKeywords: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
       videoDescription: z.string().trim().max(4000).optional(),
       soundRequirements: z.string().trim().max(4000).optional(),
       style: z.string().trim().max(120).optional(),
@@ -364,20 +386,21 @@ export class SfxService {
       parentRunId: source.id,
       reanalysisMode: input.mode,
       name: `${cleanName} · 重新分析`,
-      videoPath: source.videoPath,
-      libraryPath: source.libraryPath,
-      musicLibraryPath: source.musicLibraryPath,
-      audioOutputMode: source.audioOutputMode || "all",
-      musicEnabled: source.musicEnabled !== false,
+      videoPath: input.videoPath ?? source.videoPath,
+      libraryPath: input.libraryPath ?? source.libraryPath,
+      libraryPaths: input.libraryPaths ?? source.libraryPaths,
+      musicLibraryPath: input.musicLibraryPath ?? source.musicLibraryPath,
+      audioOutputMode: (input.audioOutputMode ?? source.audioOutputMode) || "all",
+      musicEnabled: input.musicEnabled ?? source.musicEnabled !== false,
       aiSelection: true,
-      autoMix: source.autoMix !== false,
+      autoMix: input.autoMix ?? source.autoMix !== false,
       originalGainDb: source.originalGainDb,
       workflowPreset: source.workflow?.presetId || "reference-v6",
       selectionScope: source.selectionScope || "selective",
-      libraryPreferences: source.libraryPreferences,
+      libraryPreferences: input.libraryPreferences ?? source.libraryPreferences,
       keywordPreferences: input.keywordPreferences ?? source.keywordPreferences,
-      excludedLibraryPaths: source.excludedLibraryPaths,
-      excludedKeywords: source.excludedKeywords,
+      excludedLibraryPaths: input.excludedLibraryPaths ?? source.excludedLibraryPaths,
+      excludedKeywords: input.excludedKeywords ?? source.excludedKeywords,
       videoDescription: input.mode === "visual" ? undefined : input.videoDescription,
       soundRequirements: input.soundRequirements ?? source.soundRequirements,
       style: input.style ?? source.style,
@@ -411,6 +434,7 @@ export class SfxService {
       name: trimmed,
       videoPath: source.videoPath,
       libraryPath: source.libraryPath,
+      libraryPaths: source.libraryPaths,
       libraryPreferences: source.libraryPreferences,
       keywordPreferences: source.keywordPreferences,
       excludedLibraryPaths: source.excludedLibraryPaths,
@@ -485,6 +509,7 @@ export class SfxService {
       name: name.trim(),
       videoPath: source.videoPath,
       libraryPath: source.libraryPath,
+      libraryPaths: source.libraryPaths,
       libraryPreferences: source.libraryPreferences,
       keywordPreferences: source.keywordPreferences,
       excludedLibraryPaths: source.excludedLibraryPaths,
@@ -527,6 +552,7 @@ export class SfxService {
       name: `${project.name} · 回退${current.revision + 1}`.slice(0, 120),
       videoPath: target.videoPath,
       libraryPath: target.libraryPath,
+      libraryPaths: target.libraryPaths,
       libraryPreferences: target.libraryPreferences,
       keywordPreferences: target.keywordPreferences,
       excludedLibraryPaths: target.excludedLibraryPaths,
@@ -625,7 +651,7 @@ export class SfxService {
       const source = await this.readRun(id);
       if (input.revision !== source.revision) throw new SfxError("任务已更新，请重新打开后再选材", 409);
       if (!source.duration || !source.events.length) throw new SfxError("请先完成视频动作分析");
-      const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · Gemini选材`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: true, autoMix:source.autoMix,originalGainDb:source.originalGainDb,selectionScope: input.selectionScope });
+      const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · Gemini选材`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths:source.libraryPaths, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: true, autoMix:source.autoMix,originalGainDb:source.originalGainDb,selectionScope: input.selectionScope });
       Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb, originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, scenes: source.scenes, analysisReport: source.analysisReport, analysisMode: source.analysisMode }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:input.selectionScope,musicEnabled:source.musicEnabled!==false,aiSelection:true,autoMix:source.autoMix===true,originalGainDb:source.originalGainDb}));
       if(input.selectionScope!=="selective") {run.workflow.presetId="custom";run.workflow.name="自定义流程";}
@@ -697,6 +723,7 @@ export class SfxService {
         name: `${source.name.replace(/ · (?:编辑|定位|补声)(?:副本|\d+)?$/, "").slice(0, 100)} · 补声${source.revision + 1}`,
         videoPath: source.videoPath,
         libraryPath: source.libraryPath,
+        libraryPaths: source.libraryPaths,
         libraryPreferences: source.libraryPreferences,
         keywordPreferences: source.keywordPreferences,
         excludedLibraryPaths: source.excludedLibraryPaths,
@@ -848,7 +875,7 @@ export class SfxService {
       const source = await this.readRun(id);
       if (source.revision !== input.revision) throw new SfxError("任务已更新，请重新打开后再混音", 409);
       if (!source.placements.length) throw new SfxError("请先完成点位分析并选用音效");
-      const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · 自动混音`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: source.aiSelection,originalGainDb:source.originalGainDb,autoMix: true });
+      const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · 自动混音`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths:source.libraryPaths, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: source.aiSelection,originalGainDb:source.originalGainDb,autoMix: true });
       Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb,originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport,selectionScope: source.selectionScope,sourceReview:source.sourceReview }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"full",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:true,originalGainDb:source.originalGainDb}));
       Object.assign(run.workflow,{operation:"automix",timing:"reused",selection:"reused",source:input.reviewSource?"fresh":"reused"});
@@ -892,6 +919,16 @@ export class SfxService {
     } finally { this.locks.delete(id); }
   }
   private launch(run: SfxRun, work: () => Promise<void>, operation = "analyze-and-render") {
+    if (this.generationSlots >= SfxService.MAX_ACTIVE_GENERATIONS) {
+      run.status = "paused";
+      run.progress = "等待其他生成任务完成，完成后会自动开始";
+      run.taskControl = { state: "paused", stage: run.progress, operation, updatedAt: new Date().toISOString() };
+      this.queued.set(run.id,{run,work,operation});
+      this.queued.set(run.id,{run,work,operation});
+      void this.store.save(run);
+      return;
+    }
+    this.generationSlots++;
     let previousStatus:SfxRun['status']=run.status,stage=run.progress,wasPaused=false;
     const control=new TaskControl(async state=>{
       if(state==='pausing') stage=run.progress;
@@ -916,6 +953,9 @@ export class SfxService {
     }).finally(async () => {
       try {const usage=JSON.parse(await fs.readFile(path.join(this.store.directory(run.id),"usage-report.json"),"utf8"));await writeJson(path.join(this.store.directory(run.id),"workflow-report.json"),buildWorkflowReport(run,usage));} catch { /* export route can reconstruct the report if a write was interrupted */ }
       this.pending.delete(run.id); this.active.delete(run.id);this.controls.delete(run.id);
+      this.generationSlots = Math.max(0, this.generationSlots - 1);
+      const next=this.queued.entries().next();
+      if(!next.done&&this.generationSlots<SfxService.MAX_ACTIVE_GENERATIONS){const [queuedId,queued]=next.value;this.queued.delete(queuedId);queued.run.status='analyzing';queued.run.progress='开始处理排队中的生成任务';this.launch(queued.run,queued.work,queued.operation);}
     });
     this.pending.set(run.id, task);
   }
@@ -988,6 +1028,7 @@ export class SfxService {
         name: `${source.name.replace(/ · (?:编辑|定位)(?:副本|\d+)?$/, "").slice(0, 100)} · 定位${source.revision + 1}`,
         videoPath: source.videoPath,
         libraryPath: source.libraryPath,
+        libraryPaths: source.libraryPaths,
         libraryPreferences: source.libraryPreferences,
         keywordPreferences: source.keywordPreferences,
         excludedLibraryPaths: source.excludedLibraryPaths,
@@ -1180,7 +1221,7 @@ export class SfxService {
       if(record||options.fork) {
         if(record)await preserved.verify(record,run);
         const source=run;
-        const child=await this.store.createRun({projectId:source.projectId,name:`${source.name.replace(/ · 编辑(?:副本|\d+)$/,"").slice(0,100)} · 编辑${source.revision+1}`,videoPath:source.videoPath,libraryPath:source.libraryPath,libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom"});
+        const child=await this.store.createRun({projectId:source.projectId,name:`${source.name.replace(/ · 编辑(?:副本|\d+)$/,"").slice(0,100)} · 编辑${source.revision+1}`,videoPath:source.videoPath,libraryPath:source.libraryPath,libraryPaths:source.libraryPaths,libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom"});
         run={...structuredClone(source),id:child.id,createdAt:child.createdAt,name:child.name,parentRunId:source.id};
         delete run.render;
         run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"selective",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:source.autoMix===true,originalGainDb:source.originalGainDb}));

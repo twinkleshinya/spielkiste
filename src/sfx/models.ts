@@ -76,7 +76,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   version: z.literal(1), id: z.string(), projectId: z.string().uuid().optional(), name: z.string(), createdAt: z.string(), revision: z.number().int().nonnegative(),
   status: z.enum(["analyzing", "ready", "rendering", "failed", "paused", "cancelled"]), progress: z.string(), error: z.string().optional(),
   taskControl:z.object({state:z.enum(['running','pausing','paused','cancelled']),stage:z.string(),operation:z.string(),updatedAt:z.string()}).optional(),
-  videoPath: z.string(), libraryPath: z.string(), libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),duration: z.number().nonnegative(), originalGainDb: z.number().min(-60).max(6),
+  videoPath: z.string(), libraryPath: z.string(), libraryPaths:z.array(z.string()).max(14).optional(), libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),duration: z.number().nonnegative(), originalGainDb: z.number().min(-60).max(6),
   analysisMode: z.enum(["auto", "scene", "ollama", "gemini", "ccswitch"]), warnings: z.array(z.string()), scenes: z.array(SceneSchema),
   assets: z.array(AssetSchema), events: z.array(EventSchema), placements: z.array(PlacementSchema),
   audioOutputMode: z.enum(["all", "sfx", "music"]).optional(),
@@ -98,7 +98,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
 export type SfxRun = z.infer<typeof RunSchema>;
 export const CreateRunSchema = z.object({...CreativeFields,
   ...ExclusionFields,
-  videoPath: z.string().trim().min(1), libraryPath: z.string().trim().min(1),libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),
+  videoPath: z.string().trim().min(1), libraryPath: z.string().trim().min(1), libraryPaths:z.array(z.string().trim().min(1).max(2000)).max(14).optional(),libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),
   projectId: z.string().uuid().optional(),
   name: z.string().trim().max(120).default(""), analysisMode: z.enum(["auto", "scene", "ollama"]).default("auto"), autoRender: z.boolean().default(true),
   audioOutputMode: z.enum(["all", "sfx", "music"]).default("all"),
@@ -109,6 +109,8 @@ export const CreateRunSchema = z.object({...CreativeFields,
   const videoName=path.win32.parse(input.videoPath).name.trim();
   input={...input,name:input.name||(videoName||"视频音效贴片").slice(0,120)};
   input={...input,referenceWorks:referenceWorksFrom(input),keywordPreferences:input.keywordPreferences?.filter(p=>p.purpose!=="reference")};
+  const libraryPaths=[...new Set([input.libraryPath,...(input.libraryPaths||[])].map(value=>value.trim()).filter(Boolean))];
+  input={...input,libraryPath:libraryPaths[0],libraryPaths};
   const workflowPreset=input.workflowPreset||(input.analysisMode==="auto"?"reference-v6":"custom");
   const audioOutputMode = input.audioOutputMode || "all";
   // Output mode is a generation constraint. In "sfx" mode we do not even

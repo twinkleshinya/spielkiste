@@ -19,6 +19,27 @@ export function createLibraryPreferences(container,{chooseFolder,isBusy,onChange
   };
 }
 
+export function createLibraryPaths(container,{chooseFolder,isBusy,onChange}) {
+  let serial=0;
+  const add=document.getElementById("add-library-path");
+  function row(value="") {
+    if(container.children.length>=13)return;
+    const entry=document.createElement("div");entry.className="library-preference library-path-row";
+    const key=`library-path-${++serial}`;
+    entry.innerHTML=`<label>素材库路径<div class="input-action"><input id="${key}" class="library-path-extra" placeholder="选择另一个音效素材库路径"><button type="button" class="secondary library-action-button path-browse">选择目录</button></div></label><button type="button" class="danger-text path-remove">移除</button>`;
+    entry.querySelector(".library-path-extra").value=value||"";
+    entry.querySelector(".path-browse").onclick=()=>{if(!isBusy())void chooseFolder(key,"选择音效素材库路径").catch(onChange);};
+    entry.querySelector(".path-remove").onclick=()=>{if(!isBusy()){entry.remove();add.disabled=false;onChange();}};
+    entry.addEventListener("input",()=>onChange());container.append(entry);add.disabled=container.children.length>=13;
+  }
+  add.onclick=()=>{if(!isBusy()){row();onChange();}};
+  return {
+    read:()=>[...container.children].map(entry=>entry.querySelector(".library-path-extra").value.trim().replace(/^"|"$/g,"")).filter(Boolean),
+    load:values=>{container.replaceChildren();for(const value of (values||[]).slice(1,14))row(value);add.disabled=container.children.length>=13;},
+    setBusy:value=>{for(const input of container.querySelectorAll("input,button"))input.disabled=value;add.disabled=value||container.children.length>=13;}
+  };
+}
+
 export function createKeywordPreferences(container,{isBusy,onChange}) {
   const add=document.getElementById("add-keyword-preference");
   function row(value={keyword:"",weight:3,scope:"all"}) {

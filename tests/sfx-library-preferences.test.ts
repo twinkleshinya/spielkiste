@@ -41,6 +41,11 @@ export function testLibraryPathRanking() {
   assert.deepEqual(additionalLibraryRoots("E:\\Library",[{path:"E:\\Library\\preferred",weight:3},{path:"F:\\Project",weight:3},{path:"F:\\Project\\boss",weight:5}]),["F:\\Project"],"overlapping preferred roots must not rescan the same files");
 }
 
+export function testMultipleLibraryPathsSchema() {
+  const parsed=CreateRunSchema.parse({videoPath:'v.mp4',libraryPath:'one',libraryPaths:['one','two','one']}) as any;
+  assert.deepEqual(parsed.libraryPaths,['one','two']);
+}
+
 export async function testLibraryPreferencePersistence() {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"sfx-path-priority-"));
   try {

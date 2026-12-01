@@ -1,9 +1,9 @@
 import { planSourceEdit, edgeFades } from "/sfx-clip-edit.js";
 import {chooseLocalFolder,searchFolderPaths} from "/sfx-folders.js?v=20261124-native-picker";
-import {createKeywordPreferences,createLibraryPreferences,createLibraryExclusions,createKeywordExclusions} from "/sfx-library-preferences.js";
+import {createKeywordPreferences,createLibraryPreferences,createLibraryPaths,createLibraryExclusions,createKeywordExclusions} from "/sfx-library-preferences.js";
 import {assetExclusionReasonResolver} from "/sfx-asset-exclusions.js";
 const $ = id => document.getElementById(id);
-let run = null, project = null, selectedId = null, selectedLayerId = "default", dirty = false, busy = false, showingPreview = false, reaperExporting = false;
+let run = null, project = null, selectedId = null, selectedLayerId = "default", dirty = false, busy = false, showingPreview = false, reaperExporting = false, reconfigureFailedRun = false;
 let aiConfig = null;
 let taskRunId=null,taskState=null,taskPolling=false,taskControlPending=false;
 function renderTaskControls(id,state){
@@ -15,8 +15,10 @@ function renderTaskControls(id,state){
   $('resume-task').hidden=!(failed||state?.status==='paused'||state?.taskControl?.state==='pausing');
   $('pause-task').hidden=!active||state?.status==='paused'||state?.taskControl?.state==='pausing';
   $('terminate-task').hidden=!active;
-  for(const name of ['pause-task','resume-task','terminate-task'])$(name).disabled=taskControlPending;
+  $('reconfigure-task').hidden=!failed;
+  for(const name of ['pause-task','resume-task','reconfigure-task','terminate-task'])$(name).disabled=taskControlPending;
 }
+$('reconfigure-task').onclick=guard(()=>{if(!run||run.status!=='failed')return;reconfigureFailedRun=true;loadProjectInputs();$('workspace').hidden=true;$('new-project-setup').hidden=false;$('new-project-setup').scrollIntoView({behavior:'smooth',block:'start'});status('已回填失败任务的原始输入，可修改视频、素材库路径、优先路径和生成内容后重新分析。');});
 async function controlCurrentTask(action){
   if(!taskRunId||taskControlPending)return;
   if(action==='terminate'&&!window.confirm('终止本次任务？已保存的原版本不会改变；终止后需要重新发起。'))return;
@@ -444,7 +446,7 @@ async function projectAction(action, body) {
   setBusy(true); try { const result=await api(`/api/sfx/projects/${run.projectId}/${action}`,body); if(result.project) project=result.project; if(result.runId){await poll(result.runId,true,{time:$('video').currentTime||0,playing:false});} else {await refreshHistory();renderWorkspace(true);} return result; } finally {setBusy(false);} }
 function loadProjectInputs() {
   hideStyleConflict();
-  $("name").value=project?.name || run.name;$("video-path").value=run.videoPath;$("library-path").value=run.libraryPath;$("music-library-path").value=run.musicLibraryPath||"";libraryPreferences.load(run.libraryPreferences||[]);keywordPreferences.load((run.keywordPreferences||[]).filter(p=>p.purpose!=="reference"));
+  $("name").value=project?.name || run.name;$("video-path").value=run.videoPath;$("library-path").value=run.libraryPath;$("music-library-path").value=run.musicLibraryPath||"";libraryPaths.load(run.libraryPaths||[run.libraryPath]);libraryPreferences.load(run.libraryPreferences||[]);keywordPreferences.load((run.keywordPreferences||[]).filter(p=>p.purpose!=="reference"));
   loadExclusions(run);
   $("video-description").value=run.videoDescription||"";$("sound-requirements").value=run.soundRequirements||"";$("audio-output-mode").value=run.audioOutputMode||"all";appliedConflictRequirements="";
   $("reference-works").value=referenceWorksFrom(run).join("；");
@@ -472,7 +474,7 @@ async function reanalyzeProject(mode) {
   status(mode === "visual" ? "Gemini 正在重新分析整段画面和声音点位…" : "Gemini 正在结合新描述要求重新分析画面、点位和音效…");
   let submitted = false;
   try {
-    const result = await api(`/api/sfx/runs/${run.id}/reanalyze`, { mode, videoDescription: description || undefined, soundRequirements, style,referenceWorks,keywordPreferences:keywordPreferences.read() });
+    const result = await api(`/api/sfx/runs/${run.id}/reanalyze`, { mode, videoPath:$('video-path').value.trim()||undefined, libraryPath:$('library-path').value.trim()||undefined, libraryPaths:[$('library-path').value.trim(),...libraryPaths.read()].filter(Boolean), libraryPreferences:libraryPreferences.read(), musicLibraryPath:$('music-library-path').value.trim()||undefined, audioOutputMode:$('audio-output-mode').value||undefined, videoDescription: description || undefined, soundRequirements, style,referenceWorks,keywordPreferences:keywordPreferences.read(),excludedKeywords:keywordExclusions.read(),excludedLibraryPaths:libraryExclusions.read() });
     submitted = true;
     await poll(result.runId, true, playback, { recoverDraft: false });
     loadProjectInputs();
@@ -612,6 +614,7 @@ $('pause-task').onclick=guard(()=>controlCurrentTask('pause'));
 $('resume-task').onclick=guard(()=>controlCurrentTask('resume'));
 $('terminate-task').onclick=guard(()=>controlCurrentTask('terminate'));
 const libraryPreferences=createLibraryPreferences($("library-preferences"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:error=>{if(error)status(error.message,true);else rememberLibrarySettings();}});
+const libraryPaths=typeof createLibraryPaths==='function'&&$("library-paths") ? createLibraryPaths($("library-paths"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:error=>{if(error)status(error.message,true);else rememberLibrarySettings();}}) : {read:()=>[],load:()=>{},setBusy:()=>{}};
 const keywordPreferences=createKeywordPreferences($("keyword-preferences"),{isBusy:()=>busy,onChange:()=>{rememberLibrarySettings();if(run)markDirty();}});
 const libraryExclusions=createLibraryExclusions($("excluded-library-paths"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:exclusionsChanged});
 const keywordExclusions=createKeywordExclusions($("excluded-keywords"),{isBusy:()=>busy,onChange:exclusionsChanged});
@@ -622,7 +625,7 @@ function exclusionsChanged(error) {
   rememberLibrarySettings();if(run){markDirty();renderCandidates();}
 }
 function rememberLibrarySettings() {
-  try {const previous=JSON.parse(localStorage.getItem("sfx-last-input")||"{}");localStorage.setItem("sfx-last-input",JSON.stringify({...previous,libraryPath:$("library-path").value,musicLibraryPath:$("music-library-path").value,referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings()}));}catch { /* optional preference storage */ }
+  try {const previous=JSON.parse(localStorage.getItem("sfx-last-input")||"{}");localStorage.setItem("sfx-last-input",JSON.stringify({...previous,libraryPath:$("library-path").value,libraryPaths:[$("library-path").value,...libraryPaths.read()].filter(Boolean),musicLibraryPath:$("music-library-path").value,referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings()}));}catch { /* optional preference storage */ }
 }
 function resetToNewProject() {
   taskRunId=null;taskState=null;$('task-controls').hidden=true;
@@ -647,7 +650,7 @@ function resetToNewProject() {
   for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="all";$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
   $("video-path").value = "";
   $("library-index-status").textContent="首次扫描自动保存，之后使用相同目录直接读取记录；素材有增删或移动时，点击更新。包含音效、优先目录及音乐目录。";
-  $("library-path").value = "";
+  $("library-path").value = "";libraryPaths.load([]);
   $("music-library-path").value = "";
   libraryPreferences.load([]);
   keywordPreferences.load([]);
@@ -726,11 +729,11 @@ $("analyze").onclick = guard(async () => {
   if($("sound-style").value==="custom"&&!selectedStyle())throw new Error("请输入自定义风格名称");
   keepDraftBeforeLeaving();
   hideStyleConflict();status("正在检查声音方向…");
-  const input = { videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:true,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
+  const input = { projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
   setBusy(true);
   try {
     const result = await api("/api/sfx/runs", input); localStorage.setItem("sfx-last-input", JSON.stringify(input));
-    selectedId = null; await poll(result.runId, true);
+    selectedId = null; await poll(result.runId, true); reconfigureFailedRun = false;
     if(result.reused)status("已打开相同条件下的已有版本；点位、素材、剪辑和混音保持原样。");
   }catch(error) {
     if (/Gemini AI 连接未就绪/.test(error.message)) { await loadAiConfig(); fillAiConfig(aiConfig); $("ai-config-message").className="ai-config-message error"; $("ai-config-message").textContent=error.message; $("ai-config-dialog").showModal(); }
