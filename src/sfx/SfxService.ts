@@ -128,9 +128,16 @@ export class SfxService {
   private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath)),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
   private audioProvider(run:SfxRun) {return new CcSwitchAudioProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high");}
   async status(id: string) {
-    const run = this.failedWrites.get(id) || this.active.get(id) || this.queued.get(id)?.run || await this.readRun(id);
+    const run = await this.readPlayback(id);
     const finishing = this.pending.has(id) && !["analyzing", "rendering", "paused", "cancelled"].includes(run.status);
     return { id: run.id, status: finishing ? "analyzing" : run.status, progress: finishing ? "正在保存项目版本与生成记录…" : run.progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:this.queued.has(id),canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
+  }
+  async readPlayback(id:string) {
+    const run=this.failedWrites.get(id)||this.active.get(id)||this.queued.get(id)?.run;
+    if(run)return run;
+    const saved=await this.store.readPlayback(id);
+    if(['analyzing','rendering'].includes(saved.status)&&!this.pending.has(id))return {...saved,status:'paused' as const,progress:'上次任务被中断；点击继续可重新执行未完成操作，原版本保持不变',error:undefined};
+    return saved;
   }
   async controlTask(id:string,action:'pause'|'resume'|'terminate'){
     const control=this.controls.get(id);
@@ -1177,6 +1184,7 @@ export class SfxService {
     this.locks.add(id);
     try {
       const edit = EditSchema.parse(body); let run = await this.readRun(id);
+      const parentRender=run.render?.revision===run.revision?run.render:undefined;
       if (edit.revision !== run.revision) throw new SfxError("任务已更新，请重新打开后编辑", 409);
       if(options.preview&&!run.duration)throw new SfxError("请先完成视频分析");
       const originalMuted=edit.originalMuted??(edit.originalGainDb!==run.originalGainDb?false:run.originalMuted===true);
@@ -1233,7 +1241,7 @@ export class SfxService {
         if(record)await preserved.verify(record,run);
         const source=run;
         const child=await this.store.createRun({projectId:source.projectId,name:`${source.name.replace(/ · 编辑(?:副本|\d+)$/,"").slice(0,100)} · 编辑${source.revision+1}`,videoPath:source.videoPath,libraryPath:source.libraryPath,libraryPaths:source.libraryPaths,libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom"});
-        run={...structuredClone(source),id:child.id,createdAt:child.createdAt,name:child.name,parentRunId:source.id};
+        run={...structuredClone({...source,assets:[]}),assets:source.assets,id:child.id,createdAt:child.createdAt,name:child.name,parentRunId:source.id};
         delete run.render;
         run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"selective",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:source.autoMix===true,originalGainDb:source.originalGainDb}));
         Object.assign(run.workflow,{operation:"edit",timing:"reused",selection:"reused",source:"reused"});
@@ -1249,8 +1257,6 @@ export class SfxService {
         await this.saveProjectVersion(run, "edit");
       });
       if(options.preview) {
-        const parent=await this.readRun(id);
-        const parentRender = parent.render?.revision===parent.revision ? parent.render : undefined;
         await this.startSavedPreview(run,parentRender?.video,parentRender);
       }
       this.failedWrites.delete(id);return run;

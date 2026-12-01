@@ -99,3 +99,29 @@ export async function testClientRunPayloadOmitsUnreferencedLibraryAssets() {
     await fs.rm(root,{recursive:true,force:true});
   }
 }
+
+export async function testPlaybackDoesNotLoadLibrarySnapshot() {
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-playback-'));
+  const service=new SfxService(root);
+  const server=http.createServer(async(req,res)=>{await handleSfxRequest(req,res,new URL(req.url!,'http://localhost'),service);});
+  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
+  try {
+    const run=await service.store.createRun({videoPath:path.join(root,'source.mp4'),libraryPath:root});
+    await fs.writeFile(run.videoPath,'source-video');
+    run.status='ready';run.progress='新预览已生成';run.render={video:path.join(root,'preview.mp4'),audio:path.join(root,'preview.wav'),revision:run.revision};
+    await fs.writeFile(run.render.video,'preview-video');await service.store.save(run);
+    service.readRun=async()=>{throw new Error('playback must not load the complete library');};
+    service.store.readRun=service.readRun;
+    for(const kind of ['video','preview']) {
+      const response=await fetch(base+`/api/sfx/runs/${run.id}/media/${kind}`,{headers:{range:'bytes=0-5'}});
+      assert.equal(response.status,206,await response.text());
+    }
+    const status=await fetch(base+`/api/sfx/runs/${run.id}/status`);
+    assert.equal(status.status,200);assert.equal((await status.json() as any).status,'ready');
+    assert.equal((await fetch(base+`/api/sfx/runs/${run.id}/export/video`)).status,200);
+    // A newly constructed service must use the persisted small snapshot too.
+    const restarted=new SfxService(root);restarted.store.readRun=service.readRun;
+    assert.equal((await restarted.status(run.id)).status,'ready');
+  } finally {server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));await fs.rm(root,{recursive:true,force:true});}
+}

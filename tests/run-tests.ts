@@ -3,6 +3,9 @@ import {testKeywordRanking,testKeywordPlannerScope,testKeywordPersistence,testGe
 import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBoundaries,testExclusionsPersistenceAndManualSelection,testExclusionsHttpRoutes} from "./sfx-library-exclusions.test.js";
 import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,testFailedGenerationShowsCauseAndAllowsRetry} from "./sfx-edit-preview-ui.test.js";
 import assert from "node:assert/strict";
+import {testPlaybackDoesNotLoadLibrarySnapshot} from './sfx-project-recovery.test.js';
+await testPlaybackDoesNotLoadLibrarySnapshot();
+await (await import('./sfx-edit-preview-ui.test.js')).testVideoErrorsReportActualFailure();
 import {testCreativeContextNeverSerializesProject,testTaskPauseResumeAndTerminate,testTaskControlUi,testGenerationQueueWaitsAndKeepsProjectsIndependent,testFailedTaskCanReconfigureAllInputs} from './sfx-task-control.test.js';
 await testGenerationQueueWaitsAndKeepsProjectsIndependent();await testFailedTaskCanReconfigureAllInputs();
 testCreativeContextNeverSerializesProject();await testTaskPauseResumeAndTerminate();await testTaskControlUi();

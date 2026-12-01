@@ -1,7 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
-import { CreateRunSchema, RunSchema, SfxError, SfxRun, validateTimeline } from "./models.js";
+import { AssetSchema, CreateRunSchema, RunSchema, SfxError, SfxRun, validateTimeline } from "./models.js";
 import { z } from "zod";
 import { workflowSnapshot } from "./WorkflowPolicy.js";
 import { buildWorkflowReport } from "./WorkflowReport.js";
@@ -19,12 +19,24 @@ const SummarySchema=RunSchema.pick({id:true,projectId:true,name:true,createdAt:t
   eventCount:z.number().int().nonnegative(),placementCount:z.number().int().nonnegative(),hasPreview:z.boolean()
 });
 const SummaryCacheSchema=z.object({version:z.literal(1),source:z.object({size:z.number(),mtimeMs:z.number()}),project:SummarySchema});
+const PlaybackSchema=RunSchema.pick({id:true,status:true,progress:true,error:true,revision:true,videoPath:true,render:true,taskControl:true,workflow:true});
+type PlaybackSnapshot=z.infer<typeof PlaybackSchema>;
+const PlaybackCacheSchema=z.object({version:z.literal(1),source:z.object({size:z.number(),mtimeMs:z.number()}),playback:PlaybackSchema});
+const RunMetadataSchema=RunSchema.omit({assets:true});
+function validateRunWithoutLibraryClone(raw:SfxRun):SfxRun {
+  const metadata=RunMetadataSchema.parse(raw);
+  if(!Array.isArray(raw.assets))throw new SfxError('素材记录不完整');
+  // Validate one record at a time; Zod's full-array parse duplicates a huge library.
+  for(const asset of raw.assets)AssetSchema.parse(asset);
+  return {...metadata,assets:raw.assets};
+}
 type ProjectSummary=z.infer<typeof SummarySchema>;
 function projectSummary(run:SfxRun):ProjectSummary {
   return {id:run.id,projectId:run.projectId,name:run.name,createdAt:run.createdAt,status:run.status,revision:run.revision,parentRunId:run.parentRunId,videoPath:run.videoPath,libraryPath:run.libraryPath,libraryPaths:run.libraryPaths,musicLibraryPath:run.musicLibraryPath,libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords,workflow:run.workflow,eventCount:run.events.length,placementCount:run.placements.length,hasPreview:Boolean(run.render)};
 }
 
 export class SfxRunStore {
+  private playbackReads=new Map<string,Promise<PlaybackSnapshot>>();
   constructor(public root = path.resolve(".output/sfx-runs")) {}
   directory(id: string) {
     if (!/^[\da-f-]{36}$/i.test(id)) throw new SfxError("无效任务 ID");
@@ -52,14 +64,37 @@ export class SfxRunStore {
     await this.save(run); return run;
   }
   async save(run: SfxRun) {
-    RunSchema.parse(run); validateTimeline(run, run.events, run.placements);
+    validateRunWithoutLibraryClone(run); validateTimeline(run, run.events, run.placements);
     const file=path.join(this.directory(run.id), "run.json");
     await writeJson(file, run);
     // A summary is a rebuildable cache; its failure must not undo a committed project save.
-    try {await this.cacheSummary(run.id,projectSummary(run),await fs.stat(file));}catch { /* rebuilt on next list */ }
+    try {
+      const source=await fs.stat(file);
+      await this.cacheSummary(run.id,projectSummary(run),source);
+      await this.cachePlayback(run,source);
+    }catch { /* rebuilt on next read */ }
+  }
+  private async cachePlayback(run:PlaybackSnapshot,source:{size:number;mtimeMs:number}) {
+    await writeJson(path.join(this.directory(run.id),'playback.json'),{version:1,source:{size:source.size,mtimeMs:source.mtimeMs},playback:PlaybackSchema.parse(run)});
+  }
+  async readPlayback(id:string):Promise<PlaybackSnapshot> {
+    const existing=this.playbackReads.get(id);if(existing)return existing;
+    const reading=(async()=>{
+      const file=path.join(this.directory(id),'run.json'),source=await fs.stat(file);
+      try {
+        const cached=PlaybackCacheSchema.parse(JSON.parse(await fs.readFile(path.join(this.directory(id),'playback.json'),'utf8')));
+        if(cached.playback.id===id&&cached.source.size===source.size&&cached.source.mtimeMs===source.mtimeMs)return cached.playback;
+      }catch { /* migrate a legacy or stale snapshot once, sharing concurrent requests */ }
+      const playback=PlaybackSchema.parse(JSON.parse(await fs.readFile(file,'utf8')));
+      if(playback.id!==id)throw new SfxError('项目记录不完整');
+      try{await this.cachePlayback(playback,source);}catch { /* read-only storage */ }
+      return playback;
+    })();
+    this.playbackReads.set(id,reading);
+    try{return await reading;}finally{if(this.playbackReads.get(id)===reading)this.playbackReads.delete(id);}
   }
   async readRun(id: string): Promise<SfxRun> {
-    try { return RunSchema.parse(JSON.parse(await fs.readFile(path.join(this.directory(id), "run.json"), "utf8"))); }
+    try { return validateRunWithoutLibraryClone(JSON.parse(await fs.readFile(path.join(this.directory(id), "run.json"), "utf8"))); }
     catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") throw new SfxError("未找到任务", 404); throw e; }
   }
   private async cacheSummary(id:string,project:ProjectSummary,source:{size:number;mtimeMs:number}) {

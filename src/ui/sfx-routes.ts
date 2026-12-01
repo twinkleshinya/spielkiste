@@ -177,18 +177,21 @@ export async function handleSfxRequest(req: http.IncomingMessage, res: http.Serv
       res.setHeader("content-disposition","attachment; filename=workflow-report.json");json(res,buildWorkflowReport(run,usage));
     }
     else if (id && action === "export" && req.method === "GET") {
-      const run = await service.readRun(id);
       const exportKind = parts[3];
+      const run = ['video','audio'].includes(exportKind) ? await service.readPlayback(id) : await service.readRun(id);
       const name = ({ json: "placements.json", csv: "placements.csv", events: "events.json", music: "music-cues.json", review: "analysis-review.json", selection: "selection-report.json", mix: "mix-report.json", usage: "usage-report.json", names: "name-stage-review.json", edits:"source-edit-report.json", described: "described-event-report.json", audio: "preview.wav", video: "preview.mp4" } as Record<string, string>)[exportKind];
       if (!name) throw new SfxError("导出格式不存在", 404);
       const mediaPath = exportKind === "video" ? run.render?.video : exportKind === "audio" ? run.render?.audio : undefined;
       await streamSfxFile(req, res, mediaPath || path.join(service.store.directory(id), name), name);
     } else if (id && action === "media" && ["GET", "HEAD"].includes(req.method || "")) {
-      const run = await service.readRun(id); const kind = parts[3]; let file: string | undefined;
-      if (kind === "video") file = run.videoPath;
-      else if (kind === "asset") file = run.assets.find(a => a.id === url.searchParams.get("id"))?.path;
-      else if (kind === "frame") file = run.scenes[Number(url.searchParams.get("index"))]?.thumbnail;
-      else if (kind === "preview") file = run.render?.video;
+      const kind = parts[3]; let file: string | undefined;
+      if(kind === 'video' || kind === 'preview') {
+        const run=await service.readPlayback(id);file=kind==='video'?run.videoPath:run.render?.video;
+      } else {
+        const run=await service.readRun(id);
+        if(kind==='asset')file=run.assets.find(a=>a.id===url.searchParams.get('id'))?.path;
+        else if(kind==='frame')file=run.scenes[Number(url.searchParams.get('index'))]?.thumbnail;
+      }
       if (!file) throw new SfxError("媒体不存在或尚未生成", 404);
       await streamSfxFile(req, res, file);
     } else throw new SfxError("接口不存在", 404);

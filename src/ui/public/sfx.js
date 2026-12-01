@@ -878,7 +878,19 @@ $("reaper-export-form").onsubmit = async event => {
 };
 $("video").ontimeupdate = () => { const current=$("video").currentTime || 0; $("timecode").textContent = time(current); const seek=$("video-seek"); if(document.activeElement!==seek) seek.value=String(current); };
 $("video-seek").oninput = () => { const value=Number($("video-seek").value); if(Number.isFinite(value)) { $("video").currentTime=value; $("timecode").textContent=time(value); } };
-$("video").onerror = () => status("浏览器无法播放该视频编码。可先编辑事件，再生成 H.264 预览。", true);
+$("video").onerror = async () => {
+  const video=$('video'),source=video.currentSrc||video.src,code=video.error?.code;
+  if(code===1)return;
+  let message=code===2?'视频读取中断，请确认本地服务正在运行后重新打开预览。':code===3?'视频解码失败，请重新更新视频预览；已保存的点位和音效仍保留。':'视频暂时无法加载，请检查文件是否存在及本地服务是否正常。';
+  if(source&&code!==3) {
+    try {
+      const response=await fetch(source,{method:'HEAD'});
+      if(response.status===404)message='视频文件不存在或尚未生成，请重新更新视频预览。';
+      else if(!response.ok)message=`视频读取失败（HTTP ${response.status}），请重试更新预览。`;
+    }catch {message='无法连接本地视频服务，请重新打开 Spielkiste 后重试；项目修改仍保留。';}
+  }
+  if((video.currentSrc||video.src)===source)status(message,true);
+};
 $("event-filter").onchange = renderEvents;
 $("mute-sfx-group").onclick=guard(()=>toggleSoundGroup("sfx"));
 $("mute-music-group").onclick=guard(()=>toggleSoundGroup("music"));

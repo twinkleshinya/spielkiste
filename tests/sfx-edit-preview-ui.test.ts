@@ -90,6 +90,17 @@ export async function testGenerateRequiresExplicitClick() {
   assert.ok(sent);assert.equal(sent.body.videoDescription,'角色释放剑气');assert.equal(sent.body.style,'修仙');assert.equal(sent.body.audioOutputMode,'music','generation mode must be sent explicitly');
 }
 
+export async function testVideoErrorsReportActualFailure() {
+  const ui=await editorHarness();
+  ui.$('video').error={code:2};
+  await ui.$('video').onerror();
+  assert.match(ui.$('status').textContent,/连接|读取/);
+  assert.doesNotMatch(ui.$('status').textContent,/编码/);
+  ui.$('video').error={code:3};
+  await ui.$('video').onerror();
+  assert.match(ui.$('status').textContent,/解码/);
+}
+
 export async function testFailedGenerationShowsCauseAndAllowsRetry() {
   const ui=await editorHarness();
   ui.exec('run.status="failed";run.error="文件扫描超过 10 分钟";run.render=undefined;');

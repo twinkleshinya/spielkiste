@@ -2,6 +2,7 @@ export const SFX_API_VERSION = "2026-12-01";
 
 export const SFX_REQUIRED_CAPABILITIES = [
   "project-name-from-video",
+  "lightweight-preview-playback",
   "multiple-library-paths",
   "generation-queue",
   "failed-generation-reconfigure",
