@@ -89,6 +89,15 @@ try{
    const extraPaths=await evaluate(`({count:document.querySelectorAll('.library-path-extra').length,value:document.querySelector('.library-path-extra').value})`);
    assert.equal(extraPaths.count,1);assert.equal(extraPaths.value,'D:/ExtraSounds');
    report.wheel={listWheel,editorWheel,pageWheel};report.checks.push('actual mouse wheel input scrolls settings, events and placements; multiple library path rows editable');
+   const invalidVideo=path.join(root,'失败测试.mp4');await fs.writeFile(invalidVideo,'invalid video fixture');
+   const failed=await api('/api/sfx/runs',{videoPath:invalidVideo,libraryPath:library,libraryPaths:[library,extraLibrary],libraryPreferences:[{path:extraLibrary,weight:3}],soundRequirements:'突出吼叫',audioOutputMode:'all',analysisMode:'scene',workflowPreset:'custom',aiSelection:false,autoRender:false,reusePreserved:false});
+   await assert.rejects(wait(failed.runId));
+   await cdp('Page.navigate',{url:base+`/sfx?run=${failed.runId}`});
+   let canReconfigure=false;for(let n=0;n<120;n++){canReconfigure=await evaluate(`!document.getElementById('reconfigure-task').hidden`);if(canReconfigure)break;await new Promise(r=>setTimeout(r,100));}
+   assert.ok(canReconfigure,'failed project exposes reconfigure action');
+   const reconfigured=await evaluate(`(()=>{document.getElementById('reconfigure-task').click();return {visible:!document.getElementById('new-project-setup').hidden,paths:[document.getElementById('library-path').value,...Array.from(document.querySelectorAll('.library-path-extra')).map(e=>e.value)],requirements:document.getElementById('sound-requirements').value,priorities:document.querySelectorAll('.preference-path').length,enabled:!document.getElementById('audio-output-mode').disabled}})()`);
+   assert.ok(reconfigured.visible&&reconfigured.enabled);assert.deepEqual(reconfigured.paths,[library,extraLibrary]);assert.equal(reconfigured.requirements,'突出吼叫');assert.equal(reconfigured.priorities,1);
+   report.checks.push('failed real media analysis opens complete editable inputs with multiple libraries and priority path');
    await evaluate('window.spielkisteDesktop.newWindow()');assert.equal((await targets()).length,2,'button opens another project window');
    const second=spawn(executable,['--spielkiste-smoke'],{windowsHide:true,stdio:'ignore',env:launchEnv});second.on('error',()=>{});
    // Portable launchers unpack their bundled runtime before delivering the
