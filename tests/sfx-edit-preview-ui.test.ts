@@ -10,13 +10,13 @@ import { fixtureRun } from "./sfx-reaper-export.test.js";
 export async function editorHarness(storage = new Map<string, string>()) {
   const source = await fs.readFile(path.resolve("src/ui/public/sfx.js"), "utf8");
   const elements = new Map<string, any>();
-  const node = () => ({ value: "", textContent: "", hidden: false, disabled: false, checked: false, dataset: {}, style: {}, children: [] as any[], paused: true, currentTime: .7, src: "accepted-preview.mp4", elements: [],
+  const node = () => ({ id: "", value: "", textContent: "", hidden: false, disabled: false, checked: false, dataset: {}, style: {}, children: [] as any[], paused: true, currentTime: .7, src: "accepted-preview.mp4", elements: [],
     get options(){return this.children;},insertBefore(value:any,before:any){const index=this.children.indexOf(before);if(index<0)this.children.push(value);else this.children.splice(index,0,value);},
     classList: { toggle() {}, add() {}, remove() {} }, append(...values: any[]) { this.children.push(...values); }, replaceChildren(...values: any[]) { this.children = values; },
     addEventListener() {}, setAttribute() {}, removeAttribute() {}, scrollIntoView() {}, focus() {}, load() {}, showModal() { this.open=true; }, close() { this.open=false; }, open:false, reportValidity: () => true,
     pause() { this.paused = true; }, async play() { this.paused = false; }, add(value: any) { this.children.push(value); }
   });
-  const $ = (id: string) => { if (!elements.has(id)) elements.set(id, node()); return elements.get(id); };
+  const $ = (id: string) => { if (!elements.has(id)) { const element=node(); element.id=id; elements.set(id, element); } return elements.get(id); };
   const calls: Array<{ url: string; body?: any }> = [];
   const initial = fixtureRun(path.resolve("fixture-library"));
   initial.render = { video: "accepted-preview.mp4", audio: "accepted-preview.wav", revision: initial.revision };
@@ -24,18 +24,20 @@ export async function editorHarness(storage = new Map<string, string>()) {
   let failUpdate = false;
   let failRender = false;
   let failSaveVersion=false;
-  const keywords = { values: [] as any[], read() { return this.values; }, load(values: any[] = []) { this.values = values; }, setBusy() {} };
-  const directories = { values: [] as any[], read() { return this.values; }, load(values: any[] = []) { this.values = values; }, setBusy() {} };
-  const extraLibraries={values:[] as string[],busy:false,read(){return this.values;},load(values:string[]=[]){this.values=values.slice(1);},setBusy(value:boolean){this.busy=value;}};
+  const controls=new Map<string,any>();
+  const createPreferences=(container:any,options:any,extraPaths=false)=>{
+    const control={values:[] as any[],busy:false,read(){return this.values;},load(values:any[]=[]){this.values=structuredClone(extraPaths?values.slice(1):values);},setBusy(value:boolean){this.busy=value;},change(values:any[]){this.values=structuredClone(values);options.onChange?.();}};
+    controls.set(container.id,control);return control;
+  };
   const exclusions:Record<string,any>={};
-  const createExclusions=(container:any,options:any)=>{const key=container===$("excluded-library-paths")?"paths":"keywords";return exclusions[key]={values:[] as string[],read(){return this.values;},load(values:string[]=[]){this.values=values;},setBusy(){},change(values:string[]){this.values=values;options.onChange();}};};
+  const createExclusions=(container:any,options:any)=>{const key=container.id==="excluded-library-paths"?"paths":container.id==="reanalyze-excluded-library-paths"?"reanalyzePaths":container.id==="reanalyze-excluded-keywords"?"reanalyzeKeywords":"keywords";return exclusions[key]=createPreferences(container,options);};
   const context = vm.createContext({
     document: { getElementById: $, createElement: node, querySelector: (s: string) => s.includes("reaper-channel-mode") ? { value: "preserve" } : null },
     window: { addEventListener() {}, confirm: () => true }, localStorage: { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     location: { href: "http://localhost/sfx", search: "" }, history: { replaceState() {} }, URL, URLSearchParams, structuredClone, crypto,
     Option: function(value: string, id: string) { return { textContent: value, value: id }; }, setTimeout, clearTimeout, planSourceEdit, edgeFades,
-    chooseLocalFolder: async () => null, createKeywordPreferences: () => keywords, createLibraryPreferences: () => directories,
-    createLibraryPaths:()=>extraLibraries,
+    chooseLocalFolder: async () => null, createKeywordPreferences: createPreferences, createLibraryPreferences: createPreferences,
+    createLibraryPaths:(container:any,options:any)=>createPreferences(container,options,true),
     createLibraryExclusions:createExclusions,createKeywordExclusions:createExclusions,assetExclusionReasonResolver,
     fetch: async (url: string, options?: any) => {
       const body = options?.body ? JSON.parse(options.body) : undefined;
@@ -69,13 +71,90 @@ export async function editorHarness(storage = new Map<string, string>()) {
   const executable = source.slice(0, source.indexOf("const initialParams=")).replace(/^import[^\r\n]+\r?\n/gm, "");
   vm.runInContext(executable, context);
   context.fixture = structuredClone(initial);
-  vm.runInContext('run = fixture; selectedId = "boss-event"; selectedLayerId = "main"; showingPreview = true;', context);
+  vm.runInContext('run = fixture; selectedId = "boss-event"; selectedLayerId = "main"; showingPreview = true; loadReanalyzeInputs();', context);
   $("event-filter").value = "all";
   $("reaper-audio-format").value = "preserve";
   $("reaper-sample-rate").value = "0";
   $("reaper-dither").value = "auto";
   vm.runInContext('selectEvent("boss-event");', context);
-  return { $, calls, storage, context, exclusions, exec: (code: string) => vm.runInContext(code, context), getRun: () => JSON.parse(JSON.stringify(vm.runInContext("run", context))), isDirty: () => vm.runInContext("dirty", context), failSaveVersion:(value=true)=>{failSaveVersion=value;}, failUpdate: () => { failUpdate = true; }, failRender: () => { failRender = true; }, setNextRun: (value: typeof initial) => { nextRun = structuredClone(value); } };
+  return { $, calls, storage, context, exclusions, controls, exec: (code: string) => vm.runInContext(code, context), getRun: () => JSON.parse(JSON.stringify(vm.runInContext("run", context))), isDirty: () => vm.runInContext("dirty", context), failSaveVersion:(value=true)=>{failSaveVersion=value;}, failUpdate: () => { failUpdate = true; }, failRender: () => { failRender = true; }, setNextRun: (value: typeof initial) => { nextRun = structuredClone(value); } };
+}
+
+export async function testReanalysisMaterialSettingsAreIndependentAndSubmitted() {
+  for(const mode of ["visual","brief"] as const){
+    const ui=await editorHarness();
+    ui.exec('run.libraryPreferences=[{path:"D:/Old/Priority",weight:3}];run.keywordPreferences=[{keyword:"metal",weight:3,scope:"all"}];run.musicLibraryPath="D:/Old/Music";run.videoDescription="旧说明";run.soundRequirements="旧要求";run.referenceWorks=["旧参考"];loadProjectInputs();renderWorkspace(true);');
+    const before=ui.getRun();
+    assert.equal(ui.$('new-project-setup').hidden,true,'settings must be usable while the new-project form stays hidden');
+    assert.equal(ui.$('reanalyze-library-path').value,before.libraryPath,'open the explicit project settings, not unrelated browser history');
+    ui.$('reanalyze-library-path').value='"D:/SoundLibrary/New"';
+    ui.$('reanalyze-music-library-path').value='';
+    ui.$('reanalyze-audio-output-mode').value='sfx';
+    ui.$('reanalyze-video-description').value='怪物抬手后吼叫';
+    ui.$('reanalyze-sound-requirements').value='只要吼叫';
+    ui.$('reanalyze-sound-style').value='暗黑奇幻';
+    ui.$('reanalyze-reference-works').value='';
+    const preferences=[{path:'D:/SoundLibrary/Preferred',weight:8}];
+    ui.controls.get('reanalyze-library-paths').change(['D:/SoundLibrary/Extra']);
+    ui.controls.get('reanalyze-library-preferences').change(preferences);
+    ui.controls.get('reanalyze-keyword-preferences').change([{keyword:'roar',weight:6,scope:'boss'}]);
+    ui.exclusions.reanalyzePaths.change(['D:/SoundLibrary/Blocked']);
+    ui.exclusions.reanalyzeKeywords.change(['chirp']);
+    ui.exec('renderWorkspace(true)');
+    assert.equal(ui.$('reanalyze-library-path').value,'"D:/SoundLibrary/New"','ordinary project redraws must retain pending generation inputs');
+    assert.deepEqual(ui.getRun(),before,'editing next-generation settings cannot alter the current version');
+    assert.equal(ui.isDirty(),false,'next-generation settings must not require rendering the current version');
+    assert.equal(ui.calls.some(c=>c.url.endsWith('/edit-preview')),false);
+    let sent:any;
+    const fallback=ui.context.fetch;
+    ui.context.fetch=async(url:string,options:any)=>{
+      if(url.endsWith('/reanalyze')){sent=JSON.parse(options.body);return {ok:false,status:400,json:async()=>({error:'测试请求未提交'})};}
+      return fallback(url,options);
+    };
+    await ui.$(`reanalyze-${mode}`).onclick({preventDefault(){}});
+    assert.ok(sent,'clicking either analysis button must use the editable settings');
+    assert.equal(sent.mode,mode);
+    assert.equal(sent.libraryPath,'D:/SoundLibrary/New');
+    assert.deepEqual(sent.libraryPaths,['D:/SoundLibrary/New','D:/SoundLibrary/Extra']);
+    assert.deepEqual(sent.libraryPreferences,preferences);
+    assert.deepEqual(sent.keywordPreferences,[{keyword:'roar',weight:6,scope:'boss'}]);
+    assert.deepEqual(sent.excludedLibraryPaths,['D:/SoundLibrary/Blocked']);
+    assert.deepEqual(sent.excludedKeywords,['chirp']);
+    assert.equal(sent.musicLibraryPath,'','clearing the music directory must not restore the old value');
+    assert.equal(sent.audioOutputMode,'sfx');
+    assert.equal(sent.videoDescription,mode==='brief'?'怪物抬手后吼叫':'');
+    assert.equal(sent.soundRequirements,'只要吼叫');
+    assert.equal(sent.style,'暗黑奇幻');
+    assert.deepEqual(sent.referenceWorks,[],'clearing the visible reference field must not read a hidden form');
+    assert.deepEqual(ui.getRun(),before,'failed submission preserves the current version');
+    assert.equal(ui.$('reanalyze-library-path').value,'"D:/SoundLibrary/New"','failure keeps input available for retry');
+    assert.equal(ui.isDirty(),false);
+    ui.exec('setBusy(true)');assert.equal(ui.$('reanalyze-library-path').disabled,true);
+    assert.equal(ui.controls.get('reanalyze-library-preferences').busy,true);
+    ui.exec('setBusy(false)');assert.equal(ui.$('reanalyze-library-path').disabled,false);
+  }
+}
+
+export async function testReanalysisStyleConflictUsesVisibleRequirements() {
+  const ui=await editorHarness();
+  ui.$('reanalyze-sound-style').value='修仙';ui.$('reanalyze-reference-works').value='卡赞';
+  ui.$('reanalyze-sound-requirements').value='突出蓄力';
+  ui.$('sound-requirements').value='隐藏的新建项目要求';
+  ui.context.fetch=async()=>({ok:false,status:409,json:async()=>({error:'声音方向冲突',code:'STYLE_CONFLICT',suggestions:[{title:'指定主风格',requirements:'整体修仙，只参考作品的低频质感'}]})});
+  await ui.$('reanalyze-brief').onclick({preventDefault(){}});
+  assert.equal(ui.$('reanalyze-style-conflict-panel').hidden,false,'conflicts must be visible next to the reanalysis form');
+  assert.equal(ui.$('style-conflict-panel').hidden,true,'do not show the conflict only inside the hidden new-project form');
+  const choice=ui.$('reanalyze-style-conflict-options').children[0];assert.ok(choice);
+  choice.children[0].onchange();
+  ui.$('reanalyze-style-conflict-custom').value='细节轻一些';
+  let checked:any;ui.context.fetch=async(url:string,options:any)=>{checked={url,body:JSON.parse(options.body)};return {ok:true,json:async()=>({})};};
+  await ui.$('reanalyze-apply-style-conflict').onclick({preventDefault(){}});
+  assert.equal(checked.url,'/api/sfx/styles/check','confirming a conflict must not start generation');
+  assert.equal(checked.body.style,'修仙');assert.deepEqual(checked.body.referenceWorks,['卡赞']);
+  assert.match(checked.body.soundRequirements,/突出蓄力/);assert.match(checked.body.soundRequirements,/整体修仙/);
+  assert.match(checked.body.soundRequirements,/细节轻一些/);assert.equal(ui.$('sound-requirements').value,'隐藏的新建项目要求');
+  assert.equal(ui.$('reanalyze-sound-requirements').value,checked.body.soundRequirements);
+  assert.equal(ui.$('reanalyze-style-conflict-panel').hidden,true);assert.equal(ui.isDirty(),false);
 }
 
 export async function testGenerateRequiresExplicitClick() {
@@ -296,6 +375,15 @@ export async function testCreativeBriefIsAuxiliaryAndSupportsExplicitReanalysis(
   assert.match(html, /先分析声音风格，再匹配声音/);
   assert.match(html, /Gemini重新分析生成/);
   assert.match(html, /根据新说明重新分析/);
+  assert.match(html, /id="reanalyze-library-path"/);
+  assert.match(html, /id="reanalyze-library-paths"/);
+  assert.match(html, /id="reanalyze-library-preferences"/);
+  assert.match(html, /id="reanalyze-keyword-preferences"/);
+  assert.match(html, /id="reanalyze-audio-output-mode"/);
+  assert.match(source, /reanalyzeLibraryPaths/);
+  assert.match(source, /reanalyzeLibraryPreferences/);
+  assert.match(source, /reanalyzeKeywordPreferences/);
+  assert.match(source, /reanalyzeAudioOutputMode/);
   assert.match(source, /\/api\/sfx\/runs\/\$\{run\.id\}\/reanalyze/);
   assert.match(source, /reanalyzeProject\("visual"\)/);
   assert.match(source, /reanalyzeProject\("brief"\)/);

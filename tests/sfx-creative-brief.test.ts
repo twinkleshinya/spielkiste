@@ -58,5 +58,19 @@ export async function testReanalysisAcceptsFullInputOverrides() {
     let captured:any; (service as any).create=async(input:any)=>{captured=input;return {runId:'new-run'}};
     const result=await service.reanalyze(source.id,{mode:'brief',videoPath:nextVideo,libraryPath:library2,libraryPaths:[library2],audioOutputMode:'sfx',musicLibraryPath:'',libraryPreferences:[],excludedKeywords:['bad'],videoDescription:'新描述',soundRequirements:'只要叫声',style:'暗黑奇幻',referenceWorks:['黑神话：悟空']});
     assert.equal(result.runId,'new-run');assert.equal(captured.parentRunId,source.id);assert.equal(captured.videoPath,nextVideo);assert.deepEqual(captured.libraryPaths,[library2]);assert.equal(captured.audioOutputMode,'sfx');assert.deepEqual(captured.excludedKeywords,['bad']);assert.equal(captured.soundRequirements,'只要叫声');
+    for(const mode of ['visual','brief'] as const){
+      const preferences=[{path:path.join(root,'preferred'),weight:8}],keywords=[{keyword:'roar',weight:7,scope:'boss'}];
+      const exclusions=[path.join(root,'excluded')],before=await fs.readFile(path.join(service.store.directory(source.id),'run.json'),'utf8');
+      await service.reanalyze(source.id,{mode,libraryPath:library2,libraryPaths:[library2,library],libraryPreferences:preferences,keywordPreferences:keywords,excludedLibraryPaths:exclusions,excludedKeywords:['chirp'],musicLibraryPath:'',audioOutputMode:'sfx',videoDescription:'怪物吼叫',soundRequirements:'只要叫声'});
+      assert.deepEqual(captured.libraryPaths,[library2,library]);assert.deepEqual(captured.libraryPreferences,preferences);
+      assert.deepEqual(captured.keywordPreferences,keywords);assert.deepEqual(captured.excludedLibraryPaths,exclusions);
+      assert.deepEqual(captured.excludedKeywords,['chirp']);assert.equal(captured.musicLibraryPath,'');
+      assert.equal(captured.videoDescription,mode==='brief'?'怪物吼叫':undefined);
+      assert.equal(captured.soundRequirements,'只要叫声');assert.equal(captured.reusePreserved,false);
+      const child=await service.store.createRun(captured);
+      assert.deepEqual(child.libraryPreferences,preferences);assert.deepEqual(child.keywordPreferences,keywords);
+      assert.deepEqual(child.excludedLibraryPaths,exclusions);assert.equal(child.audioOutputMode,'sfx');assert.equal(child.musicEnabled,false);
+      assert.equal(await fs.readFile(path.join(service.store.directory(source.id),'run.json'),'utf8'),before,'reanalysis must preserve parent settings and failure evidence byte for byte');
+    }
   } finally { await fs.rm(root,{recursive:true,force:true}); }
 }

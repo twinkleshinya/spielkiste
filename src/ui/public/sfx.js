@@ -5,6 +5,7 @@ import {assetExclusionReasonResolver} from "/sfx-asset-exclusions.js";
 const $ = id => document.getElementById(id);
 let run = null, project = null, selectedId = null, selectedLayerId = "default", dirty = false, busy = false, showingPreview = false, reaperExporting = false, reconfigureFailedRun = false;
 let aiConfig = null;
+let reanalyzeInputIdentity = null;
 let taskRunId=null,taskState=null,taskPolling=false,taskControlPending=false;
 function renderTaskControls(id,state){
   taskRunId=id;taskState=state;
@@ -39,23 +40,28 @@ const api = async (url, body) => {
   const response = await fetch(url, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await response.json(); if (!response.ok) throw Object.assign(new Error(data.error || `请求失败：${response.status}`),{code:data.code,conflicts:data.conflicts,suggestions:data.suggestions}); return data;
 };
-let conflictSelection = '', conflictIdentity = '', appliedConflictRequirements = '';
-function hideStyleConflict(){ $('style-conflict-panel').hidden=true;conflictSelection='';conflictIdentity=''; }
+let conflictSelection = '', conflictIdentity = '', appliedConflictRequirements = '', reanalyzeAppliedConflictRequirements = '';
+function conflictElement(id,scope='create'){return $(`${scope==='reanalyze'?'reanalyze-':''}${id}`);}
+function conflictDirection(scope='create'){
+  return scope==='reanalyze'?{style:$('reanalyze-sound-style').value.trim(),referenceWorks:$('reanalyze-reference-works').value.split(/[；;\n]+/u).map(value=>value.trim()).filter(Boolean)}:{style:selectedStyle(),referenceWorks:selectedReferenceWorks()};
+}
+function hideStyleConflict(){ $('style-conflict-panel').hidden=true;$('reanalyze-style-conflict-panel').hidden=true;conflictSelection='';conflictIdentity=''; }
 function handleRequestError(error){
   status(error.message,true);
   if(error.code==='STYLE_CONFLICT'){
-    const identity=JSON.stringify([selectedStyle(),selectedReferenceWorks()]);
-    if($('style-conflict-panel').hidden||identity!==conflictIdentity)$('style-conflict-custom').value='';
+    const scope=error.styleConflictContext==='reanalyze'?'reanalyze':'create',direction=conflictDirection(scope);
+    const identity=JSON.stringify([direction.style,direction.referenceWorks]);
+    if(conflictElement('style-conflict-panel',scope).hidden||identity!==conflictIdentity)conflictElement('style-conflict-custom',scope).value='';
     conflictIdentity=identity;conflictSelection='';
-    $('style-conflict-panel').hidden=false;$('style-conflict').textContent=error.message;
-    const container=$('style-conflict-options');container.replaceChildren();const radios=[];
+    conflictElement('style-conflict-panel',scope).hidden=false;conflictElement('style-conflict',scope).textContent=error.message;
+    const container=conflictElement('style-conflict-options',scope);container.replaceChildren();const radios=[];
     for(const option of (Array.isArray(error.suggestions)?error.suggestions:[]).filter(o=>typeof o?.title==='string'&&typeof o?.requirements==='string'&&o.requirements.trim()).slice(0,3)){
       const label=text('label','','style-blend-option'),radio=document.createElement('input'),description=document.createElement('span');
-      radio.type='radio';radio.name='style-blend';radio.checked=false;radios.push(radio);
+      radio.type='radio';radio.name=`${scope}-style-blend`;radio.checked=false;radios.push(radio);
       radio.onchange=()=>{for(const other of radios)other.checked=other===radio;conflictSelection=option.requirements;};
       description.append(text('strong',option.title),text('small',option.requirements));label.append(radio,description);container.append(label);
     }
-    $('style-conflict-panel').scrollIntoView({block:'center',behavior:'smooth'});
+    conflictElement('style-conflict-panel',scope).scrollIntoView({block:'center',behavior:'smooth'});
   }
 }
 function status(message, error = false) { $("status").textContent = message; $("status").classList.toggle("error", error); }
@@ -90,7 +96,7 @@ function keepDraftBeforeLeaving() {
 function requireUpdatedPreview() {
   if (dirty || run?.render && run.render.revision !== run.revision) throw new Error("有待更新的修改，请先点击“更新视频预览”，完成后再操作。");
 }
-function setBusy(value) { busy = value; for (const id of ["refresh-library-index","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPaths.setBusy(value);libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value); $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
+function setBusy(value) { busy = value; for (const id of ["refresh-library-index","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "reanalyze-library-path", "reanalyze-music-library-path", "reanalyze-audio-output-mode", "reanalyze-browse-library", "reanalyze-browse-music", "reanalyze-search-library-path", "reanalyze-search-music-path", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPaths.setBusy(value);libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value);for(const control of [reanalyzeLibraryPaths,reanalyzeLibraryPreferences,reanalyzeKeywordPreferences,reanalyzeLibraryExclusions,reanalyzeKeywordExclusions])control.setBusy(value);$("reanalyze-form").inert=value; $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
 function renderAiConfig(snapshot) {
   aiConfig = snapshot;
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
@@ -360,12 +366,7 @@ function renderWorkspace(keepVideo = false) {
   $("reanalyze-visual").hidden = !run || !["ready","failed"].includes(run.status);
   $("reanalyze-brief").hidden = !run || !["ready","failed"].includes(run.status);
   $("reanalyze-brief-panel").hidden = !run || !["ready","failed"].includes(run.status);
-  if (run) {
-    $("reanalyze-video-description").value = run.videoDescription || "";
-    $("reanalyze-sound-requirements").value = run.soundRequirements || "";
-    $("reanalyze-sound-style").value = run.style || "";
-    $("reanalyze-reference-works").value = referenceWorksFrom(run).join("；");
-  }
+  loadReanalyzeInputs();
   $("duration-label").textContent = time(run.duration);void renderWorkflowReport();
   void loadVersionHistory();
   $("parent-version").hidden=!run.parentRunId;$("parent-version").href=run.parentRunId?`/sfx?run=${run.parentRunId}`:"#";
@@ -451,37 +452,36 @@ function loadProjectInputs() {
   loadExclusions(run);
   $("video-description").value=run.videoDescription||"";$("sound-requirements").value=run.soundRequirements||"";$("audio-output-mode").value=run.audioOutputMode||"all";appliedConflictRequirements="";
   $("reference-works").value=referenceWorksFrom(run).join("；");
-  $("reanalyze-video-description").value=run.videoDescription||"";
-  $("reanalyze-sound-requirements").value=run.soundRequirements||"";
-  $("reanalyze-sound-style").value=run.style||"";
-  $("reanalyze-reference-works").value=referenceWorksFrom(run).join("；");
+  loadReanalyzeInputs(true);
   $("sound-style").value=run.style?([...($("sound-style").options||[])].some(option=>option.value===run.style)?run.style:"custom"):"";$("custom-style").value=run.style||"";$("sound-style").onchange();if(run.styleProfile)showStyleProfile(run.styleProfile);for(const [i,reference] of (run.referenceStyles||[]).entries())showStyleProfile(reference.profile,Boolean(run.styleProfile)||i>0);
 }
 async function reanalyzeProject(mode) {
   if (!run || busy) return;
   requireUpdatedPreview();
+  if (!$("reanalyze-form").reportValidity()) return;
   hideStyleConflict();
   const description = mode === "visual" ? "" : $("reanalyze-video-description").value.trim();
   const soundRequirements = $("reanalyze-sound-requirements").value.trim();
   const style = $("reanalyze-sound-style").value.trim();
-  const loadedReferenceText = referenceWorksFrom(run).join("；");
-  const mainReferenceText = $("reference-works").value.trim();
-  const reanalyzeReferenceText = $("reanalyze-reference-works").value.trim();
-  // An explicit edit in the main project input, including clearing it, wins over the loaded value.
-  const referenceText = mainReferenceText !== loadedReferenceText ? mainReferenceText : reanalyzeReferenceText;
-  const referenceWorks = referenceText.split(/[；;\n]+/u).map(value=>value.trim()).filter(Boolean);
+  const referenceWorks = $("reanalyze-reference-works").value.split(/[；;\n]+/u).map(value=>value.trim()).filter(Boolean);
+  const cleanPath = value => value.trim().replace(/^"|"$/g, "");
+  const libraryPath = cleanPath($("reanalyze-library-path").value);
+  if (!libraryPath) throw new Error("请先选择重新分析使用的音效素材库路径。");
+  const reanalyzeAudioOutputMode = $("reanalyze-audio-output-mode").value || "all";
+  const input = { mode, libraryPath, libraryPaths:[libraryPath,...reanalyzeLibraryPaths.read()].map(cleanPath).filter(Boolean), libraryPreferences:reanalyzeLibraryPreferences.read(), musicLibraryPath:cleanPath($("reanalyze-music-library-path").value), audioOutputMode:reanalyzeAudioOutputMode, videoDescription:description, soundRequirements, style, referenceWorks, keywordPreferences:reanalyzeKeywordPreferences.read(), excludedKeywords:reanalyzeKeywordExclusions.read(), excludedLibraryPaths:reanalyzeLibraryExclusions.read() };
   const playback = { time: $("video").currentTime || 0, playing: false };
   $("video").pause(); setBusy(true);
   status(mode === "visual" ? "Gemini 正在重新分析整段画面和声音点位…" : "Gemini 正在结合新描述要求重新分析画面、点位和音效…");
   let submitted = false;
   try {
-    const result = await api(`/api/sfx/runs/${run.id}/reanalyze`, { mode, videoPath:$('video-path').value.trim()||undefined, libraryPath:$('library-path').value.trim()||undefined, libraryPaths:[$('library-path').value.trim(),...libraryPaths.read()].filter(Boolean), libraryPreferences:libraryPreferences.read(), musicLibraryPath:$('music-library-path').value.trim()||undefined, audioOutputMode:$('audio-output-mode').value||undefined, videoDescription: description || undefined, soundRequirements, style,referenceWorks,keywordPreferences:keywordPreferences.read(),excludedKeywords:keywordExclusions.read(),excludedLibraryPaths:libraryExclusions.read() });
+    const result = await api(`/api/sfx/runs/${run.id}/reanalyze`, input);
     submitted = true;
     await poll(result.runId, true, playback, { recoverDraft: false });
     loadProjectInputs();
     status(mode === "visual" ? "Gemini 已重新分析并生成新版本，原版本仍保留。" : "已根据新描述要求重新分析并生成新版本，原版本仍保留。", false);
   } catch (error) {
     if (!submitted) updatePreviewStatus();
+    if(error.code==='STYLE_CONFLICT')error.styleConflictContext='reanalyze';
     throw error;
   } finally { setBusy(false); }
 }
@@ -619,6 +619,30 @@ const libraryPaths=typeof createLibraryPaths==='function'&&$("library-paths") ? 
 const keywordPreferences=createKeywordPreferences($("keyword-preferences"),{isBusy:()=>busy,onChange:()=>{rememberLibrarySettings();if(run)markDirty();}});
 const libraryExclusions=createLibraryExclusions($("excluded-library-paths"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:exclusionsChanged});
 const keywordExclusions=createKeywordExclusions($("excluded-keywords"),{isBusy:()=>busy,onChange:exclusionsChanged});
+function reanalyzeSettingsChanged(error) { if(error)status(error.message,true); }
+const reanalyzeLibraryPaths=createLibraryPaths($("reanalyze-library-paths"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:reanalyzeSettingsChanged,addId:"reanalyze-add-library-path",idPrefix:"reanalyze-library-path-extra"});
+const reanalyzeLibraryPreferences=createLibraryPreferences($("reanalyze-library-preferences"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:reanalyzeSettingsChanged,addId:"reanalyze-add-library-preference",idPrefix:"reanalyze-library-preference"});
+const reanalyzeKeywordPreferences=createKeywordPreferences($("reanalyze-keyword-preferences"),{isBusy:()=>busy,onChange:reanalyzeSettingsChanged,addId:"reanalyze-add-keyword-preference"});
+const reanalyzeLibraryExclusions=createLibraryExclusions($("reanalyze-excluded-library-paths"),{chooseFolder:browseLocalFolder,isBusy:()=>busy,onChange:reanalyzeSettingsChanged,addId:"reanalyze-add-library-exclusion",idPrefix:"reanalyze-library-exclusion"});
+const reanalyzeKeywordExclusions=createKeywordExclusions($("reanalyze-excluded-keywords"),{isBusy:()=>busy,onChange:reanalyzeSettingsChanged,addId:"reanalyze-add-keyword-exclusion"});
+function loadReanalyzeInputs(force=false) {
+  const identity=run?`${run.id}:${run.revision}`:null;
+  if(!force&&identity===reanalyzeInputIdentity)return;
+  reanalyzeInputIdentity=identity;
+  reanalyzeAppliedConflictRequirements='';
+  $("reanalyze-library-path").value=run?.libraryPath||"";
+  $("reanalyze-music-library-path").value=run?.musicLibraryPath||"";
+  $("reanalyze-audio-output-mode").value=run?.audioOutputMode||"all";
+  $("reanalyze-video-description").value=run?.videoDescription||"";
+  $("reanalyze-sound-requirements").value=run?.soundRequirements||"";
+  $("reanalyze-sound-style").value=run?.style||"";
+  $("reanalyze-reference-works").value=run?referenceWorksFrom(run).join("；"):"";
+  reanalyzeLibraryPaths.load(structuredClone(run?.libraryPaths||(run?.libraryPath?[run.libraryPath]:[])));
+  reanalyzeLibraryPreferences.load(structuredClone(run?.libraryPreferences||[]));
+  reanalyzeKeywordPreferences.load(structuredClone((run?.keywordPreferences||[]).filter(p=>p.purpose!=="reference")));
+  reanalyzeLibraryExclusions.load([...(run?.excludedLibraryPaths||[])]);
+  reanalyzeKeywordExclusions.load([...(run?.excludedKeywords||[])]);
+}
 function exclusionSettings() {return {excludedLibraryPaths:libraryExclusions.read(),excludedKeywords:keywordExclusions.read()};}
 function loadExclusions(value={}) {libraryExclusions.load(value.excludedLibraryPaths||[]);keywordExclusions.load(value.excludedKeywords||[]);}
 function exclusionsChanged(error) {
@@ -647,6 +671,8 @@ function resetToNewProject() {
   $("new-project-setup").hidden = false;
   $("reanalyze-visual").hidden = true;
   $("reanalyze-brief").hidden = true;
+  $("reanalyze-brief-panel").hidden = true;
+  loadReanalyzeInputs(true);
   $("history").value = "";
   $("name").value = "";
   for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="all";$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
@@ -689,20 +715,27 @@ async function researchSelectedStyle(refresh=false){
 
 }
 $('reference-works').addEventListener('input',hideStyleConflict);$('custom-style').addEventListener('input',hideStyleConflict);
-$('apply-style-conflict').onclick=guard(async()=>{
+async function applyStyleConflict(scope='create'){
   if(busy)return;
-  const custom=$('style-conflict-custom').value.trim();
+  const custom=conflictElement('style-conflict-custom',scope).value.trim();
   if(!conflictSelection&&!custom)throw new Error('请选择一种混合方式，或填写自定义要求。');
-  if(conflictIdentity!==JSON.stringify([selectedStyle(),selectedReferenceWorks()])){hideStyleConflict();throw new Error('声音方向已改变，请重新检查。');}
-  let existing=$('sound-requirements').value.trim();
-  if(appliedConflictRequirements&&existing.endsWith(appliedConflictRequirements))existing=existing.slice(0,-appliedConflictRequirements.length).trim();
+  const direction=conflictDirection(scope);
+  if(conflictIdentity!==JSON.stringify([direction.style,direction.referenceWorks])){hideStyleConflict();throw new Error('声音方向已改变，请重新检查。');}
+  const field=conflictElement('sound-requirements',scope),previous=scope==='reanalyze'?reanalyzeAppliedConflictRequirements:appliedConflictRequirements;
+  let existing=field.value.trim();
+  if(previous&&existing.endsWith(previous))existing=existing.slice(0,-previous.length).trim();
   const additions=[conflictSelection,custom].filter(value=>value&&!existing.includes(value));
   const requirements=[existing,...additions].filter(Boolean).join('\n');
   if(requirements.length>4000)throw new Error('声音要求合计不能超过4000字，请精简后重试。');
-  appliedConflictRequirements=additions.join('\n');$('sound-requirements').value=requirements;setBusy(true);status('正在检查已确认的声音要求…');
-  try{await api('/api/sfx/styles/check',{style:selectedStyle(),referenceWorks:selectedReferenceWorks(),soundRequirements:requirements});hideStyleConflict();status('声音方向检查通过。请点击生成，或根据新说明重新分析。');}
+  if(scope==='reanalyze')reanalyzeAppliedConflictRequirements=additions.join('\n');else appliedConflictRequirements=additions.join('\n');
+  field.value=requirements;setBusy(true);status('正在检查已确认的声音要求…');
+  try{await api('/api/sfx/styles/check',{...direction,soundRequirements:requirements});hideStyleConflict();status('声音方向检查通过。请点击生成，或根据新说明重新分析。');}
+  catch(error){if(scope==='reanalyze'&&error.code==='STYLE_CONFLICT')error.styleConflictContext='reanalyze';throw error;}
   finally{setBusy(false);}
-});
+}
+$('apply-style-conflict').onclick=guard(()=>applyStyleConflict());
+$('reanalyze-apply-style-conflict').onclick=guard(()=>applyStyleConflict('reanalyze'));
+for(const id of ['reanalyze-sound-style','reanalyze-reference-works'])$(id).addEventListener('input',hideStyleConflict);
 $("research-style").onclick=guard(()=>researchSelectedStyle());$("refresh-style").onclick=guard(()=>researchSelectedStyle(true));
 $("refresh-library-index").onclick=guard(async()=>{
   if(busy)return;
@@ -728,6 +761,7 @@ $("refresh-library-index").onclick=guard(async()=>{
 $("search-library-path").onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($("library-path").value.trim());if(value){$("library-path").value=value;rememberLibrarySettings();}}finally{setBusy(false);}});
 $("search-music-path").onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($("music-library-path").value.trim()||$("library-path").value.trim());if(value){$("music-library-path").value=value;rememberLibrarySettings();}}finally{setBusy(false);}});
 $("create-form").onsubmit = event => { event.preventDefault(); };
+$("reanalyze-form").onsubmit = event => { event.preventDefault(); };
 $("analyze").onclick = guard(async () => {
   if(busy)return;
   if(!$("create-form").reportValidity())return;
@@ -976,13 +1010,19 @@ $("video-file").onchange = guard(async () => {
 async function browseLocalFolder(target,description) {
   if(busy)return;setBusy(true);status("正在打开 Windows 文件夹窗口，请在系统窗口中选择目录或取消…");
   try {
-    const directory=await chooseLocalFolder($(target).value.trim()||(target!=="library-path"?$("library-path").value.trim():""),description);
-    if(directory){$(target).value=directory;rememberLibrarySettings();status("已选择素材目录，直接读取音频，无需上传素材库。");}
+    const isReanalyze=target.startsWith("reanalyze-"),mainPath=isReanalyze?"reanalyze-library-path":"library-path";
+    const directory=await chooseLocalFolder($(target).value.trim()||(target!==mainPath?$(mainPath).value.trim():""),description);
+    if(directory){$(target).value=directory;if(!isReanalyze)rememberLibrarySettings();status("已选择素材目录，直接读取音频，无需上传素材库。");}
     else status("已取消选择，原路径保持不变。");
   }finally {setBusy(false);}
 }
 $("browse-library").onclick=guard(()=>browseLocalFolder("library-path","选择音效素材库路径"));
 $("browse-music").onclick=guard(()=>browseLocalFolder("music-library-path","选择背景音乐素材库文件夹（可选）"));
+$("reanalyze-browse-library").onclick=guard(()=>browseLocalFolder("reanalyze-library-path","选择重新分析使用的音效素材库路径"));
+$("reanalyze-browse-music").onclick=guard(()=>browseLocalFolder("reanalyze-music-library-path","选择重新分析使用的背景音乐素材库"));
+for(const [button,target] of [["reanalyze-search-library-path","reanalyze-library-path"],["reanalyze-search-music-path","reanalyze-music-library-path"]]){
+  $(button).onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($(target).value.trim()||$("reanalyze-library-path").value.trim());if(value)$(target).value=value;}finally{setBusy(false);}});
+}
 $("library-path").addEventListener("change",rememberLibrarySettings);$("music-library-path").addEventListener("change",rememberLibrarySettings);
 $("new-project").onclick = guard(() => {
   keepDraftBeforeLeaving();

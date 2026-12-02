@@ -1,7 +1,8 @@
 import {testStyleConflictApiResponse,testStyleConflictNeedsUserClarification,testStyleConflictBrowserClarification,testReferenceStyleResearchAndPropagation,testReferenceStyleReanalysisInput,testReferenceStyleTitleResolution,testReferenceStyleKeywordUi} from "./sfx-reference-style.test.js";
 import {testKeywordRanking,testKeywordPlannerScope,testKeywordPersistence,testGeminiReceivesKeywordPreference} from "./sfx-keyword-preferences.test.js";
 import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBoundaries,testExclusionsPersistenceAndManualSelection,testExclusionsHttpRoutes} from "./sfx-library-exclusions.test.js";
-import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,testFailedGenerationShowsCauseAndAllowsRetry} from "./sfx-edit-preview-ui.test.js";
+import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,testFailedGenerationShowsCauseAndAllowsRetry,testReanalysisMaterialSettingsAreIndependentAndSubmitted,testReanalysisStyleConflictUsesVisibleRequirements} from "./sfx-edit-preview-ui.test.js";
+await testReanalysisMaterialSettingsAreIndependentAndSubmitted();await testReanalysisStyleConflictUsesVisibleRequirements();
 import assert from "node:assert/strict";
 for(const test of Object.values(await import('./sfx-data-boundary.test.js')).filter(value=>typeof value==='function'&&value.name.startsWith('test')))await test();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectBlocksExternalProcessing();

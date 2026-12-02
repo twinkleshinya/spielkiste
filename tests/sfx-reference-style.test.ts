@@ -85,7 +85,7 @@ export async function testReferenceStyleKeywordUi(){
   editor.exec('run=fixture;loadProjectInputs()');assert.equal(editor.$('reference-works').value,'卡赞');
   assert.equal(editor.exec('keywordPreferences.read().length'),1);
   assert.deepEqual(editor.getRun().placements,legacy.placements,'migration must preserve saved audio');
-  editor.$('reference-works').value='';await editor.$('reanalyze-brief').onclick({preventDefault(){}});assert.deepEqual(editor.calls.find(c=>c.url.endsWith('/reanalyze'))!.body.referenceWorks,[],'clearing works must be sent explicitly');
+  editor.$('reanalyze-reference-works').value='';await editor.$('reanalyze-brief').onclick({preventDefault(){}});assert.deepEqual(editor.calls.find(c=>c.url.endsWith('/reanalyze'))!.body.referenceWorks,[],'clearing the visible reanalysis reference field must be sent explicitly');
   const remembered=await editorHarness(new Map([['sfx-last-input',JSON.stringify({keywordPreferences:[rule]})]]));remembered.exec('resetToNewProject()');assert.equal(remembered.$('reference-works').value,'','new projects never inherit legacy references');
 }
 
