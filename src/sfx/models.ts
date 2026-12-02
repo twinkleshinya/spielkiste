@@ -66,9 +66,10 @@ export const SceneSchema = z.object({ start: z.number(), end: z.number(), thumbn
 export type Scene = z.infer<typeof SceneSchema>;
 export const SelectionReportSchema = z.object({
   elapsedMs: z.number().nonnegative().optional(),
+  processing:z.enum(['local','gateway']).optional(),pendingAuditionLayers:z.number().int().nonnegative().optional(),
   scope: z.enum(["selective", "full"]).optional(), ruleRetainedLayers: z.number().int().nonnegative().optional(),
   model: z.string(), status: z.enum(["complete", "partial", "fallback", "skipped"]), analyzedAssets: z.number().int().nonnegative(), cachedAssets: z.number().int().nonnegative(), selectedLayers: z.number().int().nonnegative(), rejectedLayers: z.number().int().nonnegative(), fallbackLayers: z.number().int().nonnegative(), warnings: z.array(z.string()),
-  decisions: z.array(z.object({ eventIds: z.array(z.string()), taskId: z.string(), assetId: z.string().nullable(), reason: z.string(), basis: z.enum(["audio-context", "fallback"]) })),
+  decisions: z.array(z.object({ eventIds: z.array(z.string()), taskId: z.string(), assetId: z.string().nullable(), reason: z.string(), basis: z.enum(["audio-context", "fallback", "local-name-acoustics"]) })),
   audio: z.array(z.object({ assetId: z.string(), summary: z.string(), tags: z.array(z.string()), energy: z.number(), hasMusic: z.boolean(), hasSpeech: z.boolean() }))
 });
 export const RunSchema = z.object({...CreativeFields,descriptionConstraints:DescriptionConstraintsSchema.optional(),styleProfile:StyleProfileSchema.optional(),styleCompatibility:StyleCompatibilitySchema.optional(),referenceStyles:z.array(ReferenceStyleSchema).max(12).optional(),

@@ -5,24 +5,31 @@ import { Scene } from "./models.js";
 import { z } from "zod";
 import { setTimeout as delay } from "node:timers/promises";
 import { generationFetch, modelJson } from "./ModelUsage.js";
+import {assertProjectExternalProcessingAllowed,type CreativeBrief} from './CreativeBrief.js';
+import {withOutboundData} from './DataBoundary.js';
 
 type GeminiFile = { name: string; uri: string; mimeType?: string; state?: string | { name?: string } };
 
 /**
- * Full-video Gemini adapter. The video is uploaded only for analysis; local audio
- * library files never leave the machine and are matched by SfxService afterwards.
+ * Full-video Gemini adapter. A container may include its original audio; private
+ * frames-only workflows must be blocked before this adapter reads or uploads it.
  */
 export class GeminiVideoProvider implements VideoUnderstandingProvider {
   readonly kind = "gemini" as const;
   private readonly apiKey = process.env.GEMINI_API_KEY?.trim();
   private readonly model = process.env.SFX_GEMINI_MODEL?.trim() || "gemini-2.5-flash";
   private readonly base = "https://generativelanguage.googleapis.com";
+  constructor(private readonly brief:CreativeBrief={}){}
 
   async describe(scenes: Scene[]): Promise<unknown[]> {
     throw new Error("Gemini 需要完整视频输入；未提供视频路径");
   }
 
   async describeVideo(video: string, scenes: Scene[], signal?: AbortSignal): Promise<unknown[]> {
+    assertProjectExternalProcessingAllowed(this.brief,'full-video');
+    return withOutboundData('full-video',()=>this.describeApprovedVideo(video,scenes,signal));
+  }
+  private async describeApprovedVideo(video:string,scenes:Scene[],signal?:AbortSignal):Promise<unknown[]>{
     if (!this.apiKey) throw new Error("未配置 GEMINI_API_KEY");
     if (!/^gemini(?:-|$)/i.test(this.model)) throw new Error("自动点位分析必须使用 Gemini，请检查工具专用 SFX_GEMINI_MODEL 配置。");
     const stat = await fs.stat(video);

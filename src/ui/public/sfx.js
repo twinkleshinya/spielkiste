@@ -380,7 +380,7 @@ function renderWorkspace(keepVideo = false) {
   $("selection-summary").hidden = !selection;
   const styleSummaries=[...(run.styleProfile?[`风格：${run.styleProfile.style} · ${run.styleProfile.summary}`]:[]),...(run.referenceStyles||[]).map(r=>`参考作品：${r.keyword} · ${r.profile.summary}`)];
   $("style-summary").hidden=!styleSummaries.length;$("style-summary").textContent=styleSummaries.length?styleSummaries.join("；")+"（文献研究与声音设计推导，未试听参考原声）":"";
-  $("selection-summary").textContent = selection ? `${selection.model} · 音频选材${({ complete: "完成", partial: "部分完成", fallback: "使用规则回退", skipped: "无可分析候选" })[selection.status]}：分析 ${selection.analyzedAssets} 份候选片段（${selection.cachedAssets} 份缓存），选用 ${selection.selectedLayers} 层，拒选 ${selection.rejectedLayers} 层，规则回退 ${selection.fallbackLayers} 层。动作覆盖 ${actionCoverage}/${actionEvents.length} 个，尚缺 ${actionEvents.length - actionCoverage} 个动作素材。只分析候选片段，风格与混音仍需试听。` : "";
+  $("selection-summary").textContent = selection ? selection.processing === "local" ? `本地名称与声学选材 · 已选 ${selection.selectedLayers} 层，缺少 ${selection.rejectedLayers} 层。素材、名称与路径未发送给音频模型；保留差异备选，请试听确认。动作覆盖 ${actionCoverage}/${actionEvents.length} 个。` : `${selection.model} · 音频选材${({ complete: "完成", partial: "部分完成", fallback: "使用规则回退", skipped: "无可分析候选" })[selection.status]}：分析 ${selection.analyzedAssets} 份候选片段（${selection.cachedAssets} 份缓存），选用 ${selection.selectedLayers} 层，拒选 ${selection.rejectedLayers} 层，规则回退 ${selection.fallbackLayers} 层。动作覆盖 ${actionCoverage}/${actionEvents.length} 个，尚缺 ${actionEvents.length - actionCoverage} 个动作素材。只分析候选片段，风格与混音仍需试听。` : "";
   if (selection?.scope === "selective") $("selection-summary").textContent += ` 本次为关键与疑难候选复核，其余 ${selection.ruleRetainedLayers || 0} 层沿用名称规则选材。`;
   updatePreviewStatus(); if (!keepVideo) showVideo(false);
   const mix = run.mixReport;
@@ -404,7 +404,8 @@ function renderWorkspace(keepVideo = false) {
     download.download = `${(project?.name || run.name || "Spielkiste").replace(/[<>:"/\\|?*]+/g, "_")}.mp4`;
   }
   const workflowLink=text("a","工作流与质量报告 ↓");workflowLink.href=`/api/sfx/runs/${run.id}/export/workflow`;workflowLink.download="";exports.append(workflowLink);
-  for (const [format, label] of [["json", "贴片 JSON ↓"], ["csv", "清单 CSV ↓"], ["events", "事件 JSON ↓"], ["music", "音乐点位 ↓"], ...(run.analysisReport ? [["review", "分析依据 ↓"]] : []), ...(run.selectionReport ? [["selection", "Gemini 选材依据 ↓"]] : []), ...(run.sourceReview ? [["edits", "发声段落复核 ↓"]] : []), ...(run.workflow?.operation === "augment" ? [["described", "描述补声依据 ↓"]] : []), ...(run.mixReport ? [["mix", "混音报告 ↓"], ["usage", "耗时与 token ↓"]] : []), ...(run.render ? [["video", "预览 MP4 ↓"], ["audio", "混音 WAV ↓"]] : [])]) {
+  if(run.selectionReport?.processing === "local") {const boundaryLink=text("a","数据外发记录 ↓");boundaryLink.href=`/api/sfx/runs/${run.id}/export/boundary`;boundaryLink.download="";exports.append(boundaryLink);}
+  for (const [format, label] of [["json", "贴片 JSON ↓"], ["csv", "清单 CSV ↓"], ["events", "事件 JSON ↓"], ["music", "音乐点位 ↓"], ...(run.analysisReport ? [["review", "分析依据 ↓"]] : []), ...(run.selectionReport ? [["selection", run.selectionReport.processing === "local" ? "本地选材依据 ↓" : "Gemini 选材依据 ↓"]] : []), ...(run.sourceReview ? [["edits", "发声段落复核 ↓"]] : []), ...(run.workflow?.operation === "augment" ? [["described", "描述补声依据 ↓"]] : []), ...(run.mixReport ? [["mix", "混音报告 ↓"], ["usage", "耗时与 token ↓"]] : []), ...(run.render ? [["video", "预览 MP4 ↓"], ["audio", "混音 WAV ↓"]] : [])]) {
     const a = text("a", label); a.href = `/api/sfx/runs/${run.id}/export/${format}`; a.download = ""; exports.append(a);
   }
 }

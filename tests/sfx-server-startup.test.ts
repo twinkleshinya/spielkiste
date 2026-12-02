@@ -10,6 +10,7 @@ export function testSfxHealthCompatibilityMarker() {
   assert.equal(isCurrentSfxHealth(current), true);
   assert.equal(isCurrentSfxHealth({ ...current, apiVersion: "old" }), false);
   assert.equal(isCurrentSfxHealth({ ...current, capabilities: ["quick-edit"] }), false);
+  assert.equal(isCurrentSfxHealth({ ...current, capabilities: SFX_REQUIRED_CAPABILITIES.filter(capability => capability !== ("private-project-local-audio" as string)) }), false, "old servers without the local private-audio boundary must not be reused");
   assert.equal(isCurrentSfxHealth({}), false);
 }
 

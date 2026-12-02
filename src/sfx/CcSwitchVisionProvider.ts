@@ -7,50 +7,48 @@ import { modelJson } from "./ModelUsage.js";
 import {modelGatewayError} from './ModelGatewayError.js';
 import { DescribedEventsResultSchema, EventTimingResultSchema } from "./EventTiming.js";
 import { AiConfigService, readCcSwitchConfigFile, type AiReasoningEffort } from "./SfxAiConfig.js";
+import {assertProjectExternalProcessingAllowed,type CreativeBrief} from './CreativeBrief.js';
+import {frameEvidence,withOutboundData} from './DataBoundary.js';
 
 export type CcSwitchConfig = { baseUrl: string; model: string; wireApi: "responses" | "chat_completions"; bearer?: string; reasoningEffort?: AiReasoningEffort };
 
 /** Reuses the local CC Switch/Codex OpenAI-compatible gateway without exposing credentials to the browser. */
 export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
   readonly kind = "ccswitch" as const;
-  constructor(readonly model?: string, readonly reasoningEffort?: AiReasoningEffort) {}
+  constructor(readonly model?: string, readonly reasoningEffort?: AiReasoningEffort,private readonly brief:CreativeBrief={}) {}
 
   async analyzeFrames(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown> {
+    assertProjectExternalProcessingAllowed(this.brief,'visual');
     signal?.throwIfAborted();
     const config = await readConfig(undefined,this.model,this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("每次分析需要1–48张带时间的图片，请分段处理。");
-    const images = await Promise.all(available.map(async scene => `data:image/jpeg;base64,${(await fs.readFile(scene.thumbnail!)).toString("base64")}`));
-    const labels = available.map(s => s.start);
-    const text = config.wireApi === "responses" ? await this.responses(config, prompt, images, signal, labels) : await this.chatCompletions(config, prompt, images, signal, labels);
+    const text = await this.requestFrames(config,available,prompt,signal);
     return JSON.parse(stripJsonFence(text));
   }
 
   async locateEvent(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown> {
+    assertProjectExternalProcessingAllowed(this.brief,'visual');
     signal?.throwIfAborted();
     const config = await readConfig(undefined, this.model, this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("重新定位需要1–48张带时间的图片。");
-    const images = await Promise.all(available.map(async scene => `data:image/jpeg;base64,${(await fs.readFile(scene.thumbnail!)).toString("base64")}`));
-    const text = config.wireApi === "responses"
-      ? await this.responses(config, prompt, images, signal, available.map(s => s.start))
-      : await this.chatCompletions(config, prompt, images, signal, available.map(s => s.start));
+    const text = await this.requestFrames(config,available,prompt,signal);
     return EventTimingResultSchema.parse(JSON.parse(stripJsonFence(text)));
   }
 
   async locateEvents(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown> {
+    assertProjectExternalProcessingAllowed(this.brief,'visual');
     signal?.throwIfAborted();
     const config = await readConfig(undefined, this.model, this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("描述式补声需要1–48张带时间的图片。");
-    const images = await Promise.all(available.map(async scene => `data:image/jpeg;base64,${(await fs.readFile(scene.thumbnail!)).toString("base64")}`));
-    const text = config.wireApi === "responses"
-      ? await this.responses(config, prompt, images, signal, available.map(s => s.start))
-      : await this.chatCompletions(config, prompt, images, signal, available.map(s => s.start));
+    const text = await this.requestFrames(config,available,prompt,signal);
     return DescribedEventsResultSchema.parse(JSON.parse(stripJsonFence(text)));
   }
 
   async describe(scenes: Scene[], signal?: AbortSignal): Promise<unknown[]> {
+    assertProjectExternalProcessingAllowed(this.brief,'visual');
     const config = await readConfig(undefined,this.model,this.reasoningEffort);
     const available = scenes.filter(scene => scene.thumbnail).slice(0, 48);
     if (!available.length) throw new Error("CC Switch 没有可分析的关键帧");
@@ -58,12 +56,16 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
 请识别画面中每一个可见动作和声音事件，给出落在对应时间范围内的时间点。每个动作按需要拆成 preparation（准备/蓄力）、motion（挥动/移动/飞行）、contact（命中/落地/砸地）和 aftermath（余波/碎屑/燃烧）阶段；不要因为镜头切换本身添加声音。
 只返回 JSON：{"events":[{"start":0.0,"end":1.0,"type":"sword_swing","description":"人物挥动长剑","query":"sword swing whoosh","category":"whoosh","confidence":0.8}]}。
 description 使用中文，query 使用简短英文文件名关键词，category 只能是 foley/impact/whoosh/ambience/other，最多 120 个事件；即使置信度较低但动作可见也要保留，时间精确到 0.01 秒。`;
-    const images = await Promise.all(available.map(async scene => `data:image/jpeg;base64,${await fs.readFile(scene.thumbnail!).then(buffer => buffer.toString("base64"))}`));
-    const text = config.wireApi === "responses"
-      ? await this.responses(config, prompt, images, signal)
-      : await this.chatCompletions(config, prompt, images, signal);
+    const text = await this.requestFrames(config,available,prompt,signal);
     const parsed = z.object({ events: z.array(VisionEventSchema).max(120) }).parse(JSON.parse(stripJsonFence(text)));
     return parsed.events;
+  }
+
+  private async requestFrames(config:CcSwitchConfig,scenes:Scene[],prompt:string,signal?:AbortSignal){
+    const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
+    const images=buffers.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
+    const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
+    return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,labels):this.chatCompletions(config,prompt,images,signal,labels),frames);
   }
 
   private headers(config: CcSwitchConfig): Record<string, string> {

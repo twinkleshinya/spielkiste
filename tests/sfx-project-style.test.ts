@@ -1,9 +1,11 @@
+import {AudioLibraryIndexer} from "../src/sfx/AudioLibraryIndexer.js";
+import {planAutoMix} from "../src/sfx/AutoMix.js";
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import {StyleResearcher} from '../src/sfx/StyleResearch.js';
-import {creativeContext,StyleProfileSchema} from '../src/sfx/CreativeBrief.js';
+import {creativeContext,scopeProjectStyleProfile,StyleProfileSchema} from '../src/sfx/CreativeBrief.js';
 import {GeminiAudioSelector} from '../src/sfx/GeminiAudioSelector.js';
 import {EventSchema,IndexSchema} from '../src/sfx/models.js';
 import {editorHarness} from './sfx-edit-preview-ui.test.js';
@@ -80,4 +82,39 @@ export async function testProjectStyleRequiresSuccessfulAudition(){
       if(result!=='confirmed')assert.ok(event.layers?.some(l=>l.alternatives?.length),'manual alternatives remain available');
     }
   }finally{await fs.rm(root,{recursive:true,force:true});}
+}
+
+export function testProjectStyleNonSkillAndPerSkillScoping(){
+  const profile=StyleProfileSchema.parse({version:1,style:'FixtureScoped',researchedAt:'test',model:'fixture',basis:'document-research',summary:'Synthetic scope fixture',references:[{title:'Fixture',url:'https://example.org',excerpt:'Synthetic'}],palette:[],avoid:[],actionGuidance:[],searchTerms:[],limitations:'Fixture',projectPolicy:{id:'fixture-scoped',revision:'test',externalProcessing:'company-approved',requireAudioReview:true,rules:[{scope:'all',domain:'baseline',requirement:'Fixture baseline',source:'Fixture'},{scope:'ui',domain:'ui',requirement:'Fixture UI',source:'Fixture'},{scope:'ember',domain:'skill',branch:'ember',triggers:['ember'],requirement:'Fixture ember',source:'Fixture'},{scope:'frost',domain:'skill',branch:'frost',triggers:['frost'],requirement:'Fixture frost',source:'Fixture'}],skills:[{name:'Ember arc',branch:'ember',cues:['fixture_ember_arc_cast'],phases:['cast']},{name:'Frost ray',branch:'frost',cues:['fixture_frost_ray_cast'],phases:['cast']}]}});
+  const nonSkill=scopeProjectStyleProfile(profile,{videoDescription:'城镇界面',event:{type:'ui_click',category:'ui',query:'button',description:'按钮点击'}});
+  assert.equal(nonSkill?.projectPolicy?.rules.some(r=>r.domain==='skill'),false);assert.equal(nonSkill?.projectPolicy?.skills,undefined);
+  const skill=scopeProjectStyleProfile(profile,{videoDescription:'Ember arc skill',event:{type:'cast',category:'magic',query:'ember arc',description:'ember cast'}});
+  assert.deepEqual(skill?.projectPolicy?.rules.filter(r=>r.domain==='skill').map(r=>r.branch),['ember']);
+  assert.deepEqual(skill?.projectPolicy?.skills?.map(s=>s.name),['Ember arc']);
+}
+
+export function testProjectStyleRecipeExecution(){
+  const profile=StyleProfileSchema.parse({version:1,style:'Fixture Project',researchedAt:'test',model:'fixture',basis:'document-research',summary:'Synthetic configurable recipe',references:[{title:'Fixture',url:'https://example.org',excerpt:'Synthetic'}],palette:[],avoid:[],actionGuidance:[],searchTerms:[],limitations:'Fixture',projectPolicy:{id:'fixture-project',revision:'test',externalProcessing:'forbidden',requireAudioReview:true,rules:[{scope:'all',domain:'baseline',requirement:'Fixture',source:'Fixture'},{scope:'ember',domain:'skill',branch:'ember',triggers:['ember'],requirement:'Fixture ember',source:'Fixture'},{scope:'frost',domain:'skill',branch:'frost',triggers:['frost'],requirement:'Fixture frost',source:'Fixture'}],skills:[{name:'Ember arc',branch:'ember',cues:['fixture_ember_arc_cast','fixture_ember_arc_hit'],phases:['cast','hit']}],recipe:{
+    inGameMix:{integratedLufs:-24,lraLu:10,truePeakDbfs:-3,ambientBedRmsDb:-36,bgmPadBedRmsDb:-38,narrativeBreakthroughStingerRmsDb:-25,failureFeedbackRmsDb:-30,secondarySystemSwitchRmsDb:-28,ordinaryUiClickRmsDb:-34},
+    skillShowcaseMix:{integratedLufs:-18,truePeakDbfs:-2},acoustics:{preferredCentroidRangeHz:[200,2000],maxCentroidHz:3000,maxHighFreqRatio:.1},phaseSuffixes:{preparation:['_cast'],contact:['_hit']},branchPrefixes:{ember:['fixture_ember'],frost:['fixture_frost']},
+    context:{skillTerms:['ember','frost'],nonSkillTerms:['home-screen'],nonSkillEventTerms:['level'],combatAssetPrefixes:['fixture_ember','fixture_frost']},
+    searchRules:[{eventTerms:['level'],assetTerms:['level_fail'],bonus:18,penalty:0,reason:'fixture failure'},{eventTerms:['level'],assetTerms:['level_success'],bonus:0,penalty:18,reason:'fixture avoid success'}],
+    levelRules:[{terms:['level_fail'],target:'failureFeedbackRmsDb',tier:'fixture-failure'},{terms:['level_success'],target:'narrativeBreakthroughStingerRmsDb',tier:'fixture-primary'},{actors:['ui'],target:'ordinaryUiClickRmsDb',tier:'fixture-click'}]
+  }}});
+  const recipe=profile.projectPolicy!.recipe!;
+  assert.equal((recipe as any).searchRules?.length,2,'private selectors must survive schema validation');
+  const asset=(id:string,name:string)=>({id,path:'C:/Fixture/'+name,relativePath:name,fileName:name,size:10,mtimeMs:1,tags:name.split(/[_.]/),usable:true,duration:1,rmsDb:-15,peakDb:-1});
+  const assets=[asset('ember','fixture_ember_arc_cast.wav'),asset('frost','fixture_frost_ray_cast.wav'),asset('success','level_success.wav'),asset('fail','level_fail.wav'),asset('click','ui_click.wav')];
+  const index={version:1 as const,root:'C:/Fixture',generatedAt:'test',warnings:[],assets,styleProfile:profile};
+  const indexer=new AudioLibraryIndexer();
+  const hits=indexer.search({...index,videoDescription:'ember arc skill'},'cast',5,{type:'cast',category:'foley',phase:'preparation',description:'Ember arc',query:'cast'} as any);
+  assert.equal(hits[0]?.asset.id,'ember');
+  const failures=indexer.search({...index,videoDescription:'home-screen'},'level',5,{type:'level',category:'other',description:'level fail',query:'level'} as any);
+  assert.equal(failures[0]?.asset.id,'fail','profile-defined cue rule must influence local ranking');
+  const events=['success','fail','click'].map((id,i)=>EventSchema.parse({id:'e-'+id,start:1+i*2,end:2+i*2,type:id==='click'?'ui_click':'level_'+id,description:id,query:id,category:'other',actor:'ui',source:'manual',confidence:1,candidates:[],requiresHumanReview:true}));
+  const placements=events.map((event,i)=>({id:'p-'+i,eventId:event.id,assetId:['success','fail','click'][i],start:event.start,duration:1,sourceOffset:0,gainDb:0,fadeIn:.005,fadeOut:.08,category:'other' as const,enabled:true}));
+  const mixed=planAutoMix({duration:8,styleProfile:profile,videoDescription:'home-screen',events,assets,placements});
+  assert.equal(mixed.report.workflow,'project-recipe-distance-priority-duck-v5');
+  assert.equal(mixed.report.targetLufs,-24);assert.equal(mixed.report.truePeakDb,-3);
+  assert.equal(mixed.placements[0].gainDb,-10);assert.equal(mixed.placements[1].gainDb,-15);assert.equal(mixed.placements[2].gainDb,-19);
 }

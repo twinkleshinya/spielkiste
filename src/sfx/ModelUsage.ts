@@ -5,6 +5,7 @@ import path from "node:path";
 import { writeJson } from "./SfxRunStore.js";
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
 import {gatewayErrorInfo} from './ModelGatewayError.js';
+import {enforceDataBoundary} from './DataBoundary.js';
 
 type RequestUsage = { phase: string; requestedModel: string; reasoningEffort?: string; returnedModel?: string; requestId?: string; startedAt: string; elapsedMs: number; status: number | null; inputTokens: number | null; outputTokens: number | null; cachedInputTokens: number | null;requestBytes?:number;errorCode?:string };
 type JobUsage = { version: number; runId: string; operation: string; startedAt: string; elapsedMs: number; success: boolean; phases: { phase: string; elapsedMs: number }[]; requests: RequestUsage[] };
@@ -16,6 +17,7 @@ const count = (value: unknown): number | null => typeof value === "number" && Nu
 const generationDispatcher = new Agent({headersTimeout: 0, bodyTimeout: 0});
 export async function generationFetch(url: string | URL, init: RequestInit = {}): Promise<Response> {
   await taskCheckpoint();
+  enforceDataBoundary(url,init);
   return fetch(url, {...init, signal:taskSignal(init.signal||undefined), dispatcher: generationDispatcher} as RequestInit);
 }
 

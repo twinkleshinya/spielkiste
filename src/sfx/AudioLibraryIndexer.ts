@@ -1,3 +1,4 @@
+import { projectRecipeSearchAdjustment } from "./ProjectStyleRecipe.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -180,7 +181,8 @@ export class AudioLibraryIndexer {
         - (music && /stinger|jingle|victory|defeat|\bpre\b|_pre\b/i.test(filename) ? 1.5 : 0);
       const voicePenalty = !/roar|voice|vocal|pain|growl|咆哮|叫/.test(queryText) && /(?:^|[^a-z])vo_|\bvoice\b|吼叫/i.test(filename) ? 12 : 0;
       const combatMusicBoost = music && /boss|battle|combat/.test(queryText) && /(?:^|[_\s])(?:battle|boss|combat)(?:[_\s.]|$)/i.test(filename) ? 6 : 0;
-      const relevant = hits.length || matchedGroups.length || pathHits.length || weakHits.length;
+      const recipeAdj = projectRecipeSearchAdjustment(asset, index, context);
+      const relevant = hits.length || matchedGroups.length || pathHits.length || weakHits.length || recipeAdj.bonus > 0;
       if(!relevant)continue;
       const vocalGroup=groups.find(g=>g.includes("roar"));
       const vocalMatch=vocalGroup?.some(w=>contains(filename,w)||contains(pathText,w));
@@ -197,10 +199,10 @@ export class AudioLibraryIndexer {
       const matches=profiles.map(p=>({...p,hits:[...new Set(p.profile.searchTerms.flatMap(term=>term.normalize('NFKC').toLowerCase().split(/[_\s/、,，]+/u)).filter(term=>term.length>1))].filter(term=>contains(text,term))}));
       const styleHits=[...new Set(matches.flatMap(p=>p.hits))];
       const styleBonus=relevance>0?Math.min(1.5,Math.max(0,...matches.map(p=>relevance*.12*p.hits.length))):0;
-      const finalScore=relevance+preferenceBonus+styleBonus;
+      const finalScore=Math.max(.005, relevance+preferenceBonus+styleBonus+recipeAdj.bonus-recipeAdj.penalty);
       const rank={asset,score:finalScore};
       if(finalScore<=0||results.length>=limit&&compare(rank as Result,results.at(-1)!)>=0)continue;
-      const result={...rank,reason: `${styleHits.length?`风格参考：${styleHits.join("、")}；`:""}名称/同义词：${hits.join("、") || matchedGroups.map(g => g[0]).join("、") || pathHits.join("、") || weakHits.join("、")}；${stagePenalty || uiPenalty ? "名称意图不完全一致，需听取判断" : "按声音意图优先排序"}${preference?`；路径优先 ×${preference.weight}：${preference.path}（相关性优先）`:""}${keyword?`；关键词优先 ×${keyword.weight}：${keyword.keyword}（${keyword.scope}，相关性优先）`:""}`};
+      const result={...rank,reason: `${recipeAdj.reasons.length?`${recipeAdj.reasons.join("、")}；`:""}${styleHits.length?`风格参考：${styleHits.join("、")}；`:""}名称/同义词：${hits.join("、") || matchedGroups.map(g => g[0]).join("、") || pathHits.join("、") || weakHits.join("、")}；${stagePenalty || uiPenalty ? "名称意图不完全一致，需听取判断" : "按声音意图优先排序"}${preference?`；路径优先 ×${preference.weight}：${preference.path}（相关性优先）`:""}${keyword?`；关键词优先 ×${keyword.weight}：${keyword.keyword}（${keyword.scope}，相关性优先）`:""}`};
       // Keep only the best requested matches; never allocate/sort an entire SMB library.
       let low=0,high=results.length;
       while(low<high){const middle=(low+high)>>>1;if(compare(result,results[middle])<0)high=middle;else low=middle+1;}

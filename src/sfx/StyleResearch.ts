@@ -2,7 +2,8 @@ import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
-import {assertProjectExternalProcessingAllowed,styleBlendOptions,StyleCompatibilitySchema,StyleProfileSchema,type StyleProfile,type CreativeBrief,type StyleCompatibility} from './CreativeBrief.js';
+import {assertProjectExternalProcessingAllowed,projectProcessingPolicy,styleBlendOptions,StyleCompatibilitySchema,StyleProfileSchema,type StyleProfile,type CreativeBrief,type StyleCompatibility} from './CreativeBrief.js';
+import {withOutboundData} from './DataBoundary.js';
 import {readConfig} from './CcSwitchVisionProvider.js';
 import {generationFetch,modelJson} from './ModelUsage.js';
 import {appResource} from './RuntimePaths.js';
@@ -69,7 +70,7 @@ export async function synthesizeStyle(prompt:string,model:string,effort:AiReason
   if(config.bearer&&config.bearer!=='PROXY_MANAGED')headers.authorization=`Bearer ${config.bearer}`;
   const responses=config.wireApi==='responses';
   const payload=responses?{model:config.model,reasoning:{effort},input:[{role:'user',content:prompt}],temperature:.1}:{model:config.model,reasoning_effort:effort,messages:[{role:'user',content:prompt}],temperature:.1};
-  const {response,body}=await modelJson(`${config.baseUrl.replace(/\/$/,'')}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,body:JSON.stringify(payload),signal},'style-research',config.model);
+  const {response,body}=await withOutboundData('style-documents',()=>modelJson(`${config.baseUrl.replace(/\/$/,'')}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,body:JSON.stringify(payload),signal},'style-research',config.model));
   if(!response.ok)throw new Error(`Gemini 风格研究失败（HTTP ${response.status}），请检查 AI 连接。`);
   const text=body?.choices?.[0]?.message?.content||body?.output_text||body?.output?.flatMap((o:any)=>o.content||[]).filter((c:any)=>c.type==='output_text').map((c:any)=>c.text).join('\n');
   if(typeof text!=='string')throw new Error('Gemini 未返回风格研究结果');
@@ -99,9 +100,10 @@ export class StyleResearcher {
   }
   /** Cache depends on the actual profiles, requirements, model and effort, never a client approval flag. */
   async checkCompatibility(brief:CreativeBrief,model:string,effort:AiReasoningEffort='high',signal?:AbortSignal):Promise<StyleCompatibility>{
-    assertProjectExternalProcessingAllowed(brief);
+    assertProjectExternalProcessingAllowed(brief,'visual');
     const profiles=[...new Map([...(brief.styleProfile?[brief.styleProfile]:[]),...(brief.referenceStyles||[]).map(r=>r.profile)].map(profile=>[JSON.stringify(profile),profile])).values()];
     if(profiles.length<2)return {version:1,model,checkedAt:new Date().toISOString(),conflicts:[],suggestions:[]};
+    if(!projectProcessingPolicy(brief).internalDataAllowed)throw new Error('内部项目风格禁止外发，无法提交多份档案进行云端冲突检查。请先单独选择项目风格，并在声音要求中补充具体方向。');
     const requirements=brief.soundRequirements?.trim()||'';
     const identity=JSON.stringify({version:3,profiles,requirements,model,effort});
     const file=path.join(this.root,'compatibility',createHash('sha256').update(identity).digest('hex')+'.json');

@@ -4,6 +4,7 @@ import { CategorySchema, EventSchema, Scene, SoundEvent, round } from "./models.
 import { MediaSource, MediaTools } from "./MediaTools.js";
 import { z } from "zod";
 import { analyzeTemporal, AnalysisOptions, FrameDirector } from "./TemporalAnalysis.js";
+import {assertProjectExternalProcessingAllowed} from './CreativeBrief.js';
 
 export const VisionEventSchema = z.object({ start: z.number().finite().nonnegative(), end: z.number().finite().positive(), type: z.string(), description: z.string().max(2000), query: z.string().max(2000), category: CategorySchema, confidence: z.number().min(0).max(1) });
 export interface VideoUnderstandingProvider {
@@ -16,6 +17,8 @@ export interface VideoUnderstandingProvider {
 export class SfxVideoAnalyzer {
   constructor(private media: MediaSource = new MediaTools(), private provider?: VideoUnderstandingProvider) {}
   async analyze(video: string, outputDir: string, options: AnalysisOptions = {}) {
+    if(this.provider?.describeVideo)assertProjectExternalProcessingAllowed(options,'full-video');
+    else if(this.provider&&this.provider.kind!=='ollama')assertProjectExternalProcessingAllowed(options,'visual');
     const metadata = await this.media.inspect(video); const warnings: string[] = [];
     const duration = Math.floor(metadata.duration * 1000) / 1000;
     if (duration < 0.001) throw new Error("视频时长过短");

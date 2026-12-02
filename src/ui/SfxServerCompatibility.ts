@@ -27,6 +27,8 @@ export const SFX_REQUIRED_CAPABILITIES = [
   "style-research",
   "private-project-styles",
   "private-project-egress-guard",
+  "private-project-local-audio",
+  "project-data-boundary-audit",
   "reference-work-style",
   "style-conflict-clarification",
   "style-conflict-options",
@@ -60,4 +62,3 @@ export function isCurrentSfxHealth(value: unknown): boolean {
   const capabilities = payload.capabilities as unknown[];
   return SFX_REQUIRED_CAPABILITIES.every(capability => capabilities.includes(capability));
 }
-

@@ -1,3 +1,4 @@
+import { projectRecipeSearchAdjustment } from "./ProjectStyleRecipe.js";
 import type { AudioAsset, AudioLibraryIndex, CandidateSchema, SoundEvent } from "./models.js";
 import type { z } from "zod";
 import { AudioLibraryIndexer } from "./AudioLibraryIndexer.js";
@@ -55,7 +56,7 @@ export async function prepareDiverseCandidates(events: SoundEvent[], index: Audi
       const query=layer.query||event.query;
       const ranked=indexer.search(index,event.category==="music"?`music ${query}`:query,SFX_WORKFLOW.candidates.searchLimit,event).map(r=>{const advice=assetNameAdvice(event,layer.role,r.asset);return {...r,score:Math.max(.001,r.score+advice.score),reason:r.reason};}).sort((a,b)=>b.score-a.score);
       ranked.forEach(r=>append({assetId:r.asset.id,score:r.score,reason:r.reason}));
-      const pool=await measureDiverseShortlist(source,outputDir,signal);
+      const pool=(await measureDiverseShortlist(source,outputDir,signal)).map(r=>{const adj=projectRecipeSearchAdjustment(r.asset,index,event,layer.role);const extra=adj.reasons.filter(msg=>!r.reason.includes(msg));return {...r,score:Math.max(.001,r.score+adj.bonus-adj.penalty),reason:extra.length?`${extra.join("、")}；${r.reason}`:r.reason};}).sort((a,b)=>b.score-a.score);
       layer.candidates=diverseCandidates(pool.filter(r=>r.asset.usable),SFX_WORKFLOW.candidates.alternatives).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason}));
     }
     event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);

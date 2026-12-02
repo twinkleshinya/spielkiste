@@ -3,10 +3,13 @@ import {testKeywordRanking,testKeywordPlannerScope,testKeywordPersistence,testGe
 import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBoundaries,testExclusionsPersistenceAndManualSelection,testExclusionsHttpRoutes} from "./sfx-library-exclusions.test.js";
 import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,testFailedGenerationShowsCauseAndAllowsRetry} from "./sfx-edit-preview-ui.test.js";
 import assert from "node:assert/strict";
+for(const test of Object.values(await import('./sfx-data-boundary.test.js')).filter(value=>typeof value==='function'&&value.name.startsWith('test')))await test();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectBlocksExternalProcessing();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleCannotBecomeGenericResearch();
 await (await import('./sfx-project-style.test.js')).testProjectStyleRequiresSuccessfulAudition();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleUiAndReviewScope();
+(await import('./sfx-project-style.test.js')).testProjectStyleNonSkillAndPerSkillScoping();
+(await import('./sfx-project-style.test.js')).testProjectStyleRecipeExecution();
 import {testPlaybackDoesNotLoadLibrarySnapshot} from './sfx-project-recovery.test.js';
 await testPlaybackDoesNotLoadLibrarySnapshot();
 await (await import('./sfx-edit-preview-ui.test.js')).testVideoErrorsReportActualFailure();

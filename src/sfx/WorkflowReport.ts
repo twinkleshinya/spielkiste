@@ -29,6 +29,8 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
   const timingOk=Boolean(run.analysisReport&&/^gemini(?:-|$)/i.test(run.analysisReport.model)&&["ccswitch","gemini"].includes(run.analysisMode));
   const timingIssues=run.warnings.filter(w=>/动作查漏部分失败|角色局部复查失败|部分短窗复查失败|局部接触复核失败/.test(w));
   const selectionOk=run.selectionReport?.status==="complete";
+  const localSelection=run.selectionReport?.processing==='local';
+  const localSource=run.sourceReview?.model==='local-bounded';
   const soundConflicts=enabled.flatMap(p=>{
     const event=events.get(p.eventId),description=run.selectionReport?.audio.find(a=>a.assetId===p.assetId);
     if(!event||!description)return [];
@@ -42,7 +44,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
   const checks:Check[]=[
     ...(described?[{id:'description-coverage',status:descriptionGaps?.length?'review' as const:'pass' as const,count:descriptionGaps?.length||0,detail:descriptionGaps?.length?`描述要求未完整配声：${descriptionGaps.map(r=>r.text).join('；')}`:`描述要求 ${described.requirements.length} 项均有对应点位和启用贴片；声音范围已复核，仍需试听确认`}]:[]),
     ...(run.status==="failed"?[{id:"execution",status:"fail" as const,detail:`生成失败：${run.error||run.progress||"任务未完成"}`}]:[]),
-    {id:"sound-intent",status:soundConflicts.length?"review":"pass",count:soundConflicts.length,detail:soundConflicts.length?soundConflicts.join("；"):"已有音频描述中未发现持续蓄力的脉冲冲突；片段描述不能代替完整试听"},
+    {id:"sound-intent",status:soundConflicts.length||localSelection?"review":"pass",count:soundConflicts.length,detail:localSelection?'素材未外发，当前为本地名称与声学测量匹配；持续声、音色及项目边界需人工试听':soundConflicts.length?soundConflicts.join("；"):"已有音频描述中未发现持续蓄力的脉冲冲突；片段描述不能代替完整试听"},
     {id:"content",status:run.events.length&&enabled.length?"pass":"review",detail:run.events.length&&enabled.length?`${run.events.length} 个点位、${enabled.length} 个启用贴片`:"尚未生成有效点位与贴片，不能视为已完成音效制作"},
     {id:"timing",status:timingOk&&!timingIssues.length?"pass":"review",count:timingIssues.length,detail:timingOk?timingIssues.length?`有 Gemini 初次点位，${timingIssues.length} 项后续复核失败，需复核；不能视为全部完成`:"有 Gemini 动作点位依据；采样帧率不等于准确率保证":"缺少完整 Gemini 点位依据"},
     {id:"sources",status:outside.length?"fail":"pass",count:outside.length,detail:outside.length?"存在指定音效/音乐目录外的已用素材":"所有启用素材来自指定目录"},
@@ -51,8 +53,8 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     {id:"diversity",status:duplicates||unmeasured?"review":"pass",count:duplicates,detail:`${layers} 层、${alternativeCount} 个额外备选；${duplicates} 对近似，${unmeasured} 份未完成声学测量`},
     {id:"coverage",status:gaps.length||!action.length?"review":"pass",count:gaps.length,detail:`${action.length-gaps.length}/${action.length} 个已列动作有贴片；覆盖不等于全部动作识别正确`},
     {id:"music-ambience",status:run.events.some(e=>!e.muted&&(e.category==="music"&&!covered.has(e.id)&&run.musicEnabled!==false||e.category==="ambience"&&!covered.has(e.id)))?"review":"pass",detail:`已列音乐 ${run.events.filter(e=>e.category==="music").length} 段、环境 ${run.events.filter(e=>e.category==="ambience").length} 段；所列段落缺素材时保留复核，不强加没有画面依据的声音`},
-    {id:"selection",status:selectionOk?"pass":"review",count:run.selectionReport?.fallbackLayers,detail:selectionOk?`Gemini 已完成${run.selectionReport?.scope==="selective"?"关键与疑难":"报告所列"}候选判断；其他动作保留本地规则选材`:`候选判断未完整完成${fallbackEvents.length?`：${fallbackEvents.slice(0,5).map(e=>`${e.start.toFixed(2)}秒 ${e.description}`).join("；")}`:"，请查看回退/缺失依据"}`},
-    {id:"source-review",status:vocalPending.length?"review":"pass",count:vocalPending.length,detail:vocal.length?`${vocal.length-vocalPending.length}/${vocal.length} 个未锁定发声或接触片段有 Gemini 源音频剪辑依据`:"无需要复核的未锁定发声或接触片段"},
+    {id:"selection",status:selectionOk?"pass":"review",count:localSelection?run.selectionReport?.pendingAuditionLayers:run.selectionReport?.fallbackLayers,detail:localSelection?`本地选材 ${run.selectionReport?.selectedLayers||0} 层，未调用 Gemini 试听；保留差异备选，需人工试听确认`:selectionOk?`Gemini 已完成${run.selectionReport?.scope==="selective"?"关键与疑难":"报告所列"}候选判断；其他动作保留本地规则选材`:`候选判断未完整完成${fallbackEvents.length?`：${fallbackEvents.slice(0,5).map(e=>`${e.start.toFixed(2)}秒 ${e.description}`).join("；")}`:"，请查看回退/缺失依据"}`},
+    {id:"source-review",status:vocalPending.length?"review":"pass",count:vocalPending.length,detail:localSource?`源音频在本机有界裁剪 ${run.sourceReview?.reviewed||0} 条，带短淡入淡出；未提交云端试听，需复核完整声体与尾音`:vocal.length?`${vocal.length-vocalPending.length}/${vocal.length} 个未锁定发声或接触片段有 Gemini 源音频剪辑依据`:"无需要复核的未锁定发声或接触片段"},
     {id:"loudness",status:mix?.measuredLufs!=null&&mix.measuredTruePeakDb!=null?Math.abs(mix.measuredLufs-mix.targetLufs)<=1&&mix.measuredTruePeakDb<=mix.truePeakDb+.2?"pass":"review":"review",detail:mix?.measuredLufs!=null?`实测 ${mix.measuredLufs} LUFS / ${mix.measuredTruePeakDb} dBTP；有效目标 ${mix.targetLufs} LUFS${spatial?.energyReserveDb?`，含距离余量 ${spatial.energyReserveDb} dB`:""}${mix.footsteps?`；脚步实测 ${mix.footsteps.measured} 条，最大提升限制 ${mix.footsteps.maxBoostLimited} 条，峰值限制 ${mix.footsteps.peakLimited} 条，回退 ${mix.footsteps.fallback} 条`:""}`:"尚无实际混音响度测量"},
     {id:"mix-distance",status:spatial&&spatial.knownClips+spatial.exemptClips>0&&!spatial.unknownClips?"pass":"review",count:spatial?.unknownClips,
       detail:spatial?`按可靠画面距离处理 ${spatial.knownClips} 条，其中远近减益 ${spatial.attenuatedClips} 条；${spatial.unknownClips} 条距离缺失或不确定，保留中性电平；UI/音乐/环境底床豁免 ${spatial.exemptClips} 条，锁定人工设置 ${spatial.lockedClips} 条。距离为近/中/远判断，非米数测量。`:"缺少距离混音依据；历史点位保持原样，需要新分析时再判断远近"},
@@ -74,5 +76,5 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     quality:{status:checks.some(c=>c.status==="fail")?"failed":checks.some(c=>c.status==="review")?"needs-review":"checks-passed",checks,
       subjective:"自动检查通过不代表最终听感已验收。需试听预警、蓄力、吼叫、接触、UI、音乐以及裁剪边缘。"},
     counts:{events:run.events.length,mutedEvents:mutedEvents.length,placements:enabled.length,layers,alternativeCount,comparedPairs:pairs},
-    artifacts:{video:"preview.mp4",audio:"preview.wav",editable:"placements.json",csv:"placements.csv",timing:"analysis-review.json",selection:"selection-report.json",source:"source-edit-report.json",mix:"mix-report.json",usage:"usage-report.json"}};
+    artifacts:{video:"preview.mp4",audio:"preview.wav",editable:"placements.json",csv:"placements.csv",timing:"analysis-review.json",selection:"selection-report.json",source:"source-edit-report.json",mix:"mix-report.json",usage:"usage-report.json",dataBoundary:"data-boundary-report.json"}};
 }

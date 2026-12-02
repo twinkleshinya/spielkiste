@@ -89,7 +89,8 @@ export class SfxRenderer {
       }
       const tempAudio = path.join(temp, "preview.wav"); const tempVideo = path.join(temp, "preview.mp4");
       let master = "alimiter=limit=0.95:level=0:latency=1";
-      const loudness=`I=${run.mixReport?.targetLufs??SFX_WORKFLOW.mix.targetLufs}:TP=${SFX_WORKFLOW.mix.truePeakDb}:LRA=${SFX_WORKFLOW.mix.loudnessRange}`;
+      const targetTp=run.mixReport?.truePeakDb??SFX_WORKFLOW.mix.truePeakDb;
+      const loudness=`I=${run.mixReport?.targetLufs??SFX_WORKFLOW.mix.targetLufs}:TP=${targetTp}:LRA=${SFX_WORKFLOW.mix.loudnessRange}`;
       if (planned) {
         const measured = await runFfmpeg(["-hide_banner", "-i", layer[0], "-af", `loudnorm=${loudness}:print_format=json`, "-f", "null", "-"], { });
         const match = measured.stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
@@ -98,7 +99,7 @@ export class SfxRenderer {
         if (finite && levels) {
           if(planned.report.perspective.knownClips>0) {
             // Fixed gain retains the near/far hierarchy and avoids loudnorm's dynamic fallback.
-            const gainDb=round(Math.min(planned.report.targetLufs-Number(levels.input_i),SFX_WORKFLOW.mix.truePeakDb-Number(levels.input_tp)));
+            const gainDb=round(Math.min(planned.report.targetLufs-Number(levels.input_i),targetTp-Number(levels.input_tp)));
             master=`volume=${gainDb}dB,alimiter=limit=${SFX_WORKFLOW.mix.limiter}:level=0:latency=1`;
             if(run.mixReport)run.mixReport.mastering="linear-distance-headroom";
           } else {

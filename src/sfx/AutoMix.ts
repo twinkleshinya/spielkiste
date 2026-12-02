@@ -1,3 +1,4 @@
+import { isNonSkillSceneContext, projectRecipeTargetLevel, resolveProjectRecipe } from "./ProjectStyleRecipe.js";
 import type { AudioAsset, SfxRun, SoundEvent, SoundPlacement } from "./models.js";
 import { isChargeSustain, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { round } from "./models.js";
@@ -7,12 +8,16 @@ import { isOrdinaryFootstep, mixImportance, planFootstepGain, planPerspective, p
 export { isCharacterVocal } from "./ClipEdit.js";
 
 export type DuckWindow = { start: number; full: number; hold: number; end: number };
-type MixInput = Pick<SfxRun, "duration" | "events" | "assets" | "placements" | "musicEnabled" | "audioOutputMode">;
+type MixInput = Pick<SfxRun, "duration" | "events" | "assets" | "placements" | "musicEnabled" | "audioOutputMode"> & Partial<Pick<SfxRun, "styleProfile" | "referenceStyles" | "videoDescription" | "soundRequirements">>;
 export function isForeground(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName">) {
   if (["music","ambience"].includes(p.category) || mixImportance(event,p,asset)==="detail") return false;
   return mixImportance(event,p,asset)==="key" || p.role === "impact" || event?.phase === "contact" && p.category === "impact";
 }
-function targetLevel(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName">) {
+function targetLevel(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName" | "relativePath">, recipe?: ReturnType<typeof resolveProjectRecipe>) {
+  if (recipe) {
+    const projectLevel = projectRecipeTargetLevel(recipe, event, p, asset);
+    if (projectLevel) return projectLevel.targetRmsDb;
+  }
   const levels=SFX_WORKFLOW.mix.levels;
   if (p.category === "music") return levels.musicBase + (event?.intensity ?? .5) * levels.musicIntensity;
   if (p.category === "ambience") return levels.ambience;
@@ -33,6 +38,8 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
   const assets = new Map(run.assets.map(a => [a.id, a]));
   const placements = structuredClone(run.placements);
   const audible = (p:SoundPlacement) => p.enabled && !events.get(p.eventId)?.muted && (run.audioOutputMode === 'music' ? p.category === 'music' : run.audioOutputMode === 'sfx' ? p.category !== 'music' : p.category !== 'music' || run.musicEnabled !== false);
+  const recipe = resolveProjectRecipe(run);
+  const nonSkillScene = recipe ? isNonSkillSceneContext({ videoDescription: run.videoDescription, soundRequirements: run.soundRequirements, events: run.events,styleProfile:run.styleProfile,referenceStyles:run.referenceStyles }) : false;
   const original = new Map(run.placements.map(p => [p.id, p]));
   let extendedTails = 0, naturalTailClips = 0;
   for (const p of placements.filter(p => audible(p) && !p.locked && !events.get(p.eventId)?.locked)) {
@@ -49,7 +56,7 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
       p.sourceEdit = { assetId:p.assetId,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:edit.reason };
     }
     if(!options.preserveLevels && !preservePlacement) {
-    const target = targetLevel(event, p, a);
+    const target = targetLevel(event, p, a, recipe);
     const footstep=isOrdinaryFootstep(event,a);
     const decorativeMaterialPenalty = isDecorativeNonContactMaterialAsset(event, a) ? -6 : 0;
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;
@@ -89,9 +96,11 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
   }
   const perspective=perspectiveSummary({...run,placements:placements.filter(audible)});
   const footstepEvidence=placements.filter(p=>audible(p)&&p.mixEvidence);
-  return { placements, ducks, report: { workflow: "sound-aware-distance-priority-duck-v4", extendedTails, naturalTailClips,
+  const baseTargetLufs = recipe ? (nonSkillScene ? recipe.inGameMix.integratedLufs : recipe.skillShowcaseMix.integratedLufs) : SFX_WORKFLOW.mix.targetLufs;
+  const baseTruePeakDb = recipe ? (nonSkillScene ? recipe.inGameMix.truePeakDbfs : recipe.skillShowcaseMix.truePeakDbfs) : SFX_WORKFLOW.mix.truePeakDb;
+  return { placements, ducks, report: { workflow: recipe ? "project-recipe-distance-priority-duck-v5" : "sound-aware-distance-priority-duck-v4", extendedTails, naturalTailClips,
     adjustedClips: placements.filter(p => p.gainDb !== original.get(p.id)?.gainDb || p.duration !== original.get(p.id)?.duration).length,
-    peakConcurrency, duckWindows: ducks.length, targetLufs: round(SFX_WORKFLOW.mix.targetLufs+perspective.energyReserveDb), truePeakDb: SFX_WORKFLOW.mix.truePeakDb,
+    peakConcurrency, duckWindows: ducks.length, targetLufs: round(baseTargetLufs+perspective.energyReserveDb), truePeakDb: baseTruePeakDb,
     footsteps:{measured:footstepEvidence.filter(p=>p.mixEvidence?.fallback===false).length,maxBoostLimited:footstepEvidence.filter(p=>p.mixEvidence?.maxBoostLimited).length,peakLimited:footstepEvidence.filter(p=>p.mixEvidence?.peakLimited).length,fallback:footstepEvidence.filter(p=>p.mixEvidence?.fallback).length}, perspective } };
 }
 
