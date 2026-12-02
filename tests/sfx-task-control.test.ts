@@ -114,6 +114,64 @@ export async function testGenerationQueueWaitsAndKeepsProjectsIndependent(){
  }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await fs.rm(root,{recursive:true,force:true});}
 }
 
+export async function testGenerationQueueExplainsTheBlockingProject(){
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-queue-status-')),service=new SfxService(root);
+ let release!:()=>void,entered!:()=>void;
+ const gate=new Promise<void>(resolve=>release=resolve),started=new Promise<void>(resolve=>entered=resolve);
+ const first=await service.store.createRun({name:'掀地板',videoPath:'first.mp4',libraryPath:root});
+ const second=await service.store.createRun({name:'拳套三连',videoPath:'second.mp4',libraryPath:root});
+ const third=await service.store.createRun({name:'拳套护体',videoPath:'third.mp4',libraryPath:root});
+ try{
+  (service as any).launch(first,async()=>{first.progress='Gemini 接触点复核 2/17';entered();await gate;first.status='ready';await service.store.save(first);});
+  await started;
+  (service as any).launch(second,async()=>{second.status='ready';await service.store.save(second);});
+  (service as any).launch(third,async()=>{third.status='ready';await service.store.save(third);});
+  const status=await service.status(second.id) as any;
+  assert.match(status.progress,/掀地板/,'queued work must name the project actually using the generation slot');
+  assert.match(status.progress,/接触点复核 2\/17/,'queue progress must reflect the blocking task current stage');
+  assert.equal(status.queue.position,1);assert.equal(status.queue.total,2);
+  assert.equal(status.queue.activeTasks[0].runId,first.id);
+  first.progress='Gemini 接触点复核 3/17';
+  assert.match((await service.status(third.id)).progress,/3\/17/,'polling must expose live blocker progress');
+  assert.equal((await service.status(third.id) as any).queue.position,2);
+  const ui=await editorHarness();ui.exec(`renderTaskControls(${JSON.stringify(second.id)},${JSON.stringify(status)})`);
+  assert.match(ui.$('task-control-note').textContent,/掀地板/);
+  assert.equal(ui.$('pause-task').hidden,true,'queued tasks are waiting, not running work that can be paused');
+  release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await service.waitForIdle(third.id);
+  assert.equal((await service.status(second.id) as any).queue,undefined,'completed work must not retain stale blocker metadata');
+ }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await service.waitForIdle(third.id);await fs.rm(root,{recursive:true,force:true});}
+}
+
+export async function testInterruptedQueueDoesNotKeepWaitingAfterRestart(){
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-queue-restart-'));
+ try{
+  const service=new SfxService(root),run=await service.store.createRun({videoPath:'v.mp4',libraryPath:root});
+  run.status='paused';run.progress='等待其他生成任务完成，完成后会自动开始';
+  run.taskControl={state:'paused',stage:run.progress,operation:'analyze-and-render',updatedAt:new Date().toISOString()};
+  await service.store.save(run);
+  const restarted=new SfxService(root),status=await restarted.status(run.id);
+  assert.equal(status.queued,false);assert.equal(status.canResume,true);
+  assert.match(status.progress,/中断.*继续/,'a lost in-memory queue must offer recovery instead of waiting for nonexistent work');
+  assert.match((await restarted.readRun(run.id)).progress,/中断.*继续/);
+  assert.match((await restarted.store.readRun(run.id)).progress,/中断.*继续/,'opening interrupted work persists its recoverable state');
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+}
+
+export async function testFailedGenerationReleasesItsQueueSlot(){
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-queue-failure-')),service=new SfxService(root);
+ let release!:()=>void,entered!:()=>void;
+ const gate=new Promise<void>(resolve=>release=resolve),started=new Promise<void>(resolve=>entered=resolve);
+ const first=await service.store.createRun({videoPath:'first.mp4',libraryPath:root}),second=await service.store.createRun({videoPath:'second.mp4',libraryPath:root});
+ try{
+  (service as any).launch(first,async()=>{entered();await gate;throw new Error('描述复核引用了未知点位');});await started;
+  (service as any).launch(second,async()=>{second.status='ready';await service.store.save(second);});
+  assert.equal((await service.status(second.id)).queued,true);
+  release();assert.equal((await service.waitForIdle(first.id)).status,'failed');
+  assert.equal((await service.waitForIdle(second.id)).status,'ready','a failed model review must release the generation slot');
+  assert.equal((await service.status(second.id)).queued,false);
+ }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await fs.rm(root,{recursive:true,force:true});}
+}
+
 export async function testFailedTaskCanReconfigureAllInputs(){
  const ui=await editorHarness();
  ui.exec('run.status="failed";run.libraryPaths=[run.libraryPath,"D:/SoundLibrary/Extra"];renderTaskControls(run.id,run);');

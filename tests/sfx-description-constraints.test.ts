@@ -8,9 +8,34 @@ import {GeminiAudioSelector} from '../src/sfx/GeminiAudioSelector.js';
 import {createPlacements} from '../src/sfx/PlacementEngine.js';
 import {buildWorkflowReport} from '../src/sfx/WorkflowReport.js';
 import {RunSchema} from '../src/sfx/models.js';
+import {reviewDescriptionWindow} from '../src/sfx/DescriptionConstraints.js';
+import {DescriptionConstraintsSchema} from '../src/sfx/CreativeBrief.js';
 
 const event=(type:string,start=1)=>EventSchema.parse({id:type,start,end:start+.4,type,actor:'boss',phase:'motion',category:'foley',description:type,query:type,confidence:.9,evidence:'可见张嘴/举手',source:'vision',candidates:[],requiresHumanReview:true});
 const media:any={sampleFrames:async(_v:string,start:number,end:number,fps:number)=>Array.from({length:Math.ceil((end-start)*fps)},(_,i)=>({start:start+i/fps,end:start+(i+1)/fps,thumbnail:'fixture.jpg'}))};
+
+export async function testDescriptionReviewRepairsUnknownIdsWithoutRestartingAnalysis(){
+ const original=event('boss_roar'),constraints=DescriptionConstraintsSchema.parse({exclusive:true,restrictions:['只要叫声'],requirements:[{id:'roar',text:'猩猩吼叫'}],conflicts:[]});
+ const shape=JSON.stringify(original),frames=[{start:1,end:1.2,thumbnail:'fixture.jpg'}],prompts:string[]=[];
+ const director={analyzeFrames:async(actualFrames:any[],prompt:string)=>{
+  prompts.push(prompt);assert.equal(actualFrames,frames,'repair must review the same window frames');
+  return {decisions:[{eventId:prompts.length===1?'invented-id':original.id,allowed:true,reason:'可见吼叫',requirementIds:['roar']}],events:[],missing:[]};
+ }};
+ const result=await reviewDescriptionWindow(director,frames,[original],constraints,3,0,3,shape);
+ assert.equal(prompts.length,2,'invalid references should repair only the failed review window');
+ assert.match(prompts[1],/未知点位|不存在/,'the repair prompt must explain the validation failure');
+ assert.match(prompts[1],/boss_roar/);assert.equal(result.events[0].id,original.id);
+ let invalidCalls=0;
+ const invalid={analyzeFrames:async()=>{invalidCalls++;return {decisions:[{eventId:'invented-id',allowed:true,reason:'未知',requirementIds:['roar']}],events:[],missing:[]};}};
+ await assert.rejects(reviewDescriptionWindow(invalid,frames,[original],constraints,3,0,3,shape),/未知点位/);
+ assert.equal(invalidCalls,2,'repair is bounded and must still fail closed if IDs remain invalid');
+ let networkCalls=0;
+ await assert.rejects(reviewDescriptionWindow({analyzeFrames:async()=>{networkCalls++;throw new Error('gateway offline');}},frames,[original],constraints,3,0,3,shape),/gateway offline/);
+ assert.equal(networkCalls,1,'transport errors must not be retried as invalid model output');
+ const controller=new AbortController();let cancelCalls=0;
+ await assert.rejects(reviewDescriptionWindow({analyzeFrames:async()=>{cancelCalls++;controller.abort(new Error('cancelled fixture'));return {decisions:[],events:[],missing:[]};}},frames,[original],constraints,3,0,3,shape,controller.signal),/cancelled fixture/);
+ assert.equal(cancelCalls,1,'cancellation must stop review repair immediately');
+}
 
 export async function testDescriptionConstraints(){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-description-'));

@@ -17,15 +17,31 @@ export async function extractDescriptionConstraints(director:FrameDirector,frame
 
 /** Classify every original event; missing decisions are errors, never permission to add sound. */
 export async function reviewDescriptionWindow(director:FrameDirector,frames:Scene[],events:SoundEvent[],constraints:DescriptionConstraints,duration:number,start:number,end:number,eventShape:string,signal?:AbortSignal){
-  const result=z.object({decisions:z.array(z.object({eventId:z.string(),allowed:z.boolean(),reason:z.string().min(1).max(2000),requirementIds:z.array(z.string())})).max(1000),events:z.array(z.unknown()).max(160),missing:z.array(z.object({requirementId:z.string(),reason:z.string().min(1).max(2000)})).max(100)}).parse(await director.analyzeFrames(frames,`描述逐项画面复核。只审核整片绝对时间 ${start}–${end} 秒。逐项对照要求，覆盖每一条已描述的动作/发声。先看图确定真实点位，再补充缺项；不能按文字凭空放置声音，不以收势/举手代替吼叫。只允许指定声音时，删除其他声音，包括音乐/环境/装饰层；普通描述允许额外真实动作，禁止项始终不允许。
+  const prompt=`描述逐项画面复核。只审核整片绝对时间 ${start}–${end} 秒。逐项对照要求，覆盖每一条已描述的动作/发声。先看图确定真实点位，再补充缺项；不能按文字凭空放置声音，不以收势/举手代替吼叫。只允许指定声音时，删除其他声音，包括音乐/环境/装饰层；普通描述允许额外真实动作，禁止项始终不允许。
 每个待复核点位必须有且仅有一个decisions，allowed表示声音属于用户允许的范围，requirementIds列出它实际覆盖的要求，不可把举手映射为吼叫。events只返回遗漏且可见的独立声音点位，包含allowed=true和requirementIds；沿用原点位时通过decisions关联，禁止再复制。不要重复已有动作；连续动作中描述的一声吼叫不得拆成重复叫声。没有画面证据的要求放missing说明原因。对象、先后、次数严格遵守，时间只能取图像ABSOLUTE TIME；范围外不能新增。音色要求可用于后续选材，不能冒充可见动作。
+decisions.eventId必须逐字复制本窗口待复核点位JSON中的id，不能自己编造、改写、用动作名称替代或引用其他窗口的点位；没有已有点位时decisions必须为空。新点位只放events。requirementIds和missing.requirementId只能使用要求JSON中的编号。
 返回JSON {"decisions":[{"eventId":"已有id","allowed":true,"reason":"依据","requirementIds":["r1"]}],"events":[${eventShape.slice(0,-1)},"allowed":true,"requirementIds":["r1"]}],"missing":[{"requirementId":"r1","reason":"未见对应动作"}]}。
 要求JSON：${JSON.stringify(constraints)}
 待复核点位JSON：${JSON.stringify(events.map(({id,start,end,type,category,actor,phase,description,query,evidence})=>({id,start,end,type,category,actor,phase,description,query,evidence})))}
-`,signal));
+`;
+  let failure='';
+  for(let attempt=0;attempt<2;attempt++){
+    signal?.throwIfAborted();
+    // Only invalid review output is repaired; transport failures and cancellation propagate.
+    const raw=await director.analyzeFrames(frames,prompt+(attempt?`\n上次返回未通过校验：${failure}。请重新查看同一组画面，只修正本窗口的完整JSON；保留用户限制，不得猜测编号或默认允许。`:''),signal);
+    signal?.throwIfAborted();
+    try{return {...validateDescriptionReview(raw,events,constraints,duration,start,end),repairCount:attempt};}
+    catch(error){if(attempt)throw error;failure=String(error instanceof Error?error.message:error).slice(0,1000);}
+  }
+  throw new Error('描述复核未完成');
+}
+
+function validateDescriptionReview(raw:unknown,events:SoundEvent[],constraints:DescriptionConstraints,duration:number,start:number,end:number){
+  const result=z.object({decisions:z.array(z.object({eventId:z.string(),allowed:z.boolean(),reason:z.string().min(1).max(2000),requirementIds:z.array(z.string())})).max(1000),events:z.array(z.unknown()).max(160),missing:z.array(z.object({requirementId:z.string(),reason:z.string().min(1).max(2000)})).max(100)}).parse(raw);
   if(result.decisions.some(d=>!events.some(e=>e.id===d.eventId)))throw new Error('描述复核引用了未知点位');
   const validIds=new Set(constraints.requirements.map(r=>r.id));
   const checkIds=(ids:string[])=>{if(ids.some(id=>!validIds.has(id)))throw new Error('描述复核引用了未知要求');return [...new Set(ids)];};
+  checkIds(result.missing.map(item=>item.requirementId));
   const kept:SoundEvent[]=events.flatMap(event=>{
     const choices=result.decisions.filter(d=>d.eventId===event.id);
     if(choices.length!==1)throw new Error('描述复核遗漏或重复点位判断，请重试');

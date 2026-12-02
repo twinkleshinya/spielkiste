@@ -14,7 +14,7 @@ function renderTaskControls(id,state){
   $('task-control-title').textContent=failed?'任务未完成':state?.queued?'任务排队中':state?.status==='paused'?'任务已停止':state?.taskControl?.state==='pausing'?'正在停止':'任务进行中';
   $('task-control-note').textContent=state?.taskControl?.state==='pausing'?'已收到停止请求，将在当前请求或处理步骤结束后暂停；已完成结果会保留。':failed?`${state.error||state.progress||'处理失败'}；点击继续会重试未完成操作，原版本保持不变。`:state?.status==='paused'?state.progress||'进度已保留，点击继续接着处理。':state?.progress||'';
   $('resume-task').hidden=state?.queued||!(failed||state?.status==='paused'||state?.taskControl?.state==='pausing');
-  $('pause-task').hidden=!active||state?.status==='paused'||state?.taskControl?.state==='pausing';
+  $('pause-task').hidden=!active||state?.queued||state?.status==='paused'||state?.taskControl?.state==='pausing';
   $('terminate-task').hidden=!active;
   $('reconfigure-task').hidden=!failed;
   for(const name of ['pause-task','resume-task','reconfigure-task','terminate-task'])$(name).disabled=taskControlPending;

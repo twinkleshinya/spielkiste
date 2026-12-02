@@ -52,6 +52,9 @@ import {TaskControl,taskCheckpoint,taskSignal} from './TaskControl.js';
 function creativeFields(input:CreativeBrief):CreativeBrief{return {descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,style:input.style,referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,referenceStyles:input.referenceStyles};}
 
 type PreviewRenderer = { renderPreview(run: SfxRun, outputDir: string, options?: { preserveSavedMix?: boolean; preserveSourceEdits?: boolean; videoSource?: string; preservePlacementIds?: ReadonlySet<string> }): Promise<{ video: string; audio: string; revision: number }> };
+const QUEUED_PROGRESS="等待其他生成任务完成，完成后会自动开始";
+const INTERRUPTED_PROGRESS="上次任务被中断；点击继续可重新执行未完成操作，原版本保持不变";
+const interruptedStatus=(run:{status:string;progress:string})=>['analyzing','rendering'].includes(run.status)||run.status==='paused'&&run.progress===QUEUED_PROGRESS;
 
 const EditSchema = z.object({ revision: z.number().int().nonnegative(), events: z.array(EventSchema).max(1000), placements: z.array(PlacementSchema).max(1000), originalGainDb: z.number().finite().min(-60).max(6), originalMuted:z.boolean().optional(), audioOutputMode:z.enum(["all","sfx","music"]).optional(), musicEnabled: z.boolean().optional(),keywordPreferences:KeywordPreferencesSchema.optional(),...ExclusionFields });
 const QuickEditSchema = z.object({revision:z.number().int().nonnegative(),target:z.enum(["event","placement"]),targetId:z.string().min(1),action:z.enum(["mute","unmute","delete"])});
@@ -132,13 +135,18 @@ export class SfxService {
   async status(id: string) {
     const run = await this.readPlayback(id);
     const finishing = this.pending.has(id) && !["analyzing", "rendering", "paused", "cancelled"].includes(run.status);
-    return { id: run.id, status: finishing ? "analyzing" : run.status, progress: finishing ? "正在保存项目版本与生成记录…" : run.progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:this.queued.has(id),canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
+    const queue=this.queued.has(id)?{
+      position:[...this.queued.keys()].indexOf(id)+1,total:this.queued.size,
+      activeTasks:[...this.active.values()].map(active=>({runId:active.id,name:active.name,status:active.status,progress:active.progress}))
+    }:undefined;
+    const progress=queue?`排队 ${queue.position}/${queue.total} · ${queue.activeTasks.length?queue.activeTasks.map(active=>`等待“${active.name}”：${active.status==='paused'?'已停止，需在该项目点击继续':active.progress}`).join('；'):'正在结束前一任务并释放资源'}；完成后自动开始`:finishing?"正在保存项目版本与生成记录…":run.progress;
+    return { id: run.id, status: finishing ? "analyzing" : run.status, progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:Boolean(queue),queue,canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
   }
   async readPlayback(id:string) {
     const run=this.failedWrites.get(id)||this.active.get(id)||this.queued.get(id)?.run;
     if(run)return run;
     const saved=await this.store.readPlayback(id);
-    if(['analyzing','rendering'].includes(saved.status)&&!this.pending.has(id))return {...saved,status:'paused' as const,progress:'上次任务被中断；点击继续可重新执行未完成操作，原版本保持不变',error:undefined};
+    if(interruptedStatus(saved)&&!this.pending.has(id))return {...saved,status:'paused' as const,progress:INTERRUPTED_PROGRESS,error:undefined};
     return saved;
   }
   async controlTask(id:string,action:'pause'|'resume'|'terminate'){
@@ -197,9 +205,9 @@ export class SfxService {
     // current editor can immediately show project actions and version history;
     // the next saved version persists it in the run snapshot.
     if (!run.projectId) run.projectId = this.projects.deriveProjectId(run);
-    if (["analyzing", "rendering"].includes(run.status) && !this.pending.has(id)) {
+    if (interruptedStatus(run) && !this.pending.has(id)) {
       run.taskControl={state:'paused',stage:run.progress,operation:run.taskControl?.operation||run.workflow?.operation||'create',updatedAt:new Date().toISOString()};
-      run.status = "paused"; run.progress = "上次任务被中断；点击继续可重新执行未完成操作，原版本保持不变";
+      run.status = "paused"; run.progress = INTERRUPTED_PROGRESS;
       delete run.error; await this.store.save(run);
     }
     return run;
@@ -942,7 +950,7 @@ export class SfxService {
   private launch(run: SfxRun, work: () => Promise<void>, operation = "analyze-and-render") {
     if (this.generationSlots >= SfxService.MAX_ACTIVE_GENERATIONS) {
       run.status = "paused";
-      run.progress = "等待其他生成任务完成，完成后会自动开始";
+      run.progress = QUEUED_PROGRESS;
       run.taskControl = { state: "paused", stage: run.progress, operation, updatedAt: new Date().toISOString() };
       let wake!:()=>void;
       const started=new Promise<void>(resolve=>{wake=resolve;});

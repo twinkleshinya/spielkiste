@@ -245,6 +245,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       progress(`Gemini 描述逐项复核：${start}–${end} 秒`);
       const selected=frames.filter(f=>f.start>=Math.max(0,start-.2)&&f.start<Math.min(duration,end+.2));
       const result=await reviewDescriptionWindow(director,selected,events.filter(e=>e.start>=start&&e.start<end),descriptionConstraints,duration,start,end,eventShape,signal);
+      if(result.repairCount)warnings.push(`描述逐项复核 ${start}–${end} 秒：首次返回未通过校验，已重新审核该窗口并通过；未放宽描述范围。`);
       reviewed.push(result.events);missing.push(...result.missing);
     }
     events=mergeWindowEvents(reviewed);

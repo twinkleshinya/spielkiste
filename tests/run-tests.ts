@@ -14,7 +14,8 @@ await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleUiAnd
 import {testPlaybackDoesNotLoadLibrarySnapshot} from './sfx-project-recovery.test.js';
 await testPlaybackDoesNotLoadLibrarySnapshot();
 await (await import('./sfx-edit-preview-ui.test.js')).testVideoErrorsReportActualFailure();
-import {testCreativeContextNeverSerializesProject,testTaskPauseResumeAndTerminate,testTaskControlUi,testGenerationQueueWaitsAndKeepsProjectsIndependent,testFailedTaskCanReconfigureAllInputs} from './sfx-task-control.test.js';
+import {testCreativeContextNeverSerializesProject,testTaskPauseResumeAndTerminate,testTaskControlUi,testGenerationQueueWaitsAndKeepsProjectsIndependent,testGenerationQueueExplainsTheBlockingProject,testInterruptedQueueDoesNotKeepWaitingAfterRestart,testFailedGenerationReleasesItsQueueSlot,testFailedTaskCanReconfigureAllInputs} from './sfx-task-control.test.js';
+await testGenerationQueueExplainsTheBlockingProject();await testInterruptedQueueDoesNotKeepWaitingAfterRestart();await testFailedGenerationReleasesItsQueueSlot();
 await testGenerationQueueWaitsAndKeepsProjectsIndependent();await testFailedTaskCanReconfigureAllInputs();
 testCreativeContextNeverSerializesProject();await testTaskPauseResumeAndTerminate();await testTaskControlUi();
 import {testBlankProjectNameUsesVideoFilename} from "./sfx-project-name.test.js";
@@ -366,7 +367,8 @@ import {testLibraryScanHasNoDeadline,testGenerationDeadlineExcludesLibraryScan,t
 await testLibraryScanHasNoDeadline();await testGenerationDeadlineExcludesLibraryScan();
 await testLibraryCacheReuseAndRefresh();await testLibraryCacheLegacyCorruptAndConcurrent();await testLibraryCacheCancellationIsolation();await testLibraryCacheRealFileChanges();await testGenerationReusesAllLibraryIndexes();await testLibraryIndexRefreshApi();await testLibraryIndexRefreshUi();
 
-import {testDescriptionConstraints} from './sfx-description-constraints.test.js';
+import {testDescriptionConstraints,testDescriptionReviewRepairsUnknownIdsWithoutRestartingAnalysis} from './sfx-description-constraints.test.js';
+await testDescriptionReviewRepairsUnknownIdsWithoutRestartingAnalysis();
 await testDescriptionConstraints();
 console.log('Description constraint checks passed');
 
