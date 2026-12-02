@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execa, type Options } from "execa";
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
+import {localMediaWork} from './LocalWorkPool.js';
 
 export type FfmpegProcessInvocation = { command: string; args: string[] };
 export type FfmpegFallbackInvocation = FfmpegProcessInvocation & { windowsHide: boolean };
@@ -31,11 +32,25 @@ export function ffprobeBinary() {
   return binary.toLowerCase().endsWith("ffmpeg.exe") ? path.join(path.dirname(binary), "ffprobe.exe") : process.platform === "win32" ? "ffprobe.exe" : "ffprobe";
 }
 
+/** Bound default codec and filter threads without altering explicit caller settings. */
+export function boundedFfmpegArgs(args:string[]):string[]{
+  if(!args.includes('-i'))return [...args];
+  const result:string[]=[];
+  if(!args.includes('-filter_threads'))result.push('-filter_threads','2');
+  if(!args.includes('-filter_complex_threads'))result.push('-filter_complex_threads','2');
+  const threads=args.some(arg=>/^-threads(?::.*)?$/.test(arg));
+  for(const [index,arg]of args.entries()){
+    if(!threads&&(arg==='-i'||index===args.length-1))result.push('-threads','2');
+    result.push(arg);
+  }
+  return result;
+}
+
 export function ffmpegInvocation(args: string[]): FfmpegProcessInvocation {
   const isProbe = args[0] === "__ffprobe__";
   return {
     command: isProbe ? ffprobeBinary() : ffmpegBinary(),
-    args: isProbe ? args.slice(1) : args
+    args: isProbe ? args.slice(1) : boundedFfmpegArgs(args)
   };
 }
 
@@ -68,7 +83,7 @@ export async function runFfmpeg(args: string[], options?: Options): Promise<{ st
   await taskCheckpoint();
   const invocation = ffmpegInvocation(args);
   const baseOptions = { ...options, cancelSignal:taskSignal(options?.cancelSignal), encoding: "utf8" as const };
-  const run = async (command: string, commandArgs: string[], windowsHide: boolean) => {await taskCheckpoint();const result=await execa(command, commandArgs, { ...baseOptions, windowsHide });await taskCheckpoint();return result;};
+  const run = async (command: string, commandArgs: string[], windowsHide: boolean) => {await taskCheckpoint();const result=await localMediaWork.run(()=>execa(command, commandArgs, { ...baseOptions, windowsHide }),baseOptions.cancelSignal);await taskCheckpoint();return result;};
   const knownFallback = fallbackModeByCommand.get(invocation.command);
   if (knownFallback !== undefined) {
     const fallback = ffmpegFallbackInvocations(invocation)[knownFallback];

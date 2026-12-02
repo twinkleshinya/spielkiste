@@ -173,6 +173,9 @@ export async function testGeminiAudioReselectRun() {
     const model: AudioSelectionModel = { model: "test", async describe(samples) { described += samples.length; return { assets: samples.map(s => ({ assetId: s.assetId, summary: "金属冲击", tags: [], energy: .8, hasMusic: false, hasSpeech: false })) }; }, async choose(tasks) { return { choices: tasks.map(t => ({ taskId: t.taskId, assetId: "b", reason: "更符合金属命中", confidence: .8 })) }; } };
     const selector = () => new GeminiAudioSelector(model, { async sample(a) { Object.assign(a, { duration: 2, onset: 0, rmsDb: -20, peakDb: -3 }); return { assetId: a.id, data: "d2F2", format: "wav", segments: [{ start: 0, end: 2 }] }; } });
     const service = new SfxService(root, selector);
+    // The test owns selection and lock preservation. Source review must also
+    // use a fixture instead of reaching the user's configured model gateway.
+    (service as any).audioProvider = () => ({model:'test-source-editor',editSources:async()=>({edits:[]})});
     const source = await service.store.createRun({ videoPath: "v.mp4", libraryPath: "library" });
     source.duration = 10; source.status = "ready"; source.assets = [asset("a"), asset("b")];
     for (const a of source.assets) {

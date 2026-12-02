@@ -4,6 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { SfxRun, SfxError } from "./models.js";
 import { SfxRunStore, writeJson } from "./SfxRunStore.js";
 import { SfxGitStore, type GitSyncResult } from "./SfxGitStore.js";
+import {LocalWorkPool} from './LocalWorkPool.js';
 
 type ProjectIndex = { version: 1; projects: ProjectRecord[] };
 export type ProjectGitState = GitSyncResult["status"];
@@ -56,6 +57,7 @@ export class SfxProjectStore {
   private readonly indexFile: string;
   private readonly git: SfxGitStore;
   private migrationPromise: Promise<ProjectIndex> | undefined;
+  private metadataWrites=new LocalWorkPool(1);
 
   constructor(
     public metadataRoot = path.resolve("projects"),
@@ -149,6 +151,7 @@ export class SfxProjectStore {
   }
 
   async registerRun(run: SfxRun, operation = run.workflow?.operation || "save"): Promise<{ projectId: string; git: GitSyncResult }> {
+    return this.metadataWrites.run(async()=>{
     const projectId = this.deriveProjectId(run);
     run.projectId = projectId;
     const index = await this.readIndex();
@@ -172,6 +175,7 @@ export class SfxProjectStore {
     index.projects = index.projects.map(item => item.projectId === projectId ? project! : item);
     await this.writeIndex(index);
     return { projectId, git: { status: project.git } };
+    });
   }
 
   async listProjects(): Promise<ProjectRecord[]> {
@@ -204,6 +208,7 @@ export class SfxProjectStore {
   }
 
   async rename(projectId: string, name: string) {
+    return this.metadataWrites.run(async()=>{
     const trimmed = name.trim();
     if (!trimmed || trimmed.length > 120) throw new SfxError("项目名称不能为空且不能超过 120 个字符");
     const index = await this.readIndex();
@@ -216,9 +221,11 @@ export class SfxProjectStore {
     await this.writeProjectFiles(project, version);
     await this.writeIndex(index);
     return { project, git: { status: project.git } };
+    });
   }
 
   async syncProject(projectId: string): Promise<{ project: ProjectRecord; git: GitSyncResult }> {
+    return this.metadataWrites.run(async()=>{
     const index = await this.readIndex();
     const project = index.projects.find(item => item.projectId === projectId);
     if (!project) throw new SfxError("未找到项目", 404);
@@ -237,23 +244,26 @@ export class SfxProjectStore {
     index.projects = index.projects.map(item => item.projectId === projectId ? project : item);
     await this.writeIndex(index);
     return { project, git: result };
+    });
   }
   async recordGitResult(projectId:string,result:GitSyncResult){
+    return this.metadataWrites.run(async()=>{
     const index=await this.readIndex(),project=index.projects.find(item=>item.projectId===projectId);
     if(!project)throw new SfxError('未找到项目',404);
     project.git=result.status;project.gitCommit=result.commit;project.gitError=result.error;
     await this.writeIndex(index);return project;
+    });
   }
 
   async migrate() {
     if (this.migrationPromise) return this.migrationPromise;
-    this.migrationPromise = (async () => {
+    this.migrationPromise = this.metadataWrites.run(async () => {
       const summaries = await this.runs.list();
       const index = await this.readIndex();
       for (const summary of summaries) await this.registerSummaryWithoutGit(summary, index);
       await this.writeIndex(index);
       return index;
-    })().catch(error => { this.migrationPromise = undefined; throw error; });
+    }).catch(error => { this.migrationPromise = undefined; throw error; });
     return this.migrationPromise;
   }
 

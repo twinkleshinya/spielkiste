@@ -5,6 +5,7 @@ export const SFX_REQUIRED_CAPABILITIES = [
   "lightweight-preview-playback",
   "multiple-library-paths",
   "generation-queue",
+  "three-project-generation",
   "failed-generation-reconfigure",
   "task-pause-resume-terminate",
   "bounded-creative-context",

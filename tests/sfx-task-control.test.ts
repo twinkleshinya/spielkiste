@@ -85,6 +85,12 @@ export async function testTaskControlUi(){
  await testTaskControlApi();
 }
 
+async function fillOtherGenerationSlots(service:SfxService,root:string,gate:Promise<void>){
+ const runs=await Promise.all([1,2].map(n=>service.store.createRun({name:`并行占位${n}`,videoPath:`companion-${n}.mp4`,libraryPath:root})));
+ await Promise.all(runs.map(run=>new Promise<void>(entered=>{(service as any).launch(run,async()=>{entered();await gate;run.status='ready';await service.store.save(run);});})));
+ return runs;
+}
+
 export async function testGenerationQueueWaitsAndKeepsProjectsIndependent(){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-generation-queue-')),service=new SfxService(root);
  let release!:()=>void,entered!:()=>void;
@@ -92,14 +98,15 @@ export async function testGenerationQueueWaitsAndKeepsProjectsIndependent(){
  const first=await service.store.createRun({videoPath:'first.mp4',libraryPath:root});
  const second=await service.store.createRun({videoPath:'second.mp4',libraryPath:root});
  const cancelled=await service.store.createRun({videoPath:'cancelled.mp4',libraryPath:root});
- let secondStarted=false,cancelledStarted=false,settled=false;
+ let secondStarted=false,cancelledStarted=false,settled=false,companions:Awaited<ReturnType<typeof fillOtherGenerationSlots>>=[];
  try{
   (service as any).launch(first,async()=>{entered();await gate;first.status='ready';await service.store.save(first);});
   await started;
+  companions=await fillOtherGenerationSlots(service,root,gate);
   (service as any).launch(second,async()=>{secondStarted=true;second.status='ready';await service.store.save(second);});
   const waiting=service.waitForIdle(second.id).then(run=>{settled=true;return run;});
   await new Promise(r=>setTimeout(r,40));
-  assert.equal(secondStarted,false,'second project must not consume heavy resources while first runs');
+  assert.equal(secondStarted,false,'fourth project waits while all three generation slots are occupied');
   assert.equal(settled,false,'waiting for a queued task must wait for its eventual completion');
   assert.match((await service.status(second.id)).progress,/等待/);
   (service as any).launch(cancelled,async()=>{cancelledStarted=true;});
@@ -111,7 +118,7 @@ export async function testGenerationQueueWaitsAndKeepsProjectsIndependent(){
   assert.equal((await service.waitForIdle(first.id)).videoPath,first.videoPath);
   assert.equal((await service.store.readRun(second.id)).videoPath,second.videoPath);
   assert.equal(cancelledStarted,false,'cancelled queue entries never begin');
- }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await fs.rm(root,{recursive:true,force:true});}
+ }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await Promise.all(companions.map(run=>service.waitForIdle(run.id)));await fs.rm(root,{recursive:true,force:true});}
 }
 
 export async function testGenerationQueueExplainsTheBlockingProject(){
@@ -121,9 +128,11 @@ export async function testGenerationQueueExplainsTheBlockingProject(){
  const first=await service.store.createRun({name:'掀地板',videoPath:'first.mp4',libraryPath:root});
  const second=await service.store.createRun({name:'拳套三连',videoPath:'second.mp4',libraryPath:root});
  const third=await service.store.createRun({name:'拳套护体',videoPath:'third.mp4',libraryPath:root});
+ let companions:Awaited<ReturnType<typeof fillOtherGenerationSlots>>=[];
  try{
   (service as any).launch(first,async()=>{first.progress='Gemini 接触点复核 2/17';entered();await gate;first.status='ready';await service.store.save(first);});
   await started;
+  companions=await fillOtherGenerationSlots(service,root,gate);
   (service as any).launch(second,async()=>{second.status='ready';await service.store.save(second);});
   (service as any).launch(third,async()=>{third.status='ready';await service.store.save(third);});
   const status=await service.status(second.id) as any;
@@ -139,7 +148,7 @@ export async function testGenerationQueueExplainsTheBlockingProject(){
   assert.equal(ui.$('pause-task').hidden,true,'queued tasks are waiting, not running work that can be paused');
   release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await service.waitForIdle(third.id);
   assert.equal((await service.status(second.id) as any).queue,undefined,'completed work must not retain stale blocker metadata');
- }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await service.waitForIdle(third.id);await fs.rm(root,{recursive:true,force:true});}
+ }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await service.waitForIdle(third.id);await Promise.all(companions.map(run=>service.waitForIdle(run.id)));await fs.rm(root,{recursive:true,force:true});}
 }
 
 export async function testInterruptedQueueDoesNotKeepWaitingAfterRestart(){
@@ -162,14 +171,16 @@ export async function testFailedGenerationReleasesItsQueueSlot(){
  let release!:()=>void,entered!:()=>void;
  const gate=new Promise<void>(resolve=>release=resolve),started=new Promise<void>(resolve=>entered=resolve);
  const first=await service.store.createRun({videoPath:'first.mp4',libraryPath:root}),second=await service.store.createRun({videoPath:'second.mp4',libraryPath:root});
+ let companions:Awaited<ReturnType<typeof fillOtherGenerationSlots>>=[];
  try{
   (service as any).launch(first,async()=>{entered();await gate;throw new Error('描述复核引用了未知点位');});await started;
+  companions=await fillOtherGenerationSlots(service,root,gate);
   (service as any).launch(second,async()=>{second.status='ready';await service.store.save(second);});
   assert.equal((await service.status(second.id)).queued,true);
   release();assert.equal((await service.waitForIdle(first.id)).status,'failed');
   assert.equal((await service.waitForIdle(second.id)).status,'ready','a failed model review must release the generation slot');
   assert.equal((await service.status(second.id)).queued,false);
- }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await fs.rm(root,{recursive:true,force:true});}
+ }finally{release();await service.waitForIdle(first.id);await service.waitForIdle(second.id);await Promise.all(companions.map(run=>service.waitForIdle(run.id)));await fs.rm(root,{recursive:true,force:true});}
 }
 
 export async function testFailedTaskCanReconfigureAllInputs(){

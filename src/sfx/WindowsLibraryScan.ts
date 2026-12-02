@@ -1,10 +1,12 @@
 import {spawn} from "node:child_process";
 import {createInterface} from "node:readline";
 import {appResource} from "./RuntimePaths.js";
+import {localLibraryScanWork} from './LocalWorkPool.js';
 
 export type LibraryFile = {path:string;size:number;mtimeMs:number};
 /** Windows directory enumeration returns size and timestamps in the same request. */
 export async function scanWindowsLibrary(root:string,onFile:(file:LibraryFile)=>void,onWarning:(warning:string)=>void,signal?:AbortSignal) {
+ return localLibraryScanWork.run(async()=>{
   signal?.throwIfAborted();
   const child=spawn("powershell.exe",["-NoProfile","-NonInteractive","-ExecutionPolicy","Bypass","-File",appResource("scripts/scan-audio-library.ps1")],{windowsHide:true,env:{...process.env,SPIELKISTE_SCAN_ROOT:root},stdio:["ignore","pipe","pipe"]});
   let stderr="",failure:unknown;
@@ -21,4 +23,5 @@ export async function scanWindowsLibrary(root:string,onFile:(file:LibraryFile)=>
     await new Promise<void>((resolve,reject)=>{child.once("error",reject);child.once("close",code=>failure?reject(failure):signal?.aborted?reject(signal.reason):code===0?resolve():reject(new Error(`Windows 素材库扫描失败：${stderr||code}`)));});
     signal?.throwIfAborted();
   }finally{signal?.removeEventListener("abort",abort);lines.close();}
+ },signal);
 }
