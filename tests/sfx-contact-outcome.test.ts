@@ -317,6 +317,10 @@ export async function testDescribedHitAddsReceivingSoundAndPreservesParent() {
   await testAddDescribedEventApiLocatesAndPreservesExistingTimeline(false,"confirmed-hit");
 }
 
+export async function testDescribedHitRetainsExplicitModelReactionLink() {
+  await testAddDescribedEventApiLocatesAndPreservesExistingTimeline(false,"confirmed-linked");
+}
+
 export async function testManualReactionTimingKeepsContactAligned() {
   const ui = await editorHarness();
   ui.exec('run.events.find(e=>e.id===selectedId).contactTime=run.events.find(e=>e.id===selectedId).start;');

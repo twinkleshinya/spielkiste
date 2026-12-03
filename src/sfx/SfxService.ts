@@ -825,6 +825,7 @@ export class SfxService {
           ].join("\n");
           const coarse = DescribedEventsResultSchema.parse(await provider.locateEvents(overviewFrames, prompt+"\n"+CONTACT_ANALYSIS_PROMPT+creativeContext(supplementBrief), taskSignal(controller.signal)!));
           if (!coarse.events.length) throw new SfxError(`Gemini 未找到“${input.description}”对应的可见动作`);
+          const eventIds = new Map(coarse.events.flatMap(event => event.id ? [[event.id, randomUUID()] as const] : []));
           const addedEvents: SfxRun["events"] = [];
           const locationReport: unknown[] = [];
           for (let i = 0; i < coarse.events.length; i++) {
@@ -839,6 +840,7 @@ export class SfxService {
               `用户描述：${input.description}`,
               '只定位用户要求的声音应跟随的动作锚点；用户要求添加的辅助氛围不必肉眼可见。例如吼叫时加风声，以吼叫的开始结束为锚点，不能因风不可见而丢弃。',
               `候选事件：${JSON.stringify(candidate)}`,
+              "攻击动作的 start/end 与首次命中的 contactTime 分开返回，不可用起手时间替代接触时间；确认命中时显式返回 contactOutcome、targetActor、contactEvidence 和 contactTime。目标受击事件的 contactTime 与其首次接触对齐。",
               `检查范围：${focusStart.toFixed(3)}–${focusEnd.toFixed(3)} 秒。不要把镜头切换或静止当成动作。只返回JSON：{\"start\":0,\"end\":1,\"confidence\":0.0,\"evidence\":\"中文画面证据\",\"timingPrecision\":0.083}`
             ].join("\n");
             const timing = EventTimingResultSchema.parse(await provider.locateEvent(frames, refinePrompt+"\n"+CONTACT_ANALYSIS_PROMPT, taskSignal(controller.signal)!));
@@ -848,9 +850,12 @@ export class SfxService {
             }
             const refined = DescribedEventResultSchema.parse({ ...candidate, start: timing.start, end: timing.end, confidence: timing.confidence, evidence: timing.evidence, timingPrecision: timing.timingPrecision,
               ...(timing.contactOutcome!==undefined?{contactOutcome:timing.contactOutcome}:{}),...(timing.targetActor?{targetActor:timing.targetActor}:{}),
-              ...(candidate.contactOutcome!==undefined||timing.contactOutcome!==undefined?{contactTime:timing.contactTime??timing.start,contactEvidence:timing.contactEvidence||timing.evidence}:{}) });
+              ...(timing.contactTime!==undefined?{contactTime:timing.contactTime}:{}),
+              ...(candidate.contactOutcome!==undefined||timing.contactOutcome!==undefined?{contactEvidence:timing.contactEvidence||timing.evidence}:{}) });
             if (refined.start < 0 || refined.end > source.duration + .001) continue;
-            const event = EventSchema.parse({ ...refined, id: randomUUID(), start: round(refined.start), end: round(Math.min(source.duration, refined.end)), source: "vision", candidates: [], requiresHumanReview: refined.confidence < .8 });
+            const event = EventSchema.parse({ ...refined, id: candidate.id ? eventIds.get(candidate.id) : randomUUID(),
+              sourceAttackEventId: refined.sourceAttackEventId ? eventIds.get(refined.sourceAttackEventId) || refined.sourceAttackEventId : undefined,
+              start: round(refined.start), end: round(Math.min(source.duration, refined.end)), source: "vision", candidates: [], requiresHumanReview: refined.confidence < .8 });
             addedEvents.push(event);
             locationReport.push({ candidate, refined, eventId: event.id, focus: { start: focusStart, end: focusEnd } });
           }

@@ -15,6 +15,7 @@ export type EventTimingResult = z.infer<typeof EventTimingResultSchema>;
 
 /** A candidate returned when a user describes a missing sound without giving a time. */
 export const DescribedEventResultSchema = z.object({
+  id: z.string().trim().min(1).max(200).optional(),
   start: z.number().finite().nonnegative(),
   end: z.number().finite().positive(),
   type: z.string().trim().min(1).max(200),
