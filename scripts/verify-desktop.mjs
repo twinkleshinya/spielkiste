@@ -3,6 +3,9 @@ import path from 'node:path';
 import {spawn,execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
+import {SFX_WORKFLOW} from '../dist/src/sfx/WorkflowPolicy.js';
+import {SFX_REQUIRED_CAPABILITIES} from '../dist/src/ui/SfxServerCompatibility.js';
 const exec=promisify(execFile);
 const root=path.resolve('.output/desktop-acceptance',String(Date.now())),workspace=path.join(root,'workspace'),release=process.env.SPIELKISTE_TEST_EXE?path.dirname(path.resolve(process.env.SPIELKISTE_TEST_EXE)):path.resolve('.output/desktop-release/win-unpacked');
 await fs.mkdir(workspace,{recursive:true});await fs.rm(path.join(workspace,'desktop-smoke.json'),{force:true});
@@ -28,14 +31,35 @@ try{
  for(let i=0;i<240;i++){if(launchError)throw launchError;if(exitCode!==undefined)throw new Error(`Packaged app exited before ready (${exitCode})`);try{boot=JSON.parse(await fs.readFile(path.join(workspace,'desktop-smoke.json'),'utf8'));break;}catch{await new Promise(resolve=>setTimeout(resolve,500));}}
  assert.ok(boot?.ready,'packaged desktop UI starts');assert.equal(boot.packaged,true);assert.equal(boot.nativeFolderPicker,true,'native folder picker is exposed by the sandboxed preload');report.checks.push('packaged UI, backend startup and native folder picker bridge');report.port=boot.port;
  const base=`http://127.0.0.1:${boot.port}`;
+ const resourceRoot=path.join(path.dirname(boot.runtime),'app');
+ const expectedPackage=JSON.parse(await fs.readFile('package.json','utf8'));
+ const packagedPackage=JSON.parse(await fs.readFile(path.join(resourceRoot,'package.json'),'utf8'));
+ assert.equal(packagedPackage.version,expectedPackage.version,'desktop package must use the current application version');
+ const privatePages=new Set(['spielkiste-design-preview.html','sfx-three-compare.html','sfx-method-review.html']);
+ const buildHash=createHash('sha256');let comparedFiles=0;
+ async function compareResources(relative) {
+  for(const item of await fs.readdir(path.resolve(relative),{withFileTypes:true})) {
+   const file=path.posix.join(relative,item.name);
+   if(item.isDirectory())await compareResources(file);
+   else if(item.isFile()&&!(relative==='src/ui/public'&&privatePages.has(item.name))) {
+    const expected=await fs.readFile(path.resolve(file));
+    const actual=await fs.readFile(path.join(resourceRoot,file));
+    assert.equal(createHash('sha256').update(actual).digest('hex'),createHash('sha256').update(expected).digest('hex'),`desktop and current web build differ: ${file}`);
+    buildHash.update(file).update(expected);comparedFiles++;
+   }
+  }
+ }
+ for(const relative of ['dist/src/sfx','dist/src/ui','src/ui/public','desktop','.agents/skills/video-sfx-workflow','.agents/skills/video-sfx-timing','.agents/skills/video-sfx-selection','.agents/skills/video-sfx-mix-review'])await compareResources(relative);
+ report.buildAlignment={appVersion:packagedPackage.version,workflowVersion:SFX_WORKFLOW.version,comparedFiles,sha256:buildHash.digest('hex')};
+ report.checks.push('packaged analysis, selection, mixing, UI and workflow resources match the current web build byte for byte');
  async function api(url,body){const response=await fetch(base+url,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const value=await response.json();if(!response.ok)throw new Error(`${url}: ${JSON.stringify(value)}`);return value;}
  async function wait(id){for(let i=0;i<360;i++){const status=await api(`/api/sfx/runs/${id}/status`);if(status.status==='failed')throw new Error(status.error);if(status.status==='ready')return api(`/api/sfx/runs/${id}`);await new Promise(resolve=>setTimeout(resolve,500));}throw new Error('render timeout');}
- const health=await api('/api/sfx/health');for(const capability of ['described-event-inline-feedback','generation-without-fixed-deadlines','completion-after-final-save','task-pause-resume-terminate','bounded-creative-context','supplement-scoped-requirements-and-coverage'])assert.ok(health.capabilities.includes(capability),capability);report.checks.push('latest described-event feedback, unlimited generation, task controls, bounded model context, supplement scope and coverage, final-save status');
- for(const route of ['/sfx','/sfx.js','/sfx-git.js','/sfx-clip-edit.js','/sfx-asset-exclusions.js','/WorkflowPolicy.js','/assets/spielkiste.ico','/api/sfx/workflow/guide','/api/sfx/workflow/bundle'])assert.equal((await fetch(base+route)).status,200,route);
+ const health=await api('/api/sfx/health');for(const capability of SFX_REQUIRED_CAPABILITIES)assert.ok(health.capabilities.includes(capability),capability);report.checks.push('all current web API capabilities are present in the packaged backend');
+ for(const route of ['/sfx','/sfx.js','/sfx-git.js','/sfx-clip-edit.js','/sfx-asset-exclusions.js','/AssetIntent.js','/WorkflowPolicy.js','/assets/spielkiste.ico','/api/sfx/workflow/guide','/api/sfx/workflow/bundle'])assert.equal((await fetch(base+route)).status,200,route);
  report.checks.push('static resources, icon, internal workflow resources');
  for(const route of ['/sfx-three-compare.html','/sfx-method-review.html','/spielkiste-design-preview.html'])assert.equal((await fetch(base+route)).status,404,`private development page omitted: ${route}`);
  const workflow=await api('/api/sfx/workflow');report.workflowVersion=workflow.profile.version;
- assert.equal(workflow.profile.version,'1.0.13');assert.equal('maxVideoSeconds' in workflow.profile.timing,false);
+ assert.deepEqual(workflow.profile,SFX_WORKFLOW,'desktop executes the same complete workflow policy as the web build');assert.equal('maxVideoSeconds' in workflow.profile.timing,false);
  report.checks.push('current workflow, no fixed video duration cap, private historical pages excluded');
  assert.deepEqual(await api('/api/sfx/projects'),[]);assert.equal((await api('/api/sfx/git-config')).configured,false);report.checks.push('fresh user contains no private projects or Git settings');
  const runtime=boot.runtime,ffmpeg=path.join(runtime,'ffmpeg.exe'),ffprobe=path.join(runtime,'ffprobe.exe'),git=path.join(runtime,'git/cmd/git.exe');
@@ -107,8 +131,8 @@ try{
    await evaluate(`document.getElementById('open-new-project').click();scrollTo(0,0)`);
    const pageWheel=await wheel(`({x:35,y:350,page:scrollY,list:0,editor:0})`);
    assert.ok(pageWheel.after.page>pageWheel.before.page,'mouse wheel scrolls new-project settings');
-   await evaluate(`document.getElementById('add-library-path').click();document.querySelector('.library-path-extra').value='D:/ExtraSounds'`);
-   const extraPaths=await evaluate(`({count:document.querySelectorAll('.library-path-extra').length,value:document.querySelector('.library-path-extra').value})`);
+   await evaluate(`document.getElementById('add-library-path').click();document.querySelector('#library-paths .library-path-extra').value='D:/ExtraSounds'`);
+   const extraPaths=await evaluate(`({count:document.querySelectorAll('#library-paths .library-path-extra').length,value:document.querySelector('#library-paths .library-path-extra').value})`);
    assert.equal(extraPaths.count,1);assert.equal(extraPaths.value,'D:/ExtraSounds');
    report.wheel={listWheel,editorWheel,pageWheel};report.checks.push('actual mouse wheel input scrolls settings, events and placements; multiple library path rows editable');
    const invalidVideo=path.join(root,'失败测试.mp4');await fs.writeFile(invalidVideo,'invalid video fixture');
@@ -117,7 +141,7 @@ try{
    await cdp('Page.navigate',{url:base+`/sfx?run=${failed.runId}`});
    let canReconfigure=false;for(let n=0;n<120;n++){canReconfigure=await evaluate(`document.getElementById('reconfigure-task')?.hidden===false`);if(canReconfigure)break;await new Promise(r=>setTimeout(r,100));}
    assert.ok(canReconfigure,'failed project exposes reconfigure action');
-   const reconfigured=await evaluate(`(()=>{document.getElementById('reconfigure-task').click();return {visible:!document.getElementById('new-project-setup').hidden,paths:[document.getElementById('library-path').value,...Array.from(document.querySelectorAll('.library-path-extra')).map(e=>e.value)],requirements:document.getElementById('sound-requirements').value,priorities:document.querySelectorAll('.preference-path').length,enabled:!document.getElementById('audio-output-mode').disabled}})()`);
+   const reconfigured=await evaluate(`(()=>{document.getElementById('reconfigure-task').click();return {visible:!document.getElementById('new-project-setup').hidden,paths:[document.getElementById('library-path').value,...Array.from(document.querySelectorAll('#library-paths .library-path-extra')).map(e=>e.value)],requirements:document.getElementById('sound-requirements').value,priorities:document.querySelectorAll('#library-preferences .preference-path').length,enabled:!document.getElementById('audio-output-mode').disabled}})()`);
    assert.ok(reconfigured.visible&&reconfigured.enabled);assert.deepEqual(reconfigured.paths,[library,extraLibrary]);assert.equal(reconfigured.requirements,'突出吼叫');assert.equal(reconfigured.priorities,1);
    report.checks.push('failed real media analysis opens complete editable inputs with multiple libraries and priority path');
    await evaluate('window.spielkisteDesktop.newWindow()');assert.equal((await targets()).length,2,'button opens another project window');
@@ -126,7 +150,9 @@ try{
    // second-instance event; allow that startup work on slower Windows disks.
    let count=0;for(let n=0;n<480;n++){count=(await targets()).length;if(count===3)break;await new Promise(r=>setTimeout(r,250));}assert.equal(count,3,'relaunching EXE opens a third window');
    const pages=await targets();assert.ok(pages.every(p=>new URL(p.url).origin===base),'all windows share one backend');
-   await cdp('Page.close');assert.equal((await api('/api/sfx/health')).ok,true,'closing first editor keeps backend alive');assert.equal((await targets()).length,2,'other editors remain open');report.checks.push('EXE relaunch and new-window button share backend; closing one editor preserves other windows');
+   await cdp('Page.close');assert.equal((await api('/api/sfx/health')).ok,true,'closing first editor keeps backend alive');
+   let remaining=3;for(let n=0;n<80;n++){remaining=(await targets()).length;if(remaining===2)break;await new Promise(r=>setTimeout(r,100));}
+   assert.equal(remaining,2,'other editors remain open');report.checks.push('EXE relaunch and new-window button share backend; closing one editor preserves other windows');
   }finally{socket.close();}
  }
  const probe=JSON.parse((await exec(ffprobe,['-v','error','-show_format','-show_streams','-of','json',preview.render.video],{windowsHide:true})).stdout);assert.ok(probe.streams.some(s=>s.codec_type==='video'));assert.ok(probe.streams.some(s=>s.codec_type==='audio'));report.preview={duration:probe.format.duration,video:preview.render.video};

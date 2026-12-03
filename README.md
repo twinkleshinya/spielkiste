@@ -2,7 +2,7 @@
 
 在指定素材库中为视频匹配音效与音乐，生成可编辑预览，并导出可移动的 REAPER 工程。
 
-Windows 版使用 `Spielkiste-0.1.3-Setup.exe` 安装，或运行 `Spielkiste-0.1.3-Portable.exe`。内置运行组件，无需安装 Node.js、FFmpeg、FFprobe 或 Git；统一转换 REAPER 工程的格式、声道和采样率时需要安装 REAPER。
+Windows 版使用 `Spielkiste-0.1.6-Setup.exe` 安装，或运行 `Spielkiste-0.1.6-Portable.exe`。内置运行组件，无需安装 Node.js、FFmpeg、FFprobe 或 Git；统一转换 REAPER 工程的格式、声道和采样率时需要安装 REAPER。
 
 1. 打开 **AI 连接**，读取本机 CC Switch 配置或填写网关，选择 Gemini 并保存测试。
 2. 选择视频、音效素材库路径；需要音乐时另外指定音乐库。大素材库可先更新索引，后续复用。
