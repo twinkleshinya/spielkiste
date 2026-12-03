@@ -412,3 +412,8 @@ await timingRegression.testVisualReanalysisRetainsSoundDirection();
 timingRegression.testExcludedAudioDoesNotAffectMix();
 await timingRegression.testSfxSelectionRejectsEmbeddedMusic();
 console.log('Timing mode, replacement safety and step layer checks passed');
+const categoryTests=await import('./sfx-model-category.test.js');
+categoryTests.testModelCategoryErrorIdentifiesEventAndValue();
+await categoryTests.testModelCategoriesRepairOnlyInvalidFields();
+await categoryTests.testModelCategoryRepairFailsClosedAndHonorsCancellation();
+console.log('Model event category contract and bounded repair checks passed');
