@@ -514,6 +514,7 @@ async function applyManualTiming() {
   const oldStart = event.start;
   event.start = Math.round(start * 1000) / 1000;
   event.end = Math.round(end * 1000) / 1000;
+  if (event.contactTime !== undefined) event.contactTime = Math.round(Math.max(0, Math.min(run.duration, event.contactTime + event.start - oldStart)) * 1000) / 1000;
   for (const p of run.placements.filter(item => item.eventId === event.id)) {
     p.start = Math.max(0, Math.round((p.start + event.start - oldStart) * 1000) / 1000);
     if (['music', 'ambience'].includes(event.category)) {
@@ -936,6 +937,7 @@ $("music-stage").onchange = () => { const e = selectedEvent(); if (e) { e.musicS
 $("music-intensity").oninput = () => { const e = selectedEvent(); if (!e) return; const delta = (num("music-intensity") - (e.intensity ?? .5)) * 7; e.intensity = num("music-intensity"); for (const p of run.placements.filter(p => p.eventId === e.id)) p.gainDb = Math.max(-60, Math.min(12, Math.round((p.gainDb + delta) * 100) / 100)); markDirty(); renderEvents(); renderPlacement(); };
 for (const [id, key] of Object.entries({ description: "description", query: "query", "event-start": "start", "event-end": "end", category: "category" })) {
   $(id).oninput = () => { const e = selectedEvent(); if (!e) return; const oldStart = e.start; e[key] = ["start", "end"].includes(key) ? num(id) : $(id).value;
+    if (key === "start" && e.contactTime !== undefined) e.contactTime = Math.round(Math.max(0, Math.min(run.duration, e.contactTime + e.start - oldStart)) * 1000) / 1000;
     if (key === "category") { for (const p of run.placements.filter(p => p.eventId === e.id)) { p.category = e.category; if (e.category === "music") p.role = "music"; } $("music-event-fields").hidden = e.category !== "music"; }
     if (["start", "end"].includes(key)) for (const p of run.placements.filter(p => p.eventId === e.id)) { if (key === "start") p.start = Math.max(0, p.start + e.start - oldStart); if (["music", "ambience"].includes(e.category)) { const a = run.assets.find(a => a.id === p.assetId); p.duration = Math.max(.001, Math.min(e.end - p.start, run.duration - p.start)); p.loop = Boolean(a?.duration && p.sourceOffset + p.duration > a.duration); p.fadeIn = Math.min(p.fadeIn, p.duration / 3); p.fadeOut = Math.min(p.fadeOut, p.duration / 3); } }
     if (key === "query") { const layer = (e.layers || []).find(l => l.id === selectedLayerId) || e.layers?.[0]; if (layer) layer.query = e.query; }

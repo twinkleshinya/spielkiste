@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CategorySchema, DistanceSchema, ImportanceSchema, type Scene, type SoundEvent, type SoundPlacement } from "./models.js";
+import { CategorySchema, ContactFields, DistanceSchema, ImportanceSchema, type Scene, type SoundEvent, type SoundPlacement } from "./models.js";
 import { round } from "./models.js";
 
 /** Result returned by the timing-only Gemini request. */
@@ -8,6 +8,7 @@ export const EventTimingResultSchema = z.object({
   end: z.number().finite().positive(),
   confidence: z.number().finite().min(0).max(1),
   evidence: z.string().max(2000),
+  ...ContactFields,
   timingPrecision: z.number().finite().positive().optional()
 }).refine(value => value.end > value.start, "重新定位的结束时间必须大于开始时间");
 export type EventTimingResult = z.infer<typeof EventTimingResultSchema>;
@@ -26,7 +27,8 @@ export const DescribedEventResultSchema = z.object({
   phase: z.string().max(100).optional(),
   timingPrecision: z.number().finite().positive().optional(),
   distance: DistanceSchema.optional(),
-  importance: ImportanceSchema.optional()
+  importance: ImportanceSchema.optional(),
+  ...ContactFields
 }).refine(value => value.end > value.start, "描述式补声事件的结束时间必须大于开始时间");
 export type DescribedEventResult = z.infer<typeof DescribedEventResultSchema>;
 
@@ -66,6 +68,7 @@ export function applyEventTiming(
     requiresHumanReview: timing.confidence < .8
   });
   const delta = start - event.start;
+  if (event.contactTime !== undefined) nextEvent.contactTime = round(Math.min(videoDuration, Math.max(0, event.contactTime + delta)));
   const nextPlacements = placements.map(placement => {
     if (placement.eventId !== event.id) return structuredClone(placement);
     const maxStart = Math.max(0, videoDuration - placement.duration);

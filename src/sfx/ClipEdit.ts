@@ -1,5 +1,6 @@
 import type { AudioAsset, SoundEvent, SoundPlacement } from "./models.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { isBreathingEvent } from "./AssetIntent.js";
 
 type EventIntent = Pick<SoundEvent, "type" | "category" | "description" | "start" | "end"> & Partial<Pick<SoundEvent, "phase" | "actor" | "query">>;
 type ClipIntent = Pick<SoundPlacement, "category"> & Partial<Pick<SoundPlacement, "role">>;
@@ -8,7 +9,16 @@ type Source = Pick<AudioAsset, "fileName"> & Partial<Pick<AudioAsset, "duration"
 /** Voice classification uses the selected recording as well as the current visible action. */
 export function isCharacterVocal(event: Partial<EventIntent> | undefined, p: ClipIntent, asset?: Pick<AudioAsset, "fileName">) {
   if (["music", "ambience"].includes(p.category) || p.role === "texture" || p.role === "tail") return false;
-  if (/(?:^|[^a-z])(?:vo|voice|vocal|roar|growl|grunt|scream)(?:[^a-z]|$)|吼叫|咆哮|怒吼|嘶吼/i.test(asset?.fileName || "")) return true;
+  if (event && isBreathingEvent(event as EventIntent, asset)) return false;
+  const text = [event?.type, event?.description, asset?.fileName, ...((p.category === "impact" || p.role === "impact") ? [] : [event?.query])].filter(Boolean).join(" ");
+  const explicitVocal = /voice|vocal|roar|growl|grunt|scream|吼叫|咆哮|怒吼|嘶吼/i.test(text);
+  const breathing = /(?:^|[^a-z])(?:breath|breathing|inhale|exhale)(?:[^a-z]|$)|呼吸|喘息|待机呼吸/i.test(text);
+  // Library voice folders often use a `vo_` prefix. That prefix alone is
+  // metadata, not proof that the selected clip is a foreground vocal. A
+  // breathing/idle recording must stay a detail layer unless the event also
+  // contains an explicit roar, growl, grunt or scream cue.
+  if (breathing && !explicitVocal) return false;
+  if (/(?:^|[^a-z])(?:voice|vocal|roar|growl|grunt|scream)(?:[^a-z]|$)|吼叫|咆哮|怒吼|嘶吼/i.test(text)) return true;
   if (/roar|growl|vocal|scream|吼叫|咆哮|怒吼/i.test(event?.type || "")) return true;
   return p.role !== "impact" && p.category !== "impact" && /张嘴.*(?:咆哮|吼)|发出.*(?:咆哮|吼)|正在(?:咆哮|吼)/.test(event?.description || "")
     && !/咆哮后|吼叫后|怒吼后/.test(event?.description || "");

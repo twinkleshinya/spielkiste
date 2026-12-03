@@ -24,7 +24,7 @@ import { hydratePlacements } from "./HydratePlacements.js";
 import { buildEventTimeline } from "./EventTimelineBuilder.js";
 import { planAllEventCandidatesResponsive, repairEventCandidates } from "./CandidatePlanner.js";
 import { assetNameAdvice } from "./AssetIntent.js";
-import { planAutoMix } from "./AutoMix.js";
+import { planAutoMix, shouldReapplySavedMixRules } from "./AutoMix.js";
 import { usagePhase, withModelUsage } from "./ModelUsage.js";
 import { selectReviewEvents } from "./SelectionPolicy.js";
 import { prepareCandidates } from "./PrepareCandidates.js";
@@ -48,6 +48,7 @@ import { ProjectGit } from "./ProjectGit.js";
 import { ReaperExporter } from "./ReaperExporter.js";
 import { AiConfigService, type AiReasoningEffort } from "./SfxAiConfig.js";
 import {TaskControl,taskCheckpoint,taskSignal} from './TaskControl.js';
+import {CONTACT_ANALYSIS_PROMPT,normalizeContactEvents} from './ContactOutcome.js';
 
 function creativeFields(input:CreativeBrief):CreativeBrief{return {descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,style:input.style,referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,referenceStyles:input.referenceStyles};}
 
@@ -822,7 +823,7 @@ export class SfxService {
             "不要因为镜头切换、静止或推测画外动作添加事件。每个可见动作单独返回，时间使用视频开头起算的绝对秒数。query必须是适合本地音效文件名检索的中英文关键词，包含动作、主体和材质；description写实际画面行为。",
             "category只能是foley/impact/whoosh/ambience/music/other；phase可用preparation/motion/contact/aftermath；importance为key/support/detail，烘托氛围使用detail；返回JSON：{\"events\":[{\"start\":0,\"end\":1,\"type\":\"monster_bite\",\"description\":\"猩猩张嘴咬住角色\",\"query\":\"gorilla bite jaw attack\",\"category\":\"impact\",\"confidence\":0.9,\"evidence\":\"中文画面证据\",\"actor\":\"boss\",\"phase\":\"contact\"}]}。没有看到动作时返回空数组。"
           ].join("\n");
-          const coarse = DescribedEventsResultSchema.parse(await provider.locateEvents(overviewFrames, prompt+creativeContext(supplementBrief), taskSignal(controller.signal)!));
+          const coarse = DescribedEventsResultSchema.parse(await provider.locateEvents(overviewFrames, prompt+"\n"+CONTACT_ANALYSIS_PROMPT+creativeContext(supplementBrief), taskSignal(controller.signal)!));
           if (!coarse.events.length) throw new SfxError(`Gemini 未找到“${input.description}”对应的可见动作`);
           const addedEvents: SfxRun["events"] = [];
           const locationReport: unknown[] = [];
@@ -840,18 +841,24 @@ export class SfxService {
               `候选事件：${JSON.stringify(candidate)}`,
               `检查范围：${focusStart.toFixed(3)}–${focusEnd.toFixed(3)} 秒。不要把镜头切换或静止当成动作。只返回JSON：{\"start\":0,\"end\":1,\"confidence\":0.0,\"evidence\":\"中文画面证据\",\"timingPrecision\":0.083}`
             ].join("\n");
-            const timing = EventTimingResultSchema.parse(await provider.locateEvent(frames, refinePrompt, taskSignal(controller.signal)!));
+            const timing = EventTimingResultSchema.parse(await provider.locateEvent(frames, refinePrompt+"\n"+CONTACT_ANALYSIS_PROMPT, taskSignal(controller.signal)!));
             if (timing.start < focusStart - .001 || timing.end > focusEnd + .001) {
               locationReport.push({ candidate, rejected: "精定位结果超出检查窗口", timing, focus: { start: focusStart, end: focusEnd } });
               continue;
             }
-            const refined = DescribedEventResultSchema.parse({ ...candidate, start: timing.start, end: timing.end, confidence: timing.confidence, evidence: timing.evidence, timingPrecision: timing.timingPrecision });
+            const refined = DescribedEventResultSchema.parse({ ...candidate, start: timing.start, end: timing.end, confidence: timing.confidence, evidence: timing.evidence, timingPrecision: timing.timingPrecision,
+              ...(timing.contactOutcome!==undefined?{contactOutcome:timing.contactOutcome}:{}),...(timing.targetActor?{targetActor:timing.targetActor}:{}),
+              ...(candidate.contactOutcome!==undefined||timing.contactOutcome!==undefined?{contactTime:timing.contactTime??timing.start,contactEvidence:timing.contactEvidence||timing.evidence}:{}) });
             if (refined.start < 0 || refined.end > source.duration + .001) continue;
             const event = EventSchema.parse({ ...refined, id: randomUUID(), start: round(refined.start), end: round(Math.min(source.duration, refined.end)), source: "vision", candidates: [], requiresHumanReview: refined.confidence < .8 });
             addedEvents.push(event);
             locationReport.push({ candidate, refined, eventId: event.id, focus: { start: focusStart, end: focusEnd } });
           }
           if (!addedEvents.length) throw new SfxError(`Gemini 未能确认“${input.description}”的有效动作点位`);
+          // These are already scoped to the new request. A confirmed requested
+          // attack includes its target impact; strict audio selection still
+          // rejects anything outside an explicit "only ..." sound requirement.
+          addedEvents.splice(0,addedEvents.length,...normalizeContactEvents(addedEvents,source.duration));
           child.events = [...source.events, ...addedEvents].sort((a, b) => a.start - b.start);
           const index = this.runIndex(child);
           await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
@@ -1292,7 +1299,12 @@ export class SfxService {
       if (!run.duration) throw new SfxError("请先完成视频分析");
       const preserved=new PreservedSounds(path.join(this.root,"preserved")),record=await preserved.findRun(id);
       if(record)await preserved.verify(record,run);
-      if(run.status==="ready"&&run.render?.revision===run.revision) {
+      // A preview generated with the legacy automatic-mix rules is stale even
+      // when its revision matches the timeline. Force one local re-mix so the
+      // current attack-priority / breathing-detail rules reach the rendered
+      // audio without re-running Gemini or changing selected assets.
+      const legacyAutomaticMix = run.autoMix === true && shouldReapplySavedMixRules(run);
+      if(run.status==="ready"&&run.render?.revision===run.revision&&!legacyAutomaticMix) {
         const available=await Promise.allSettled([fs.access(run.render.video),fs.access(run.render.audio)]);
         if(available.every(result=>result.status==="fulfilled"))return {runId:id,reused:true};
       }
@@ -1309,7 +1321,10 @@ export class SfxService {
     await this.store.save(run);this.failedWrites.delete(run.id);
     this.launch(run,async()=>{
       try {
-        run.render=await usagePhase("render-and-mix",()=>new SfxRenderer().renderPreview(run,this.store.directory(run.id),{preserveSavedMix:true,videoSource}));
+        // Re-rendering an old automatic mix is also the migration point for
+        // updated hierarchy rules. Manual edits have no mixReport and remain
+        // protected by preserveSavedMix in the renderer.
+        run.render=await usagePhase("render-and-mix",()=>new SfxRenderer().renderPreview(run,this.store.directory(run.id),{preserveSavedMix:true,reapplySavedMixRules:shouldReapplySavedMixRules(run),videoSource}));
       } catch (error) {
         const detail = String(error instanceof Error ? error.message : error).slice(0, 900);
         if (fallbackRender) {

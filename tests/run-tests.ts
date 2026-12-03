@@ -34,7 +34,7 @@ import { buildSkillSheetRowsForTest, parseSheetIdsFromSheetInfoOutput, parseSkil
 import { markdownToBlocks } from "../src/renderers/MarkdownRenderer.js";
 import { AudioDesignPlan, ReferencePack } from "../src/schemas/index.js";
 import { testSfxComparison } from "./sfx-comparison.test.js";
-import { testFilenameStageConstraints, testStaticIdleAndBodyMovementAvoidMetallicFoley, testIdleBreathingAndMaterialEvidenceAreLayered, testNonContactMovementWithUnknownLevelStaysSubtle, testNaturalOneShotTails, testAutoMixHierarchy, testOrdinaryFootstepsStaySecondary, testFootstepGainFollowsMeasuredLoudness, testAutoMixFork, testSelectiveAudioPolicy, testGeminiTimingRequired, testCharacterVocalPriority, testBossLayerBudgetAndDenseChain, testWorkflowDensityReview } from "./sfx-stage-mix.test.js";
+import { testFilenameStageConstraints, testStaticIdleAndBodyMovementAvoidMetallicFoley, testIdleBreathingAndMaterialEvidenceAreLayered, testNonContactMovementWithUnknownLevelStaysSubtle, testNaturalOneShotTails, testAutoMixHierarchy, testOrdinaryFootstepsStaySecondary, testFootstepGainFollowsMeasuredLoudness, testAutoMixFork, testSelectiveAudioPolicy, testGeminiTimingRequired, testCharacterVocalPriority, testAttackPriorityOverlappingVocal, testLegacyAutomaticMixIsReappliedAfterRuleUpgrade, testBreathingDoesNotBecomeForegroundVocal, testBossLayerBudgetAndDenseChain, testWorkflowDensityReview } from "./sfx-stage-mix.test.js";
 import { testDistanceMixHierarchy, testDistanceAnalysisAndPersistence, testDistanceRenderedHeadroom, testDistanceEditPersistence } from "./sfx-distance-mix.test.js";
 import { testGenerationHttpKeepsCallerCancellation, testSfxUsageIsolation } from "./sfx-usage.test.js";
 import { testSoundAwareSourceLengths, testCroppedEdgeFades, testMeaningfulFilenameAlternatives, testMeasuredCandidateSimilarity } from "./sfx-editing.test.js";
@@ -49,7 +49,7 @@ import {testSfxStartupDefaultsToNewProject} from "./sfx-startup-ui.test.js";
 import {testApplyEventTimingPreservesPlacementSettings,testLocateEventApiPreservesParentAndUsesOnlyTiming,testLocateEventLowConfidenceKeepsReviewFlag} from "./sfx-event-reidentify.test.js";
 import {testAddDescribedEventApiLocatesAndPreservesExistingTimeline,testAddDescribedEventRejectsStaleRevision,testDescribedEventMixProtectsParentPlacements} from "./sfx-described-event.test.js";
 import {testDescribedEventButtonFeedbackAndRecovery,testDescribedEventUiIsAnAddEventMode} from "./sfx-described-event-ui.test.js";
-import {testSfxHealthCompatibilityMarker,testSfxHealthRouteAdvertisesCompatibility} from "./sfx-server-startup.test.js";
+import {testMalformedSfxPathNormalizesToWorkbench,testSfxHealthCompatibilityMarker,testSfxHealthRouteAdvertisesCompatibility} from "./sfx-server-startup.test.js";
 import {testSfxProjectVersioning} from "./sfx-project-versioning.test.js";
 import {testReaperExporter,testReaperExportApi,testReaperExportUi,testReaperPortableProject,testReaperActionCategoryUsesEventIntent,testReaperNamesWithoutExtension} from "./sfx-reaper-export.test.js";
 import {testSfxEditsWaitForExplicitPreviewUpdate,testSfxDraftRecoveryAndPreviewFailures,testReaperUiAcceptsNamesAndNeverRendersEdits,testSfxDraftCanBeDiscardedWithoutRendering,testCreativeBriefIsAuxiliaryAndSupportsExplicitReanalysis} from "./sfx-edit-preview-ui.test.js";
@@ -211,6 +211,7 @@ async function testAudioReferenceAnalysisAgentFallback() {
   assert.match(output.keepList.join("\n"), /瞬态|材质/);
 }
 
+for (const test of Object.values(await import("./sfx-contact-outcome.test.js"))) await test();
 const audioSelectionTests = await import("./sfx-audio-selection.test.js");
 for(const test of Object.values(await import("./sfx-candidate-resilience.test.js")))await test();
 audioSelectionTests.testChargeCandidateStages();
@@ -258,6 +259,9 @@ await testDistanceAnalysisAndPersistence();
 await testDistanceEditPersistence();
 await testDistanceRenderedHeadroom();
 testCharacterVocalPriority();
+testAttackPriorityOverlappingVocal();
+testLegacyAutomaticMixIsReappliedAfterRuleUpgrade();
+testBreathingDoesNotBecomeForegroundVocal();
 testBossLayerBudgetAndDenseChain();
 testWorkflowDensityReview();
 await testAutoMixFork();
@@ -312,6 +316,7 @@ await testAddDescribedEventApiLocatesAndPreservesExistingTimeline(false, "filter
 await testAddDescribedEventRejectsStaleRevision();
 testDescribedEventMixProtectsParentPlacements();
 await testDescribedEventUiIsAnAddEventMode();await testDescribedEventButtonFeedbackAndRecovery();
+testMalformedSfxPathNormalizesToWorkbench();
 testSfxHealthCompatibilityMarker();
 await testSfxHealthRouteAdvertisesCompatibility();
 await testSfxProjectVersioning();

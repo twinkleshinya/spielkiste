@@ -49,7 +49,7 @@ flowchart LR
 
 本轮验证的非敏感连接快照（2026-11-16）：只读`C:\Users\jiangxy2\.codex\config.toml`的custom provider，地址`http://127.0.0.1:15721/v1`，协议`responses`，服务端有鉴权。公司上游由本地网关转发；这里的可确认API地址是本机网关，不能据官网域名推定上游请求地址。工作台端口4320，模型请求/响应均记录`gemini-4-argon`。FFmpeg/FFprobe为本机WinGet安装的8.1.1版本。凭据不进入该文档或技能包；配置路径可由工具专用`SFX_CCSWITCH_CONFIG`覆盖。
 
-| 阶段 | reference-v6 / 1.0.13 |
+| 阶段 | reference-v6 / 1.0.14 |
 | --- | --- |
 | 模型连接 | CC Switch本地活动配置的地址/鉴权，只读；工具固定请求`gemini-4-argon`，不写全局模型 |
 | 画面采样 | 主窗口6秒/步进5.6秒、5FPS、1024px全景及模型指定角色局部复查；查漏3秒/步进2.8秒、12FPS；接触复核30FPS；按重叠窗口处理，不设视频总时长上限 |

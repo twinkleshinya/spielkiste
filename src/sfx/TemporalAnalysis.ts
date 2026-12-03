@@ -3,11 +3,12 @@ import {creativeContext,type CreativeBrief} from "./CreativeBrief.js";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { DistanceSchema, EventSchema, ImportanceSchema, Scene, SoundEvent, round } from "./models.js";
+import { ContactFields, DistanceSchema, EventSchema, ImportanceSchema, Scene, SoundEvent, round } from "./models.js";
 import { MediaSource } from "./MediaTools.js";
 import { writeJson } from "./SfxRunStore.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { trustedDistance } from "./MixPerspective.js";
+import { CONTACT_ANALYSIS_PROMPT, hitTime, isAttackEvent, isTargetReactionEvent, normalizeContactEvents } from "./ContactOutcome.js";
 
 export interface FrameDirector {
   readonly model?:string;
@@ -65,6 +66,7 @@ export function pruneUnsupportedBossAftermath(events: SoundEvent[]): SoundEvent[
 
 export function mergeWindowEvents(windows: SoundEvent[][]): SoundEvent[] {
   const result: SoundEvent[] = [];
+  const aliases = new Map<string, string>();
   for (const window of windows) {
     const matched = new Set<SoundEvent>(), additions: SoundEvent[] = [];
     for (const event of [...window].sort((a, b) => a.start - b.start)) {
@@ -78,6 +80,7 @@ export function mergeWindowEvents(windows: SoundEvent[][]): SoundEvent[] {
     }).sort((a, b) => Math.abs(a.start - event.start) - Math.abs(b.start - event.start))[0];
     if (!duplicate) additions.push(event);
     else {
+      aliases.set(event.id, duplicate.id);
       matched.add(duplicate);
       const end = Math.max(duplicate.end, event.end);
       const oldDistance=duplicate.distance,oldImportance=duplicate.importance;
@@ -93,21 +96,29 @@ export function mergeWindowEvents(windows: SoundEvent[][]): SoundEvent[] {
     }
     result.push(...additions);
   }
+  for (const event of result) if (event.sourceAttackEventId) {
+    const seen = new Set<string>();
+    while (aliases.has(event.sourceAttackEventId) && !seen.has(event.sourceAttackEventId)) {
+      seen.add(event.sourceAttackEventId);
+      event.sourceAttackEventId = aliases.get(event.sourceAttackEventId)!;
+    }
+  }
   return result.sort((a, b) => a.start - b.start);
 }
 
 const spatialShape = `"distance":{"range":"near/mid/far/unknown","confidence":0.8,"evidence":"声源远近的可见依据，不能确定时写unknown"},"importance":"key/support/detail"`;
-const eventShape = `{"start":0.0,"end":1.0,"type":"player_charge","actor":"player/boss/ui/environment","phase":"preparation/motion/contact/aftermath/sustain","description":"中文具体描述","query":"brief English filename keywords","category":"foley/impact/whoosh/ambience/music/other","confidence":0.8,"evidence":"可见画面证据，不需要推理过程",${spatialShape}}`;
+const eventShape = `{"id":"本次返回内唯一编号","start":0.0,"end":1.0,"type":"sword_hit","actor":"player","phase":"contact","description":"中文具体描述","query":"brief English filename keywords","category":"impact","confidence":0.8,"evidence":"可见画面证据，不需要推理过程","contactOutcome":"hit","targetActor":"boss","contactEvidence":"首次接触与目标受击反馈证据","contactTime":0.0,${spatialShape}}`;
 const guardrails = `每张图顶端及图片前文本都是整片 ABSOLUTE TIME，禁止相对窗口计时。只报实际可见事件，不预测窗口外的命中。持续姿势是持续事件，不是连续新攻击；没有明显身体动作的静止待机不生成前景拟音，但如果胸口/腹部有清晰起伏、呼吸或喘息可见，头发/衣物有持续动作，或待机本身是当前画面主体，必须记录为呼吸/身体细节事件，并按key/support/detail分层。抬臂、下摆、调整姿态等尚未接触地面的动作优先考虑轻微身体/布料/空气运动；没有明确材质证据时，铠甲、金属、链条、碰撞、叮当类素材只能作为低权重点缀，不能压住高权重动作；如果画面明确看到铠甲摩擦、金属接触或链条运动，则允许使用相应素材并记录可见证据。分清玩家与Boss、起手与接触、红色预警与伤害；接触取首次碰撞/闪光/破土/落地帧，不能用起手帧替代。橙色命中光不等于火焰爆炸。UI只报真实切换/反馈，不为静态HUD、伤害数字或镜头切换凭空发声；新增伤害数字配合受击反应或血条变化可以支持延迟技能命中的证据，需写明可见依据。没有可见命中证据就不报命中。可见动作逐项覆盖，包括蓄力档位、跳跃、挥刀、咆哮、捶胸、落地、地刺、受击、碎石。query匹配文件名，简短而准确，不堆无关词；cast用于施法，charge用于蓄力，swish用于挥动，impact用于实际接触。准备/抬手/收势不能匹配impact；contact表示真实接触。多次捶胸、挥击逐次分开记录，type用chest_pound/sword_swing/sword_hit/land/ground_slam等稳定名称；同一动作的跨窗type一致。category和phase只能取列举值中的一个。
 每条事件额外输出distance和importance。distance相对摄像机及画面玩家的听觉视点，只分near近景、mid中景、far远景、unknown不确定，附独立confidence和简短可见evidence；结合地面纵深、角色与玩家间距、遮挡及运动判断，不以Boss身体巨大或单帧占屏大小代替距离，更不能编造米数。按这次声音实际发声位置判断：远处怪物的吼叫/捶胸在怪物处，飞到玩家身边的石块命中/地刺破土按近处落点，不继承攻击者距离。发声位置显著变化时按真实动作阶段划分，不能把同一声反复复制；UI/配乐/环境底床记unknown，不继承Boss距离。importance按当前动作的游戏可读性选key关键预警/咆哮/蓄力/主要释放/重击与命中、support普通主体、detail细碎脚步/碎屑/衣物/尾部装饰；真实重要的落地可为key，不能把每条接触或每个Boss动作都标key。普通走路/奔跑脚步按detail，近景仅表示较近而不代表必须响亮；除非用户明确要求脚步作为叙事或玩法重点，不让普通脚步与捶地、主要命中、吼叫和预警同级。`;
 
-function parseEvents(value: unknown, duration: number, precision: number): SoundEvent[] {
+export function parseEvents(value: unknown, duration: number, precision: number): SoundEvent[] {
   const items = z.object({ events: z.array(z.unknown()).max(160) }).passthrough().parse(value).events;
+  const ids = new Map(items.flatMap(item => typeof (item as any)?.id === "string" ? [[(item as any).id as string, randomUUID()] as const] : []));
   return items.flatMap(item => {
     const raw = item as Record<string, unknown>;
     const start = round(Math.max(0, Number(raw.start))), end = round(Math.min(duration, Number(raw.end)));
     if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) return [];
-    const parsed = EventSchema.safeParse({ ...raw, id: randomUUID(), start, end, source: "vision", candidates: [], requiresHumanReview: true, timingPrecision: precision });
+    const parsed = EventSchema.safeParse({ ...raw, id: typeof raw.id === "string" ? ids.get(raw.id) : randomUUID(), sourceAttackEventId: typeof raw.sourceAttackEventId === "string" ? ids.get(raw.sourceAttackEventId) || raw.sourceAttackEventId : undefined, start, end, source: "vision", candidates: [], requiresHumanReview: true, timingPrecision: precision });
     if (!parsed.success) throw new Error(`模型事件格式无效：${parsed.error.issues.map(i => i.path.join(".")).join(", ")}`);
     return [parsed.data];
   });
@@ -117,7 +128,7 @@ function parseEvents(value: unknown, duration: number, precision: number): Sound
 export async function analyzeTemporal(video: string, duration: number, outputDir: string, media: MediaSource, director: FrameDirector, options: AnalysisOptions = {}) {
   let brief=creativeContext(options);
   const originalDirector=director;
-  if(brief)director={model:originalDirector.model,analyzeFrames:(scenes,prompt,signal)=>originalDirector.analyzeFrames(scenes,prompt+brief,signal)};
+  director={model:originalDirector.model,analyzeFrames:(scenes,prompt,signal)=>originalDirector.analyzeFrames(scenes,prompt+"\n"+CONTACT_ANALYSIS_PROMPT+brief,signal)};
   const signal = options.signal, progress = options.progress || (() => {});
   if (!media.sampleFrames) throw new Error("当前媒体工具不支持密集时间帧");
   const warnings: string[] = [];
@@ -209,23 +220,35 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       else actions = mergeWindowEvents([actions.filter(e => !result.value.replacements.includes(e.id)), result.value.events]);
     }
   }
-  const contacts = actions.filter(e => e.category === "impact" || e.phase === "contact");
+  const contacts = actions.filter(e => e.category === "impact" || e.phase === "contact" || e.contactOutcome !== undefined
+    || isAttackEvent(e) && !["preparation", "sustain"].includes(e.phase || ""));
   let refinedContacts = 0;
   for (let i = 0; i < contacts.length; i += 2) {
     const results = await Promise.allSettled(contacts.slice(i, i + 2).map(async (event, j) => {
       signal?.throwIfAborted(); progress(`Gemini 3/4：接触点复核 ${i + j + 1}/${contacts.length}（约 ${event.start} 秒）`);
-      const start = Math.max(0, event.start - .5), end = Math.min(duration, event.start + .55);
-      const region=regions.find((r:z.infer<typeof regionSchema>)=>r.actor===event.actor);
+      const attackOutcome = isAttackEvent(event) && event.phase !== "contact";
+      const contactAnchor = hitTime(event) ?? (attackOutcome ? (event.start + event.end) / 2 : event.start);
+      const start = Math.max(0, contactAnchor - .5), end = Math.min(duration, contactAnchor + .55);
+      // Target outcome needs both sides of the contact, not an attacker-only crop.
+      const region=attackOutcome || event.contactOutcome !== undefined ? undefined : regions.find((r:z.infer<typeof regionSchema>)=>r.actor===event.actor);
       const contactDir=path.join(outputDir,"frames",`contact-${i+j+1}`);
       const closeFrames = region&&media.sampleRegionFrames
         ? await media.sampleRegionFrames(video,start,end,SFX_WORKFLOW.timing.contactFps,contactDir,region,signal)
         : await media.sampleFrames!(video,start,end,SFX_WORKFLOW.timing.contactFps,contactDir,signal,1024);
-      const result = await director.analyzeFrames(closeFrames, `逐帧复核这一条接触事件：${JSON.stringify({ id: event.id, start: event.start, type: event.type, description: event.description, actor: event.actor,distance:event.distance,importance:event.importance })}。${guardrails}\n${region?'这是角色局部放大图，距离仍沿用原全景判断。':''}逐张比较最后一张悬空帧与第一张实际接触帧，在evidence写明两张时间和接触部位。阴影重叠、拳头接近地面、身体最低点或随后压实都不能替代首次接触；无法看到接触时明确visible=false，不沿用原时间猜测。\n返回JSON {"visible":true,"start":0.0,"end":0.0,"confidence":0.8,"evidence":"中文说明最后悬空与首次实际接触/地面破裂/命中闪光证据",${spatialShape}}。如没有看到这条接触，visible=false；不要替换成另一角色的动作。start/end整片绝对时间，精确按画面标签，end>start。`, signal);
-      const review = z.object({ visible: z.boolean(), start: z.number().finite().optional(), end: z.number().finite().optional(), confidence: z.number().min(0).max(1).optional(), evidence: z.string().max(2000),distance:DistanceSchema.optional(),importance:ImportanceSchema.optional() }).parse(result);
+      const result = await director.analyzeFrames(closeFrames, `逐帧复核这一条接触事件：${JSON.stringify({ id: event.id, start: event.start, end:event.end,type: event.type, description: event.description, actor: event.actor,distance:event.distance,importance:event.importance,contactOutcome:event.contactOutcome,targetActor:event.targetActor,contactTime:event.contactTime })}。${guardrails}\n${region?'这是角色局部放大图，距离仍沿用原全景判断。':''}逐张比较最后一张悬空帧与第一张实际接触帧，在evidence写明两张时间和接触部位。阴影重叠、拳头接近地面、身体最低点或随后压实都不能替代首次接触；无法看到接触时明确visible=false，不沿用原时间猜测。\n返回JSON {"visible":true,"start":0.0,"end":0.0,"confidence":0.8,"evidence":"中文说明最后悬空与首次实际接触/地面破裂/命中闪光证据",${spatialShape}}。攻击结果另返回contactOutcome=hit/miss/uncertain，命中时返回targetActor与targetDistance，contactTime取start；环境接触不填这些角色命中字段。没有看到接触时visible=false；明确挥空写miss，遮挡无法判断写uncertain。不要替换成另一角色的动作。start/end整片绝对时间，精确按画面标签，end>start。`, signal);
+      const review = z.object({ visible: z.boolean(), start: z.number().finite().optional(), end: z.number().finite().optional(), confidence: z.number().min(0).max(1).optional(), evidence: z.string().max(2000),distance:DistanceSchema.optional(),importance:ImportanceSchema.optional(), ...ContactFields }).parse(result);
       await writeJson(path.join(outputDir, `analysis-contact-${i + j + 1}.json`), { eventId: event.id, originalStart: event.start, review });
-      if (!review.visible) { event.confidence = Math.min(event.confidence, .35); event.evidence = `密集帧未确认接触：${review.evidence}`; return; }
+      if (!review.visible) { event.confidence = Math.min(event.confidence, .35); event.evidence = `密集帧未确认接触：${review.evidence}`; if (event.contactOutcome !== undefined || isAttackEvent(event)) { event.contactOutcome = review.contactOutcome === "miss" ? "miss" : "uncertain"; event.contactEvidence = review.evidence; } return; }
       if (review.start === undefined || review.start < start || review.start > end || review.end === undefined || review.end <= review.start) throw new Error("接触点复核返回了窗口外时间");
-      event.start = round(review.start); event.end = round(Math.min(duration, Math.max(review.end, event.start + .05)));
+      const motion = ["motion", "preparation", "sustain"].includes(event.phase || "") && !isTargetReactionEvent(event);
+      if (!motion) { event.start = round(review.start); event.end = round(Math.min(duration, Math.max(review.end, event.start + .05))); }
+      if (event.contactOutcome !== undefined || review.contactOutcome !== undefined) {
+        event.contactTime = round(review.start);
+        event.contactOutcome = review.contactOutcome || event.contactOutcome;
+        event.targetActor = review.targetActor || event.targetActor;
+        event.contactEvidence = review.contactEvidence || review.evidence;
+        if (review.targetDistance) event.targetDistance = review.targetDistance;
+      }
       event.confidence = Math.min(event.confidence, review.confidence ?? event.confidence); event.evidence = review.evidence; event.timingPrecision = 1 / 30;
       if(review.distance)event.distance=review.distance;
       if(review.importance)event.importance=review.importance;
@@ -236,7 +259,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     }
   }
   signal?.throwIfAborted(); progress("Gemini 4/4：合并跨段事件、整理音乐点位与画面证据");
-  let events = mergeWindowEvents([overviewEvents, actions]);
+  let events = normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
   let descriptionReview:import('./CreativeBrief.js').DescriptionReview|undefined;
   if(descriptionConstraints){
     const reviewed:SoundEvent[][]=[],missing:Array<{requirementId:string;reason:string}>=[];
@@ -248,7 +271,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       if(result.repairCount)warnings.push(`描述逐项复核 ${start}–${end} 秒：首次返回未通过校验，已重新审核该窗口并通过；未放宽描述范围。`);
       reviewed.push(result.events);missing.push(...result.missing);
     }
-    events=mergeWindowEvents(reviewed);
+    events=normalizeContactEvents(mergeWindowEvents(reviewed), duration, { synthesize: false });
     descriptionReview={constraints:descriptionConstraints,requirements:descriptionConstraints.requirements.filter(r=>r.requiresSound).map(r=>{
       const matches=events.filter(e=>e.descriptionRequirementIds?.includes(r.id));
       return {...r,eventIds:matches.map(e=>e.id),status:matches.length?'located' as const:'not-visible' as const,reason:matches.length?'Gemini 已按画面定位':missing.filter(m=>m.requirementId===r.id).map(m=>m.reason).join('；')||'未确认对应画面动作，请检查说明或补充定位'};
@@ -258,7 +281,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   }
   events = pruneUnsupportedBossAftermath(events);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, workflow: "overview-window-focus-audit-dense-contact-v4", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: windows.length, refinedContacts, timingNote: `动作按5 FPS、全景宽${SFX_WORKFLOW.timing.frameWidth}px分析，完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, workflow: "overview-window-focus-audit-dense-contact-target-hit-v5", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: windows.length, refinedContacts, timingNote: `动作按5 FPS、全景宽${SFX_WORKFLOW.timing.frameWidth}px分析，完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核，确认角色命中后单列目标受击；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events });
   return { events, scenes: overviewFrames, warnings, report };
 }

@@ -1,6 +1,6 @@
 /** Maintained reference-v6 method. These values are executed, snapshotted and shown in the workbench. */
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.0.13", name: "⑥版标准音效流程", model: "gemini-4-argon",
+  id: "reference-v6", version: "1.0.14", name: "⑥版标准音效流程", model: "gemini-4-argon",
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain

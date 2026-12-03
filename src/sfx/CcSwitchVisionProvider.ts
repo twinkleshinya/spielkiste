@@ -9,6 +9,7 @@ import { DescribedEventsResultSchema, EventTimingResultSchema } from "./EventTim
 import { AiConfigService, readCcSwitchConfigFile, type AiReasoningEffort } from "./SfxAiConfig.js";
 import {assertProjectExternalProcessingAllowed,type CreativeBrief} from './CreativeBrief.js';
 import {frameEvidence,withOutboundData} from './DataBoundary.js';
+import {CONTACT_ANALYSIS_PROMPT} from "./ContactOutcome.js";
 
 export type CcSwitchConfig = { baseUrl: string; model: string; wireApi: "responses" | "chat_completions"; bearer?: string; reasoningEffort?: AiReasoningEffort };
 
@@ -53,9 +54,10 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const available = scenes.filter(scene => scene.thumbnail).slice(0, 48);
     if (!available.length) throw new Error("CC Switch 没有可分析的关键帧");
     const prompt = `你是 Gemini 视频音效分析器。下面是按时间顺序抽取的密集关键帧，每张图片对应一个时间范围：${JSON.stringify(available.map(scene => ({ start: scene.start, end: scene.end })))}。
-请识别画面中每一个可见动作和声音事件，给出落在对应时间范围内的时间点。每个动作按需要拆成 preparation（准备/蓄力）、motion（挥动/移动/飞行）、contact（命中/落地/砸地）和 aftermath（余波/碎屑/燃烧）阶段；不要因为镜头切换本身添加声音。
-只返回 JSON：{"events":[{"start":0.0,"end":1.0,"type":"sword_swing","description":"人物挥动长剑","query":"sword swing whoosh","category":"whoosh","confidence":0.8}]}。
-description 使用中文，query 使用简短英文文件名关键词，category 只能是 foley/impact/whoosh/ambience/other，最多 120 个事件；即使置信度较低但动作可见也要保留，时间精确到 0.01 秒。`;
+请识别画面中每一个可见动作和声音事件，给出落在对应时间范围内的时间点。攻击动作与命中结果必须分开判断：preparation/motion只表示攻击者动作，contact只表示首次实际接触。只有看到攻击者与目标接触并且目标出现受击动画、后仰、闪光或伤害反馈时，才填写 contactOutcome="hit"、targetActor、contactEvidence 和 contactTime；命中事件还必须生成一个独立的目标受击事件，actor 使用受击目标，sourceAttackEventId 指向攻击事件。挥空填写 contactOutcome="miss"，不要生成受击事件；遮挡或证据不足填写 "uncertain" 并保留人工复核。地面/墙面/落地接触不等于角色受击。
+只返回 JSON：{"events":[{"start":0.0,"end":1.0,"type":"sword_swing","description":"人物挥动长剑","query":"sword swing whoosh","category":"whoosh","confidence":0.8,"contactOutcome":"miss"},{"start":1.2,"end":1.4,"type":"boss_hit_react","actor":"boss","phase":"contact","description":"Boss受到攻击后仰","query":"boss body hit reaction","category":"impact","confidence":0.9,"sourceAttackEventId":"攻击事件ID"}]}。
+description 使用中文，query 使用简短英文文件名关键词，category 只能是 foley/impact/whoosh/ambience/other，最多 120 个事件；即使置信度较低但动作可见也要保留，时间精确到 0.01 秒。
+${CONTACT_ANALYSIS_PROMPT}`;
     const text = await this.requestFrames(config,available,prompt,signal);
     const parsed = z.object({ events: z.array(VisionEventSchema).max(120) }).parse(JSON.parse(stripJsonFence(text)));
     return parsed.events;

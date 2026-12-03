@@ -30,6 +30,12 @@ export const LayerRoleSchema = z.enum(["ambience", "music", "foley", "impact", "
 export const MusicStageSchema = z.enum(["enter", "build", "climax", "release", "exit"]);
 export const DistanceSchema = z.object({range:z.enum(["near","mid","far","unknown"]),confidence:z.number().min(0).max(1),evidence:z.string().max(2000)});
 export const ImportanceSchema = z.enum(["key","support","detail"]);
+export const ContactOutcomeSchema = z.enum(["hit", "miss", "uncertain"]);
+export const ContactFields = {
+  contactOutcome: ContactOutcomeSchema.optional(), targetActor: z.string().trim().max(200).optional(),
+  contactEvidence: z.string().max(2000).optional(), contactTime: z.number().finite().nonnegative().optional(),
+  sourceAttackEventId: z.string().optional(), targetDistance: DistanceSchema.optional()
+};
 export const PerspectiveSchema = z.object({version:z.literal(1),range:DistanceSchema.shape.range,importance:ImportanceSchema,
   basis:z.enum(["visual","unknown","exempt"]),distanceGainDb:z.number().finite().min(-24).max(0)});
 export const SoundLayerSchema = z.object({
@@ -48,7 +54,8 @@ export const EventSchema = z.object({
   layers: z.array(SoundLayerSchema).optional(), actor: z.string().max(200).optional(), phase: z.string().max(100).optional(),
   evidence: z.string().max(2000).optional(), timingPrecision: z.number().positive().optional(),
   musicStage: MusicStageSchema.optional(), intensity: z.number().min(0).max(1).optional(),
-  distance: DistanceSchema.optional(), importance: ImportanceSchema.optional(), descriptionAllowed:z.boolean().optional(),descriptionRequirementIds:z.array(z.string()).optional()
+  distance: DistanceSchema.optional(), importance: ImportanceSchema.optional(), descriptionAllowed:z.boolean().optional(),descriptionRequirementIds:z.array(z.string()).optional(),
+  ...ContactFields
 }).refine(v => v.end > v.start, "事件结束时间必须大于开始时间");
 export type SoundEvent = z.infer<typeof EventSchema>;
 export const PlacementSchema = z.object({

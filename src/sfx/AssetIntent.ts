@@ -8,6 +8,26 @@ export function isChargeSustain(event: Pick<SoundEvent, "type" | "query" | "phas
 }
 export function isLoopAsset(asset: Pick<AudioAsset, "fileName">) { return token(asset.fileName, "loop|hold|sustain") || /循环|持续/.test(asset.fileName); }
 
+/**
+ * A recording with a `vo_` prefix is not automatically a foreground vocal.
+ * Idle/breathing recordings stay in the detail hierarchy unless the event
+ * explicitly describes a roar, growl, grunt or scream.
+ */
+export function isBreathingEvent(
+  event: Pick<SoundEvent, "category"> & Partial<Pick<SoundEvent, "type" | "query" | "description" | "phase">>,
+  asset?: Pick<AudioAsset, "fileName">
+) {
+  if (["music", "ambience"].includes(event.category)) return false;
+  const text = [event.type, event.phase, event.query, event.description, asset?.fileName].filter(Boolean).join(" ");
+  const actionText = [event.type, event.phase, event.description, asset?.fileName].filter(Boolean).join(" ");
+  const breathing = /(?:^|[^a-z])(?:breath|breathing|inhale|exhale|idle)(?:[^a-z]|$)|呼吸|喘息|待机呼吸/i.test(text);
+  // Query strings are retrieval hints and may contain a broad word such as
+  // "grunt". Only visible event text or the selected recording can promote a
+  // breathing cue to an explicit roar/growl/grunt/scream.
+  const explicitVocal = /roar|growl|grunt|scream|吼叫|咆哮|怒吼|嘶吼/i.test(actionText);
+  return breathing && !explicitVocal;
+}
+
 /** A held pose with no visible motion is not a foreground sound event by itself. */
 export function isStaticIdleEvent(event: IntentEvent) {
   if (["music", "ambience"].includes(event.category)) return false;

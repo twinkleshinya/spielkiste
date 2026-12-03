@@ -1,6 +1,6 @@
 import { isNonSkillSceneContext, projectRecipeTargetLevel, resolveProjectRecipe } from "./ProjectStyleRecipe.js";
 import type { AudioAsset, SfxRun, SoundEvent, SoundPlacement } from "./models.js";
-import { isChargeSustain, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
+import { isBreathingEvent, isChargeSustain, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { round } from "./models.js";
 import { edgeFades, planSourceEdit, isCharacterVocal } from "./ClipEdit.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
@@ -8,7 +8,37 @@ import { isOrdinaryFootstep, mixImportance, planFootstepGain, planPerspective, p
 export { isCharacterVocal } from "./ClipEdit.js";
 
 export type DuckWindow = { start: number; full: number; hold: number; end: number };
+const PRIMARY_ACTION_GAP_DB = 8;
+const CURRENT_MIX_RULES_WORKFLOW = "sound-aware-distance-priority-duck-v5";
+
+/**
+ * Older automatic mixes were written before attack priority and breathing
+ * suppression were applied. They may be safely recalculated because the
+ * timeline, selected source, source range and fades remain independent data.
+ * A manual edit clears mixReport, so it is never silently overwritten here.
+ */
+export function shouldReapplySavedMixRules(run: Pick<SfxRun, "mixReport">) {
+  const workflow = run.mixReport?.workflow;
+  return workflow === "sound-aware-distance-priority-duck-v4"
+    || workflow === "project-recipe-distance-priority-duck-v4";
+}
+function isBreathingDetail(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName">) {
+  if (!event || ["music", "ambience"].includes(p.category) || event.importance === "key") return false;
+  return isBreathingEvent(event, asset);
+}
 type MixInput = Pick<SfxRun, "duration" | "events" | "assets" | "placements" | "musicEnabled" | "audioOutputMode"> & Partial<Pick<SfxRun, "styleProfile" | "referenceStyles" | "videoDescription" | "soundRequirements">>;
+/**
+ * A primary action is the sound the player must read first at an overlap.
+ * Vocal reactions remain foreground when they are alone, but yield to a
+ * visible attack/contact so a loud roar cannot mask the hit that caused it.
+ */
+export function isPrimaryAction(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName">) {
+  if (!event || ["music", "ambience"].includes(p.category) || isCharacterVocal(event, p, asset) || isOrdinaryFootstep(event, asset)) return false;
+  if (p.role === "impact" || p.category === "impact") return true;
+  const text = [event.type, event.phase, event.query, event.description].join(" ");
+  if (event.phase === "contact" && event.importance !== "detail" && !/ui|hud/i.test(text)) return true;
+  return event.importance !== "detail" && /attack|strike|slash|impact|hit|slam|smash|release|cast|重劈|劈砍|斩击|命中|重击|捶地|砸地|释放|接触/i.test(text);
+}
 export function isForeground(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName">) {
   if (["music","ambience"].includes(p.category) || mixImportance(event,p,asset)==="detail") return false;
   return mixImportance(event,p,asset)==="key" || p.role === "impact" || event?.phase === "contact" && p.category === "impact";
@@ -21,6 +51,7 @@ function targetLevel(event: SoundEvent | undefined, p: SoundPlacement, asset?: P
   const levels=SFX_WORKFLOW.mix.levels;
   if (p.category === "music") return levels.musicBase + (event?.intensity ?? .5) * levels.musicIntensity;
   if (p.category === "ambience") return levels.ambience;
+  if (isBreathingDetail(event, p, asset)) return -44;
   if (isOrdinaryFootstep(event,asset)) return SFX_WORKFLOW.mix.footsteps.targetRmsDb;
   if (mixImportance(event,p,asset)==="detail") return levels.detail;
   if (isCharacterVocal(event, p, asset)) return levels.vocal;
@@ -62,7 +93,11 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;
     const gain = footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
     const peakCeiling = footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : isForeground(event, p, a) ? -6 : -11;
-    const baseGain=Math.max(-60, Math.min(6, gain, peakCeiling - (a.peakDb ?? 0)));
+    // For measured breathing/idle recordings, use a conservative detail cap
+    // even when the saved event's old `importance` or source level would
+    // otherwise preserve a foreground gain.
+    const breathingDetailCap = isBreathingEvent(event, a) ? -12 : 6;
+    const baseGain=Math.max(-60, Math.min(breathingDetailCap, gain, peakCeiling - (a.peakDb ?? 0)));
     const perspective=planPerspective(event,p,a);
     p.gainDb = round(Math.max(-60,baseGain+perspective.distanceGainDb));
     if(footstepPlan) p.mixEvidence={...footstepPlan.evidence,appliedGainDb:p.gainDb,
@@ -73,6 +108,22 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     if(!options.preserveSourceEdits && !preservePlacement)Object.assign(p, edgeFades(p.duration, p.sourceOffset+p.duration < (a.duration ?? Infinity)-.001, p.fadeIn, p.fadeOut));
   }
   const foreground = placements.filter(p => audible(p) && isForeground(events.get(p.eventId), p, assets.get(p.assetId)));
+  const primary = placements.filter(p => audible(p) && isPrimaryAction(events.get(p.eventId), p, assets.get(p.assetId)));
+  // When a vocal reaction overlaps a visible attack, keep the attack above it
+  // even if both source files were normalized to a similar RMS. This is a
+  // bounded correction and does not affect isolated vocal performances.
+  for (const p of placements.filter(p => audible(p) && !p.locked && !events.get(p.eventId)?.locked && !options.preservePlacementIds?.has(p.id) && !isPrimaryAction(events.get(p.eventId), p, assets.get(p.assetId)))) {
+    const event = events.get(p.eventId), asset = assets.get(p.assetId);
+    if (!event || !asset || !isCharacterVocal(event, p, asset) || asset.rmsDb === undefined) continue;
+    const overlapping = primary.filter(main => main.start < p.start + p.duration && main.start + main.duration > p.start);
+    if (!overlapping.length) continue;
+    const strongest = Math.max(...overlapping.map(main => {
+      const mainAsset = assets.get(main.assetId);
+      return (mainAsset?.rmsDb ?? -24) + main.gainDb;
+    }));
+    const desired = strongest - PRIMARY_ACTION_GAP_DB;
+    if (asset.rmsDb + p.gainDb > desired) p.gainDb = round(Math.max(-60, p.gainDb + desired - (asset.rmsDb + p.gainDb)));
+  }
   // Preserve each action, but lower secondary detail during crowded main contacts.
   for (const p of placements.filter(p => audible(p) && !p.locked && !events.get(p.eventId)?.locked && !options.preservePlacementIds?.has(p.id) && !["music", "ambience"].includes(p.category) && !isForeground(events.get(p.eventId), p, assets.get(p.assetId)))) {
     const count = foreground.filter(main => main.start < p.start + p.duration && main.start + Math.min(main.duration, .5) > p.start).length;
@@ -90,6 +141,12 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     if (last && w.start <= last.hold + .08) { last.hold = Math.max(last.hold, w.hold); last.end = Math.max(last.end, w.end); }
     else ducks.push(w);
   }
+  const primaryDucks: DuckWindow[] = primary.map(p => ({
+    start: Math.max(0, p.start - SFX_WORKFLOW.mix.duck.attackSeconds),
+    full: p.start,
+    hold: Math.min(run.duration, p.start + Math.min(p.duration, .4) + SFX_WORKFLOW.mix.duck.holdSeconds),
+    end: Math.min(run.duration, p.start + Math.min(p.duration, .4) + SFX_WORKFLOW.mix.duck.releaseSeconds)
+  })).sort((a,b) => a.start - b.start);
   let peakConcurrency = 0;
   for (const time of placements.filter(audible).flatMap(p => [p.start, p.start + .01])) {
     peakConcurrency = Math.max(peakConcurrency, placements.filter(p => audible(p) && !["music","ambience"].includes(p.category) && p.start <= time && p.start + p.duration > time).length);
@@ -98,7 +155,7 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
   const footstepEvidence=placements.filter(p=>audible(p)&&p.mixEvidence);
   const baseTargetLufs = recipe ? (nonSkillScene ? recipe.inGameMix.integratedLufs : recipe.skillShowcaseMix.integratedLufs) : SFX_WORKFLOW.mix.targetLufs;
   const baseTruePeakDb = recipe ? (nonSkillScene ? recipe.inGameMix.truePeakDbfs : recipe.skillShowcaseMix.truePeakDbfs) : SFX_WORKFLOW.mix.truePeakDb;
-  return { placements, ducks, report: { workflow: recipe ? "project-recipe-distance-priority-duck-v5" : "sound-aware-distance-priority-duck-v4", extendedTails, naturalTailClips,
+  return { placements, ducks, primaryDucks, report: { workflow: recipe ? "project-recipe-distance-priority-duck-v5" : CURRENT_MIX_RULES_WORKFLOW, extendedTails, naturalTailClips,
     adjustedClips: placements.filter(p => p.gainDb !== original.get(p.id)?.gainDb || p.duration !== original.get(p.id)?.duration).length,
     peakConcurrency, duckWindows: ducks.length, targetLufs: round(baseTargetLufs+perspective.energyReserveDb), truePeakDb: baseTruePeakDb,
     footsteps:{measured:footstepEvidence.filter(p=>p.mixEvidence?.fallback===false).length,maxBoostLimited:footstepEvidence.filter(p=>p.mixEvidence?.maxBoostLimited).length,peakLimited:footstepEvidence.filter(p=>p.mixEvidence?.peakLimited).length,fallback:footstepEvidence.filter(p=>p.mixEvidence?.fallback).length}, perspective } };

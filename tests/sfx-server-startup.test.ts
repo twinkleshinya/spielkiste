@@ -1,7 +1,15 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import { SFX_API_VERSION, SFX_REQUIRED_CAPABILITIES, isCurrentSfxHealth } from "../src/ui/SfxServerCompatibility.js";
+import { normalizeUiPath } from "../src/ui/UiPath.js";
 import { handleSfxRequest } from "../src/ui/sfx-routes.js";
+
+export function testMalformedSfxPathNormalizesToWorkbench() {
+  assert.equal(normalizeUiPath("/sfx%60"), "/sfx");
+  assert.equal(normalizeUiPath("/sfx`"), "/sfx");
+  assert.equal(normalizeUiPath("/sfx"), "/sfx");
+  assert.equal(normalizeUiPath("/api/sfx/health"), "/api/sfx/health");
+}
 
 export function testSfxHealthCompatibilityMarker() {
   assert.ok(SFX_API_VERSION.length > 0);
@@ -10,6 +18,7 @@ export function testSfxHealthCompatibilityMarker() {
   assert.equal(isCurrentSfxHealth(current), true);
   assert.equal(isCurrentSfxHealth({ ...current, apiVersion: "old" }), false);
   assert.equal(isCurrentSfxHealth({ ...current, capabilities: ["quick-edit"] }), false);
+  assert.equal(isCurrentSfxHealth({ ...current, capabilities: SFX_REQUIRED_CAPABILITIES.filter(capability => capability !== "attack-contact-target-reaction") }), false, "old servers without attack hit coverage must be refreshed");
   assert.equal(isCurrentSfxHealth({ ...current, capabilities: SFX_REQUIRED_CAPABILITIES.filter(capability => capability !== ("private-project-local-audio" as string)) }), false, "old servers without the local private-audio boundary must not be reused");
   assert.equal(isCurrentSfxHealth({}), false);
 }

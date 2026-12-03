@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { SoundEvent, SoundLayer } from "./models.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { isTargetReactionEvent } from "./ContactOutcome.js";
 
 export class LayerPlanner {
   planLayers(event: SoundEvent): SoundLayer[] {
     if (event.layers?.length) return event.layers;
     const query = event.query || event.description;
     const text = `${event.type} ${event.description} ${query}`;
+    if (isTargetReactionEvent(event)) return [{ id: randomUUID(), role: "impact", query, offset: 0, candidates: [] }];
     const boss = event.actor === "boss" || /ape|gorilla|猩猩|巨猿|boss/i.test(text);
     const modestContact = /land|foot|(?:^|_)step(?:_|$)|chest.?pound|chest.?beat/.test(event.type) || event.intensity !== undefined && event.intensity < .5;
     if (event.category === "impact" && modestContact) return [{ id: randomUUID(), role: "impact", query, offset: 0, candidates: [] }];

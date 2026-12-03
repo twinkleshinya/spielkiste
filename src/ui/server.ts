@@ -8,6 +8,7 @@ import { OrchestratorAgent } from "../orchestrator/OrchestratorAgent.js";
 import { ProjectConfig } from "../schemas/index.js";
 import { SfxService } from "../sfx/SfxService.js";
 import { handleSfxRequest } from "./sfx-routes.js";
+import { normalizeUiPath } from "./UiPath.js";
 
 const PORT = Number(process.env.PORT ?? 4317);
 const PUBLIC_DIR = appResource("src", "ui", "public");
@@ -44,6 +45,13 @@ const server = http.createServer(async (req, res) => {
     const host=req.headers.host||'';
     if(!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)||req.headers.origin&&req.headers.origin!==`http://${host}`||req.headers['sec-fetch-site']==='cross-site')return sendJson(res,{error:'仅允许本机同源访问'},403);
     const url = new URL(req.url ?? "/", `http://${req.headers.host}`);
+    const normalizedPath = normalizeUiPath(url.pathname);
+    if (normalizedPath !== url.pathname) {
+      url.pathname = normalizedPath;
+      res.writeHead(302, { location: `${url.pathname}${url.search}`, "cache-control": "no-store" });
+      res.end();
+      return;
+    }
     if (await handleSfxRequest(req, res, url, sfxService)) return;
     if (req.method === "POST" && url.pathname === "/api/upload-session") {
       const body = (await readJsonBody(req)) as { targetRoot?: string; parentRoot?: string; folderName?: string };

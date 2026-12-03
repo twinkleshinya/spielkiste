@@ -4,6 +4,7 @@ import {isCharacterVocal} from "./ClipEdit.js";
 import {similarRecordings} from "./CandidateDiversity.js";
 import {SFX_WORKFLOW,WORKFLOW_STAGES} from "./WorkflowPolicy.js";
 import {chargeContinuityAdvice} from "./SoundIntentReview.js";
+import {hitTime, isConfirmedHit, isTargetReactionEvent, isUncertainContact} from "./ContactOutcome.js";
 
 type Check={id:string;status:"pass"|"review"|"fail";detail:string;count?:number};
 export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?:unknown;requests?:{phase:string;requestedModel:string;returnedModel?:string;status:number|null}[]}) {
@@ -41,6 +42,16 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
   const fallbackEvents=[...new Set(run.selectionReport?.decisions.filter(d=>d.basis==="fallback").flatMap(d=>d.eventIds)||[])].map(id=>events.get(id)).filter((e):e is NonNullable<typeof e>=>Boolean(e));
   const described=run.analysisReport?.descriptionReview;
   const descriptionGaps=described?.requirements.filter(r=>r.status!=='located'||!r.eventIds.length||r.eventIds.some(id=>!covered.has(id)));
+  const contactEvents=run.audioOutputMode==="music"?[]:run.events.filter(e=>!e.muted&&e.descriptionAllowed!==false);
+  const confirmedHits=contactEvents.filter(isConfirmedHit);
+  const uncertainContacts=contactEvents.filter(isUncertainContact);
+  const targetReactions=contactEvents.filter(e=>isTargetReactionEvent(e)&&Boolean(e.sourceAttackEventId));
+  const missingReactions=confirmedHits.filter(attack=>{
+    return !targetReactions.some(candidate=>candidate.sourceAttackEventId===attack.id&&candidate.actor===attack.targetActor
+      && enabled.some(p=>p.eventId===candidate.id&&Math.abs(p.start-hitTime(attack)!)<=.1));
+  });
+  const reactionCandidateGaps=missingReactions.filter(attack=>!targetReactions.some(event=>event.sourceAttackEventId===attack.id
+    && (event.layers?.length?event.layers.some(layer=>layer.candidates.length):event.candidates.length)));
   const checks:Check[]=[
     ...(described?[{id:'description-coverage',status:descriptionGaps?.length?'review' as const:'pass' as const,count:descriptionGaps?.length||0,detail:descriptionGaps?.length?`描述要求未完整配声：${descriptionGaps.map(r=>r.text).join('；')}`:`描述要求 ${described.requirements.length} 项均有对应点位和启用贴片；声音范围已复核，仍需试听确认`}]:[]),
     ...(run.status==="failed"?[{id:"execution",status:"fail" as const,detail:`生成失败：${run.error||run.progress||"任务未完成"}`}]:[]),
@@ -52,6 +63,8 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     {id:"fades",status:fades.length?fades.every(p=>p.locked||events.get(p.eventId)?.locked)?"review":"fail":"pass",count:fades.length,detail:fades.length?"部分贴片无有效淡入淡出（锁定项保留人工设置）":"启用贴片均有有效淡入淡出"},
     {id:"diversity",status:duplicates||unmeasured?"review":"pass",count:duplicates,detail:`${layers} 层、${alternativeCount} 个额外备选；${duplicates} 对近似，${unmeasured} 份未完成声学测量`},
     {id:"coverage",status:gaps.length||!action.length?"review":"pass",count:gaps.length,detail:`${action.length-gaps.length}/${action.length} 个已列动作有贴片；覆盖不等于全部动作识别正确`},
+    {id:"hit-reaction-coverage",status:missingReactions.length||uncertainContacts.length?"review":"pass",count:missingReactions.length+uncertainContacts.length,
+      detail:run.audioOutputMode==="music"?"仅音乐模式，无角色受击制作要求":`${confirmedHits.length?`确认命中 ${confirmedHits.length} 次；已配目标受击 ${confirmedHits.length-missingReactions.length}/${confirmedHits.length} 次${missingReactions.length?`；缺少或未对齐受击贴片：${missingReactions.map(e=>e.description).join("；")}`:""}${reactionCandidateGaps.length?`；其中 ${reactionCandidateGaps.length} 次无可用受击候选`:""}`:"未确认角色命中；挥空不自动添加受击声"}${uncertainContacts.length?`；${uncertainContacts.length} 次接触不确定，需人工复核`:""}`},
     {id:"music-ambience",status:run.events.some(e=>!e.muted&&(e.category==="music"&&!covered.has(e.id)&&run.musicEnabled!==false||e.category==="ambience"&&!covered.has(e.id)))?"review":"pass",detail:`已列音乐 ${run.events.filter(e=>e.category==="music").length} 段、环境 ${run.events.filter(e=>e.category==="ambience").length} 段；所列段落缺素材时保留复核，不强加没有画面依据的声音`},
     {id:"selection",status:selectionOk?"pass":"review",count:localSelection?run.selectionReport?.pendingAuditionLayers:run.selectionReport?.fallbackLayers,detail:localSelection?`本地选材 ${run.selectionReport?.selectedLayers||0} 层，未调用 Gemini 试听；保留差异备选，需人工试听确认`:selectionOk?`Gemini 已完成${run.selectionReport?.scope==="selective"?"关键与疑难":"报告所列"}候选判断；其他动作保留本地规则选材`:`候选判断未完整完成${fallbackEvents.length?`：${fallbackEvents.slice(0,5).map(e=>`${e.start.toFixed(2)}秒 ${e.description}`).join("；")}`:"，请查看回退/缺失依据"}`},
     {id:"source-review",status:vocalPending.length?"review":"pass",count:vocalPending.length,detail:localSource?`源音频在本机有界裁剪 ${run.sourceReview?.reviewed||0} 条，带短淡入淡出；未提交云端试听，需复核完整声体与尾音`:vocal.length?`${vocal.length-vocalPending.length}/${vocal.length} 个未锁定发声或接触片段有 Gemini 源音频剪辑依据`:"无需要复核的未锁定发声或接触片段"},
@@ -75,6 +88,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     stages:WORKFLOW_STAGES.map(s=>({...s,status:stageStatus(s.id)})),
     quality:{status:checks.some(c=>c.status==="fail")?"failed":checks.some(c=>c.status==="review")?"needs-review":"checks-passed",checks,
       subjective:"自动检查通过不代表最终听感已验收。需试听预警、蓄力、吼叫、接触、UI、音乐以及裁剪边缘。"},
-    counts:{events:run.events.length,mutedEvents:mutedEvents.length,placements:enabled.length,layers,alternativeCount,comparedPairs:pairs},
+    contactAnalysis:confirmedHits.map(attack=>({attackEventId:attack.id,actor:attack.actor,targetActor:attack.targetActor,contactTime:hitTime(attack),evidence:attack.contactEvidence||attack.evidence,reactionEventIds:targetReactions.filter(e=>e.sourceAttackEventId===attack.id).map(e=>e.id),covered:!missingReactions.includes(attack)})),
+    counts:{events:run.events.length,mutedEvents:mutedEvents.length,placements:enabled.length,layers,alternativeCount,comparedPairs:pairs,confirmedHits:confirmedHits.length,coveredHitReactions:confirmedHits.length-missingReactions.length,uncertainContacts:uncertainContacts.length},
     artifacts:{video:"preview.mp4",audio:"preview.wav",editable:"placements.json",csv:"placements.csv",timing:"analysis-review.json",selection:"selection-report.json",source:"source-edit-report.json",mix:"mix-report.json",usage:"usage-report.json",dataBoundary:"data-boundary-report.json"}};
 }

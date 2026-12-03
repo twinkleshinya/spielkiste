@@ -10,6 +10,7 @@ export const SFX_REQUIRED_CAPABILITIES = [
   "task-pause-resume-terminate",
   "bounded-creative-context",
   "supplement-scoped-requirements-and-coverage",
+  "attack-contact-target-reaction",
   "add-described-event",
   "described-event-inline-feedback",
   "generation-without-fixed-deadlines",

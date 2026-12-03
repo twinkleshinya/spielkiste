@@ -40,7 +40,7 @@ function makeAsset(file: string) {
   };
 }
 
-export async function testAddDescribedEventApiLocatesAndPreservesExistingTimeline(simulateLongWait = false, scenario?: "scoped" | "missing" | "filtered") {
+export async function testAddDescribedEventApiLocatesAndPreservesExistingTimeline(simulateLongWait = false, scenario?: "scoped" | "missing" | "filtered" | "confirmed-hit") {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-described-event-"));
   const video = path.join(root, "source.mp4");
   const audio = path.join(root, "gorilla_bite.wav");
@@ -82,7 +82,7 @@ export async function testAddDescribedEventApiLocatesAndPreservesExistingTimelin
     sampleFrames: async (_file: string, start: number, end: number) => [{ start, end, thumbnail: "fixture.jpg" }]
   };
   const fakeTimingProvider = {
-    locateEvents: async (_frames:any, _prompt:any, signal?:AbortSignal) => { if(simulateLongWait){mock.timers.tick(65*60000); const aborted=signal?.aborted; mock.timers.reset(); assert.equal(aborted,false,"processing past 65 minutes must remain active");} return ({ events: [{ start: 1, end: 2, type: "monster_bite", description: "猩猩张嘴啃咬角色", query: "gorilla bite jaw attack", category: "impact", confidence: .86, evidence: "看到猩猩张嘴接触角色", actor: "boss", phase: "contact" }] });},
+    locateEvents: async (_frames:any, _prompt:any, signal?:AbortSignal) => { if(simulateLongWait){mock.timers.tick(65*60000); const aborted=signal?.aborted; mock.timers.reset(); assert.equal(aborted,false,"processing past 65 minutes must remain active");} return ({ events: [{ start: 1, end: 2, type: "monster_bite", description: "猩猩张嘴啃咬角色", query: "gorilla bite jaw attack", category: "impact", confidence: .86, evidence: "看到猩猩张嘴接触角色", actor: "boss", phase: "contact",...(scenario==="confirmed-hit"?{contactOutcome:"hit",targetActor:"player",contactTime:1.5,contactEvidence:"牙齿接触玩家，玩家受击"}:{}) }] });},
     locateEvent: async () => ({ start: 1.25, end: 1.75, confidence: .95, evidence: "逐帧看到牙齿接触角色", timingPrecision: .033 })
   };
   const fakeSelector = {
@@ -131,7 +131,7 @@ export async function testAddDescribedEventApiLocatesAndPreservesExistingTimelin
     placements: [existingPlacement],
     render: { video, audio, revision: 0 }
   });
-  if (scenario) Object.assign(source, {videoDescription:"只要吼叫", soundRequirements:"叫声轻一点", audioOutputMode:scenario === "filtered" ? "music" : "sfx", descriptionConstraints:{exclusive:true,restrictions:["只要吼叫"],requirements:[],conflicts:[]}});
+  if (scenario && scenario!=="confirmed-hit") Object.assign(source, {videoDescription:"只要吼叫", soundRequirements:"叫声轻一点", audioOutputMode:scenario === "filtered" ? "music" : "sfx", descriptionConstraints:{exclusive:true,restrictions:["只要吼叫"],requirements:[],conflicts:[]}});
   await service.store.save(source);
   const parent = await service.readRun(source.id);
   const parentEvent = structuredClone(parent.events[0]);
@@ -161,7 +161,7 @@ export async function testAddDescribedEventApiLocatesAndPreservesExistingTimelin
     }
     assert.equal(child.status, "ready", child.error);
     assert.equal(child.parentRunId, parent.id);
-    assert.equal(child.events.length, 2);
+    assert.equal(child.events.length, scenario==="confirmed-hit"?3:2);
     const bite = child.events.find(event => event.description.includes("啃咬"));
     assert.ok(bite);
     assert.equal(bite.start, 1.25);
@@ -172,7 +172,13 @@ export async function testAddDescribedEventApiLocatesAndPreservesExistingTimelin
     assert.deepEqual(child.events.find(event => event.id === existingEvent.id), parentEvent);
     assert.deepEqual(child.placements.find(placement => placement.id === existingPlacement.id), parentPlacement);
     assert.ok(child.render?.video);
-    assert.match(child.progress, /1 个.*贴片/);
+    if(scenario==="confirmed-hit") {
+      const received=child.events.find(e=>e.sourceAttackEventId===bite.id);
+      assert.equal(received?.actor,"player");
+      assert.equal(received?.start,1.25,"supplement receiving sound follows the refined contact");
+      assert.ok(child.placements.some(p=>p.eventId===received?.id&&p.start===1.25));
+      assert.match(child.progress,/2 个.*贴片/);
+    } else assert.match(child.progress, /1 个.*贴片/);
     const usage = JSON.parse(await fs.readFile(path.join(service.store.directory(child.id), "usage-report.json"), "utf8"));
     assert.equal(usage.operation, "add-described-event");
   } finally {

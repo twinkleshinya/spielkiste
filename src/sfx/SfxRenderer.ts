@@ -6,7 +6,7 @@ import { MediaTools } from "./MediaTools.js";
 import { exportTimeline } from "./SfxRunStore.js";
 import { runFfmpeg } from "./FfmpegBinaries.js";
 import { hydratePlacements } from "./HydratePlacements.js";
-import { duckFilter, isForeground, planAutoMix } from "./AutoMix.js";
+import { duckFilter, isCharacterVocal, isForeground, planAutoMix, shouldReapplySavedMixRules } from "./AutoMix.js";
 import { writeJson } from "./SfxRunStore.js";
 import { edgeFades } from "./ClipEdit.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
@@ -32,10 +32,14 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
 }
 
 export class SfxRenderer {
-  async renderPreview(run: SfxRun, outputDir: string,options:{preserveSavedMix?:boolean;preserveSourceEdits?:boolean;videoSource?:string;preservePlacementIds?:ReadonlySet<string>}={}) {
+  async renderPreview(run: SfxRun, outputDir: string,options:{preserveSavedMix?:boolean;reapplySavedMixRules?:boolean;preserveSourceEdits?:boolean;videoSource?:string;preservePlacementIds?:ReadonlySet<string>}={}) {
     const preserveSourceEdits=options.preserveSourceEdits ?? (options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
     await hydratePlacements(run,{preserveEdits:preserveSourceEdits});
-    const planned = run.autoMix ? planAutoMix(run,{preserveSourceEdits,preserveLevels:options.preserveSavedMix,preservePlacementIds:options.preservePlacementIds}) : undefined;
+    // A saved automatic v4 mix predates attack-priority and breathing/detail
+    // rules. Reapply only the mix planner for that legacy report; current
+    // automatic mixes and manual edits keep their saved levels.
+    const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
+    const planned = run.autoMix ? planAutoMix(run,{preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
     if (planned) { run.placements = planned.placements; run.mixReport = planned.report; }
     for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
       const a=run.assets.find(a=>a.id===p.assetId);
@@ -66,7 +70,14 @@ export class SfxRenderer {
           // Short smooth dips keep warnings and contacts readable over a music bed.
           const duckEvents = p.category === "music" ? run.events.filter(e => !e.muted && e.category !== "music" && e.category !== "ambience" && (e.category === "impact" || /warning|预警|charge_release/.test(e.type)) && e.start >= p.start && e.start < p.start + p.duration).slice(0, 60) : [];
           const event = run.events.find(e => e.id === p.eventId);
-          const duck = planned ? duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, run.assets.find(a => a.id === p.assetId))) : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame` : "";
+          const asset = run.assets.find(a => a.id === p.assetId);
+          const primaryVocalDuck = planned && event && isCharacterVocal(event, p, asset)
+            ? duckFilter(p, planned.primaryDucks || [], false)
+            : "";
+          const duck = planned
+            ? (primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
+            : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
+            : "";
           return `[${j}:a:0]${[`aresample=${rate}`, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
         });
         // Mixed short inputs can lose continuous timestamps; bound padding and trimming by samples.

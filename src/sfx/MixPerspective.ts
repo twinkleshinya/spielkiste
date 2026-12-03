@@ -1,7 +1,7 @@
 import type { AudioAsset, SoundEvent, SoundPlacement, SfxRun } from "./models.js";
 import { round } from "./models.js";
 import { isCharacterVocal } from "./ClipEdit.js";
-import { isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
+import { isBreathingEvent, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 
 type Importance = "key" | "support" | "detail";
@@ -42,6 +42,7 @@ export function trustedDistance(distance: SoundEvent["distance"]) {
 export function mixImportance(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset,"fileName">): Importance {
   if (p.role === "texture" || p.role === "tail") return "detail";
   if (event && isDecorativeNonContactMaterialAsset(event, asset || { fileName: "" })) return "detail";
+  if (event && event.importance !== "key" && isBreathingEvent(event, asset)) return "detail";
   // A mislabeled minor layer must not bury an actual vocal warning or held charge.
   if (isCharacterVocal(event,p,asset) || /warning|telegraph|charge|charging|预警|蓄力|充能/i.test(event?.type || "")) return "key";
   // Ordinary movement is supporting texture even when the vision model marks

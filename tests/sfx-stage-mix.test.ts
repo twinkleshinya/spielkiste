@@ -3,7 +3,7 @@ import { fitsAssetIntent, isStaticIdleEvent, isNonContactBodyMovement, isDecorat
 import { planEventCandidates } from "../src/sfx/CandidatePlanner.js";
 import { createPlacements } from "../src/sfx/PlacementEngine.js";
 import { AudioAsset, EventSchema } from "../src/sfx/models.js";
-import { planAutoMix, duckGainAt, isForeground } from "../src/sfx/AutoMix.js";
+import { planAutoMix, duckFilter, duckGainAt, isForeground, isPrimaryAction, isCharacterVocal, shouldReapplySavedMixRules } from "../src/sfx/AutoMix.js";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -258,6 +258,56 @@ export function testCharacterVocalPriority() {
   assert.ok(duckGainAt(musicClip, 1.8, mixed.ducks) <= .5, "background must leave room for the vocal phrase, not just its first half second");
   assert.deepEqual(placements, before);
   assert.deepEqual(planAutoMix({ events, assets, duration: 6, placements: mixed.placements }).placements, mixed.placements);
+}
+
+export function testAttackPriorityOverlappingVocal() {
+  const attack = cue({ id: "attack", type: "sword_hit", category: "impact", actor: "player", phase: "contact",
+    importance: "key", start: 1, end: 1.35, description: "太刀重劈命中猩猩", query: "heavy katana attack impact",
+    candidates: [{ assetId: "attack", score: 1, reason: "test" }] });
+  const roar = cue({ id: "roar", type: "boss_roar", category: "other", actor: "boss", phase: "aftermath",
+    importance: "key", start: 1, end: 1.8, description: "猩猩受击后大声吼叫", query: "giant ape pain roar",
+    candidates: [{ assetId: "roar", score: 1, reason: "test" }] });
+  const attackAsset = asset("attack", "heavy_katana_impact.wav", 1);
+  attackAsset.rmsDb = -12; attackAsset.peakDb = -1;
+  const roarAsset = asset("roar", "vo_giant_ape_roar.wav", 2);
+  roarAsset.rmsDb = -22; roarAsset.peakDb = -6;
+  const events = [attack, roar];
+  const placements = createPlacements(events, [attackAsset, roarAsset], 3);
+  assert.equal(isPrimaryAction(attack, placements[0], attackAsset), true, "an attack impact must be the protected foreground action");
+  assert.equal(isPrimaryAction(roar, placements[1], roarAsset), false, "a vocal reaction must yield to an overlapping attack");
+  const mixed = planAutoMix({ duration: 3, events, assets: [attackAsset, roarAsset], placements });
+  const attackClip = mixed.placements.find(p => p.eventId === attack.id)!;
+  const roarClip = mixed.placements.find(p => p.eventId === roar.id)!;
+  const attackRms = attackAsset.rmsDb! + attackClip.gainDb;
+  const roarRms = roarAsset.rmsDb! + roarClip.gainDb;
+  assert.ok(attackRms >= roarRms + 4, "an overlapping roar must be ducked below the attack's effective level");
+  assert.ok((mixed as any).primaryDucks?.length, "primary attack windows must be available for dynamic vocal ducking");
+  const vocalPlacement = mixed.placements.find(p => p.eventId === roar.id)!;
+  vocalPlacement.role = "foley";
+  assert.match(duckFilter(vocalPlacement, mixed.primaryDucks || [], false), /volume=/,
+    "an overlapping vocal must receive a primary-action duck envelope during the attack");
+}
+
+export function testLegacyAutomaticMixIsReappliedAfterRuleUpgrade() {
+  assert.equal(shouldReapplySavedMixRules({ mixReport: { workflow: "sound-aware-distance-priority-duck-v4" } } as never), true,
+    "saved v4 automatic mixes must be recalculated with the attack-priority rules");
+  assert.equal(shouldReapplySavedMixRules({ mixReport: { workflow: "sound-aware-distance-priority-duck-v5" } } as never), false,
+    "current automatic mixes must remain stable when preview is refreshed");
+  assert.equal(shouldReapplySavedMixRules({} as never), false,
+    "runs without a mix report must keep the existing saved-mix behavior");
+}
+
+export function testBreathingDoesNotBecomeForegroundVocal() {
+  const event = cue({ id: "breath", type: "boss_idle_breath", category: "other", actor: "boss", phase: "sustain",
+    importance: "detail", start: 2, end: 3, description: "猩猩待机时轻微呼吸", query: "giant ape breathing idle",
+    candidates: [{ assetId: "breath", score: 1, reason: "test" }] });
+  const breath = asset("breath", "vo_apeshand_groggy_breath.wav", 2);
+  breath.rmsDb = -38; breath.peakDb = -17;
+  const placement = createPlacements([event], [breath], 4)[0];
+  assert.equal(isCharacterVocal(event, placement, breath), false, "a breathing recording must not be classified as a foreground roar");
+  assert.equal(isForeground(event, placement, breath), false, "idle breathing must remain a detail layer");
+  const mixed = planAutoMix({ duration: 4, events: [event], assets: [breath], placements: [placement] });
+  assert.ok(mixed.placements[0].gainDb <= -6, "idle breathing must keep a restrained detail gain");
 }
 
 export function testBossLayerBudgetAndDenseChain() {

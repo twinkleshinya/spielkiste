@@ -7,10 +7,14 @@ import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import {keywordPreferencesFor,preferredSearchQuery} from "./LibraryPreferences.js";
 import {eligibleAssets} from "./AssetExclusions.js";
 import {taskCheckpoint} from './TaskControl.js';
+import {isTargetReactionEvent} from './ContactOutcome.js';
 
 /** Populate semantic candidates for every event while keeping ambience as its own layer. */
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
+  if (isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {
+    event.query = `${event.query || event.description} body hit impact`;
+  }
   // A static idle pose with no visible motion is context only. Clear breathing,
   // chest movement, hair or cloth motion remains eligible and is mixed as detail
   // or support according to the visual importance returned by Gemini.
@@ -22,7 +26,7 @@ export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex)
   if (isNonContactBodyMovement(event)) {
     event.query = `restrained body movement whoosh ${event.query || event.description || ""}`;
   }
-  if (event.evidence?.startsWith("密集帧未确认接触")) { event.layers = []; event.candidates = []; return event; }
+  if (event.evidence?.startsWith("密集帧未确认接触") && (event.category === "impact" || event.phase === "contact")) { event.layers = []; event.candidates = []; return event; }
   const indexer = new AudioLibraryIndexer();
   const planner = new LayerPlanner();
   event.layers = planner.planLayers(event);
