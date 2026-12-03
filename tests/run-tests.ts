@@ -15,10 +15,10 @@ await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleUiAnd
 import {testPlaybackDoesNotLoadLibrarySnapshot} from './sfx-project-recovery.test.js';
 await testPlaybackDoesNotLoadLibrarySnapshot();
 await (await import('./sfx-edit-preview-ui.test.js')).testVideoErrorsReportActualFailure();
-import {testCreativeContextNeverSerializesProject,testTaskPauseResumeAndTerminate,testTaskControlUi,testGenerationQueueWaitsAndKeepsProjectsIndependent,testGenerationQueueExplainsTheBlockingProject,testInterruptedQueueDoesNotKeepWaitingAfterRestart,testFailedGenerationReleasesItsQueueSlot,testFailedTaskCanReconfigureAllInputs} from './sfx-task-control.test.js';
+import {testCreativeContextNeverSerializesProject,testTaskResumeWaitsForPauseSave,testTaskResumeBeforeCheckpointKeepsRunningState,testTaskPauseResumeAndTerminate,testTaskControlUi,testGenerationQueueWaitsAndKeepsProjectsIndependent,testGenerationQueueExplainsTheBlockingProject,testInterruptedQueueDoesNotKeepWaitingAfterRestart,testFailedGenerationReleasesItsQueueSlot,testFailedTaskCanReconfigureAllInputs} from './sfx-task-control.test.js';
 await testGenerationQueueExplainsTheBlockingProject();await testInterruptedQueueDoesNotKeepWaitingAfterRestart();await testFailedGenerationReleasesItsQueueSlot();
 await testGenerationQueueWaitsAndKeepsProjectsIndependent();await testFailedTaskCanReconfigureAllInputs();
-testCreativeContextNeverSerializesProject();await testTaskPauseResumeAndTerminate();await testTaskControlUi();
+testCreativeContextNeverSerializesProject();await testTaskResumeWaitsForPauseSave();await testTaskResumeBeforeCheckpointKeepsRunningState();await testTaskPauseResumeAndTerminate();await testTaskControlUi();
 import {testBlankProjectNameUsesVideoFilename} from "./sfx-project-name.test.js";
 await testBlankProjectNameUsesVideoFilename();
 import {testLongVideoCanBeginWindowedAnalysis,testAnalysisCanProgressPastThirtyMinutes,testAnalysisFailureIncludesLastStage,testReadyStatusWaitsForFinalSave,testDescribedAndReidentifyJobsHaveNoTotalDeadline} from "./sfx-analysis-lifetime.test.js";

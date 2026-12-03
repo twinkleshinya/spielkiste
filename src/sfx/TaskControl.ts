@@ -7,16 +7,29 @@ export class TaskControl {
  readonly controller=new AbortController();
  paused=false;waiting=false;
  private wake?:()=>void;
+ private stateWrite=Promise.resolve();
+ private resuming?:Promise<void>;
  constructor(private onState:(state:'pausing'|'paused'|'running'|'cancelled')=>Promise<void>){}
- async pause(){this.controller.signal.throwIfAborted();if(this.paused)return;this.paused=true;await this.onState('pausing');}
- async resume(){this.controller.signal.throwIfAborted();if(!this.paused)return;this.paused=false;await this.onState('running');this.wake?.();}
+ private saveState(state:'pausing'|'paused'|'running'|'cancelled'){
+  // A resume may arrive while the pause checkpoint is still writing run.json.
+  const write=this.stateWrite.then(()=>this.onState(state));
+  this.stateWrite=write.catch(()=>{});return write;
+ }
+ async pause(){this.controller.signal.throwIfAborted();if(this.paused)return;this.paused=true;await this.saveState('pausing');}
+ async resume(){
+  this.controller.signal.throwIfAborted();if(this.resuming)return this.resuming;if(!this.paused)return;
+  const resume=this.saveState('running').then(()=>{this.controller.signal.throwIfAborted();this.paused=false;this.wake?.();});
+  this.resuming=resume;
+  try{await resume;}finally{if(this.resuming===resume)this.resuming=undefined;}
+ }
  async terminate(){this.paused=false;this.controller.abort(new TaskCancelledError());this.wake?.();}
  async checkpoint(){
   this.controller.signal.throwIfAborted();
   while(this.paused){
+   if(this.resuming){await this.resuming;this.controller.signal.throwIfAborted();continue;}
    // Install the waiter before yielding to disk I/O, so resume cannot be lost.
    const wake=new Promise<void>(resolve=>{this.wake=resolve;});this.waiting=true;
-   await this.onState('paused');
+   await this.saveState('paused');
    if(this.paused&&!this.controller.signal.aborted)await wake;
    this.waiting=false;this.wake=undefined;this.controller.signal.throwIfAborted();
   }

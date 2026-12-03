@@ -41,17 +41,18 @@ export async function streamSfxFile(req: http.IncomingMessage, res: http.ServerR
   res.on("close", () => stream.destroy()); stream.on("error", () => res.destroy()); stream.pipe(res);
 }
 export async function handleSfxRequest(req: http.IncomingMessage, res: http.ServerResponse, url: URL, service: SfxService): Promise<boolean> {
-  if(url.pathname==="/sfx-asset-exclusions.js") {
+  // ClipEdit imports both helpers at runtime. Keep its complete browser module
+  // graph available without exposing arbitrary compiled backend modules.
+  const browserModule = new Map([
+    ["/sfx-asset-exclusions.js", "AssetExclusions.js"],
+    ["/sfx-clip-edit.js", "ClipEdit.js"],
+    ["/WorkflowPolicy.js", "WorkflowPolicy.js"],
+    ["/AssetIntent.js", "AssetIntent.js"]
+  ]).get(url.pathname);
+  if(browserModule) {
+    const source=await fs.readFile(appResource("dist/src/sfx",browserModule),"utf8");
     res.writeHead(200,{"content-type":"text/javascript; charset=utf-8","cache-control":"no-store"});
-    res.end(await fs.readFile(appResource("dist/src/sfx/AssetExclusions.js"),"utf8"));return true;
-  }
-  if(url.pathname==="/sfx-clip-edit.js") {
-    res.writeHead(200,{"content-type":"text/javascript; charset=utf-8","cache-control":"no-store"});
-    res.end(await fs.readFile(appResource("dist/src/sfx/ClipEdit.js"),"utf8"));return true;
-  }
-  if(url.pathname==="/WorkflowPolicy.js") {
-    res.writeHead(200,{"content-type":"text/javascript; charset=utf-8","cache-control":"no-store"});
-    res.end(await fs.readFile(appResource("dist/src/sfx/WorkflowPolicy.js"),"utf8"));return true;
+    res.end(source);return true;
   }
   if (!url.pathname.startsWith("/api/sfx/")) return false;
   try {

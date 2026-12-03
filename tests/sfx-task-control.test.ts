@@ -21,6 +21,39 @@ export function testCreativeContextNeverSerializesProject(){
  assert.match(message,/上下文容量/);assert.doesNotMatch(message,/secret-fixture/);
  assert.match(modelGatewayError('Gemini',{},401).message,/授权/);
 }
+export async function testTaskResumeWaitsForPauseSave(){
+ let entered!:()=>void,release!:()=>void;
+ const saving=new Promise<void>(resolve=>{entered=resolve;}),saved=new Promise<void>(resolve=>{release=resolve;});
+ let savingPause=false,overlappingWrites=false,completed=false;
+ const control=new TaskControl(async state=>{
+  if(state==='paused'){savingPause=true;entered();await saved;savingPause=false;}
+  if(state==='running'&&savingPause)overlappingWrites=true;
+ });
+ await control.pause();
+ const work=control.run(async()=>{await taskCheckpoint();completed=true;});
+ await saving;
+ const resume=control.resume();
+ try{
+  await new Promise<void>(resolve=>setImmediate(resolve));
+  assert.equal(overlappingWrites,false,'resume must wait for the paused-state save before saving the running state');
+  assert.equal(completed,false,'work cannot resume before its paused-state save completes');
+ }finally{release();await resume;await work;}
+ assert.equal(completed,true);
+}
+export async function testTaskResumeBeforeCheckpointKeepsRunningState(){
+ let entered!:()=>void,release!:()=>void;
+ const entering=new Promise<void>(resolve=>{entered=resolve;}),saved=new Promise<void>(resolve=>{release=resolve;});
+ const states:string[]=[];
+ const control=new TaskControl(async state=>{
+  states.push(state);
+  if(state==='pausing'){entered();await saved;}
+ });
+ const pause=control.pause();await entering;
+ const resume=control.resume(),checkpoint=control.checkpoint();
+ release();await pause;await resume;await checkpoint;
+ assert.equal(states.at(-1),'running','a checkpoint reached during resume cannot save a stale paused state after running');
+ assert.equal(control.paused,false);
+}
 export async function testTaskPauseResumeAndTerminate(){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-controls-'));const service=new SfxService(root);
  let finishFirst!:()=>void,entered!:()=>void,second=0;

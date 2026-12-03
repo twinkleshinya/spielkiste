@@ -9,6 +9,7 @@ import {SfxService} from "../src/sfx/SfxService.js";
 import {placementsForOutputMode,eventsForOutputMode} from "../src/sfx/SfxRenderer.js";
 import {buildWorkflowReport} from "../src/sfx/WorkflowReport.js";
 import http from "node:http";
+import ts from "typescript";
 import {handleSfxRequest} from "../src/ui/sfx-routes.js";
 import {testAiConfigDiscoveryAndPrecedence,testAiConfigValidationAndSafePersistence,testAiConfigConnectionTest,testAiConfigDisabledSnapshot,testAiConfigFailedTestBlocksGenerationReadiness} from "./sfx-ai-config.test.js";
 import {testAiConfigApi} from "./sfx-ai-config-api.test.js";
@@ -51,7 +52,7 @@ export async function testAiConfigCore() {
 
 export async function testWorkflowApiResources() {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"sfx-workflow-api-")),service=new SfxService(root);
-  const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service);});
+  const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service).then(handled=>{if(!handled){res.writeHead(404);res.end("Not found");}});});
   await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   try {
@@ -73,6 +74,21 @@ export async function testWorkflowApiResources() {
     assert.equal(Buffer.from(await zip.arrayBuffer()).readUInt32LE(0),0x04034b50);
     const skill=await fetch(base+"/api/sfx/workflow/skill/video-sfx-selection");assert.equal(skill.status,200);assert.match(await skill.text(),/name: video-sfx-selection/);
     assert.equal((await fetch(base+"/api/sfx/workflow/skill/.env")).status,404);
+    const moduleQueue=["/sfx-clip-edit.js","/sfx-asset-exclusions.js"],visited=new Set<string>();
+    while(moduleQueue.length){
+      const modulePath=moduleQueue.shift()!;
+      if(visited.has(modulePath))continue;
+      visited.add(modulePath);
+      const moduleResponse=await fetch(base+modulePath);
+      assert.equal(moduleResponse.status,200,`browser module dependency must be served: ${modulePath}`);
+      assert.match(moduleResponse.headers.get("content-type")||"",/javascript/,`browser module must have a JavaScript MIME type: ${modulePath}`);
+      const moduleSource=await moduleResponse.text();
+      for(const imported of ts.preProcessFile(moduleSource,true,true).importedFiles){
+        assert.match(imported.fileName,/^(?:\.\.?\/|\/)/,`browser module cannot import an unavailable Node dependency: ${imported.fileName}`);
+        moduleQueue.push(new URL(imported.fileName,base+modulePath).pathname);
+      }
+    }
+    assert.equal((await fetch(base+"/SfxService.js")).status,404,"only browser-safe shared modules may be exposed");
   }finally {await new Promise<void>(resolve=>server.close(()=>resolve()));await fs.rm(root,{recursive:true,force:true});}
 }
 
