@@ -57,7 +57,7 @@ export async function testNativeFolderSelection() {
   assert.equal((await exposed[0][1].chooseFolder({initialPath:'Z:\\'}))[0],'spielkiste:choose-folder');
   const {createFolderPicker}=require(path.resolve('desktop/folder-picker.cjs'));
   const frame={url:'http://127.0.0.1:4320/sfx?new=1'};
-  const owner={webContents:{mainFrame:frame},isDestroyed:()=>false};
+  const owner={webContents:{mainFrame:frame},isDestroyed:()=>false,isMinimized:()=>false,isVisible:()=>true,focus:()=>{}};
   const requests:any[]=[];
   const picker=createFolderPicker({getWindow:()=>owner,origin:'http://127.0.0.1:4320',showOpenDialog:async(parent:any,options:any)=>{requests.push({parent,options});return {canceled:false,filePaths:['\\\\server\\音频部\\素材库']};}});
   const event={sender:owner.webContents,senderFrame:frame};
@@ -92,6 +92,72 @@ export async function testBrowserFolderSelectionExplainsSystemPathLimit() {
   assert.equal(alerts.length,0);
 }
 
+export async function testFolderPickerKeepsRequestingWindow() {
+  const require=createRequire(import.meta.url);
+  const {createFolderPicker}=require(path.resolve('desktop/folder-picker.cjs'));
+  const frame={url:'http://127.0.0.1:4320/sfx?new=1'};
+  const actions:string[]=[];
+  let finish:(value:any)=>void=()=>{};
+  let minimized=true;
+  const owner={webContents:{mainFrame:frame},isDestroyed:()=>false,isMinimized:()=>minimized,
+    restore:()=>{minimized=false;actions.push('restore');},isVisible:()=>false,show:()=>actions.push('show'),focus:()=>actions.push('focus')};
+  const picker=createFolderPicker({getWindow:()=>owner,origin:'http://127.0.0.1:4320',showOpenDialog:async(parent:any)=>{
+    assert.equal(parent,owner);actions.push('dialog');return new Promise(resolve=>{finish=resolve;});
+  }});
+  const event={sender:owner.webContents,senderFrame:frame};
+  const first=picker(event,{});
+  const repeated=picker(event,{});
+  assert.deepEqual(actions,['restore','show','focus','dialog'],'restore and activate the requesting editor before opening exactly one owned dialog');
+  finish({canceled:false,filePaths:['D:\\Sounds']});
+  assert.equal(await first,'D:\\Sounds');
+  assert.equal(await repeated,'D:\\Sounds','repeated requests share the pending dialog');
+  assert.equal(actions.filter(action=>action==='dialog').length,1);
+}
+
+export async function testBrowserPickerIdentifiesOwnerAndRestoresTitle() {
+  const source=await fs.readFile('src/ui/public/sfx-folders.js','utf8');
+  for(const status of ['success','cancelled','failed']) {
+    const document={title:'Spielkiste'};let sent:any;
+    const context=vm.createContext({window:{},document,crypto:{randomUUID:()=> '01111111-2222-4333-8444-555555555555'},AbortSignal,setTimeout,
+      fetch:async(url:string,options:any)=>{
+        if(url==='/api/pick-folder'){
+          sent=JSON.parse(options.body);
+          assert.match(sent.ownerToken,/^spielkiste-folder-[a-z0-9-]+$/,'the native helper must be able to identify this browser window');
+          assert.ok(document.title.includes(`[${sent.ownerToken}]`),'the title marker must exist before the native picker is launched');
+          return {ok:true,json:async()=>({id:'owned-picker'})};
+        }
+        return {ok:true,json:async()=>({status,path:'D:\\Sounds',error:'picker failed'})};
+      }});
+    vm.runInContext(source.replaceAll('export const ','const ').replaceAll('export function ','function '),context);
+    if(status==='failed')await assert.rejects(vm.runInContext('chooseLocalFolder()',context),/picker failed/);
+    else assert.equal(await vm.runInContext('chooseLocalFolder()',context),status==='success'?'D:\\Sounds':null);
+    assert.equal(document.title,'Spielkiste','success, cancellation and failure must all release the temporary owner marker');
+  }
+}
+
+export async function testBrowserPickerReusesDialogUntilItFinishes() {
+  const source=await fs.readFile('src/ui/public/sfx-folders.js','utf8');
+  let starts=0;let complete:(result:any)=>void=()=>{};
+  const document={title:'Spielkiste'};
+  const context=vm.createContext({window:{},document,crypto:{randomUUID:()=> '01111111-2222-4333-8444-555555555555'},AbortSignal,setTimeout,
+    fetch:async(url:string)=>{
+      if(url==='/api/pick-folder'){starts++;return {ok:true,json:async()=>({id:'shared-picker'})};}
+      return {ok:true,json:()=>new Promise(resolve=>{complete=resolve;})};
+    }});
+  vm.runInContext(source.replaceAll('export const ','const ').replaceAll('export function ','function '),context);
+  const first=vm.runInContext('chooseLocalFolder()',context);
+  const second=vm.runInContext('chooseLocalFolder()',context);
+  assert.equal(first,second,'one page must not launch competing native dialogs');
+  await new Promise(resolve=>setTimeout(resolve,550));
+  complete({status:'cancelled'});
+  assert.equal(await first,null);assert.equal(starts,1);assert.equal(document.title,'Spielkiste');
+  const retry=vm.runInContext('chooseLocalFolder()',context);
+  assert.notEqual(retry,first,'cancellation must allow a fresh selection');
+  await new Promise(resolve=>setTimeout(resolve,550));
+  complete({status:'success',path:'D:\\Sounds'});
+  assert.equal(await retry,'D:\\Sounds');assert.equal(starts,2);assert.equal(document.title,'Spielkiste');
+}
+
 // Exercise the actual server functions with only the Windows process boundary
 // replaced. A helper which exits without a result must never stay "running".
 export async function testFolderPickerReportsHelperExit() {
@@ -106,11 +172,15 @@ export async function testFolderPickerReportsHelperExit() {
     spawn:(_command:any,_args:any,options:any)=>{launchOptions=options;setTimeout(()=>child.emit('spawn'),0);return child;}
   });
   vm.runInContext(ts.transpile(functions,{target:ts.ScriptTarget.ES2022}),context);
-  const started=await vm.runInContext('startFolderPicker({initialPath:"C:\\\\",description:"选择素材"})',context);
+  const started=await vm.runInContext('startFolderPicker({initialPath:"C:\\\\",description:"选择素材",ownerToken:"spielkiste-folder-01111111-2222-4333-8444-555555555555"})',context);
+  assert.equal(JSON.parse(script).ownerToken,'spielkiste-folder-01111111-2222-4333-8444-555555555555','the validated browser identity reaches the native helper request');
   child.emit('exit',1,null);
   const result=await vm.runInContext(`getFolderPicker(${JSON.stringify(started.id)})`,context);
   assert.equal(result.status,'failed','a crashed helper must fail immediately, not leave the whole page waiting for two minutes');
   assert.match(result.error,/1|退出|启动/);
   assert.ok(script);
   assert.notEqual(launchOptions.detached,true,'the interactive helper must remain attached until it returns a selection');
+  assert.equal(launchOptions.windowsHide,true,'the launcher console must not interrupt activation of the browser and owned folder dialog');
+  await vm.runInContext('startFolderPicker({ownerToken:"arbitrary-window-title"})',context);
+  assert.equal(JSON.parse(script).ownerToken,'','unvalidated native window selectors must never reach the helper');
 }

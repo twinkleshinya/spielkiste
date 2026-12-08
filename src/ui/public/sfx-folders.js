@@ -1,12 +1,18 @@
 /** Full paths come from the desktop bridge or the trusted local server. */
+let pendingFolderSelection;
 
 export function chooseLocalFolder(initialPath="",description="选择文件夹") {
-  if(typeof window!=="undefined"&&typeof window.spielkisteDesktop?.chooseFolder==="function")return window.spielkisteDesktop.chooseFolder({initialPath,description});
+  if(pendingFolderSelection)return pendingFolderSelection;
   // The browser workbench is local-only, so use the same Windows shell folder
   // dialog as the desktop build. Never silently fall back to an in-page
   // directory browser: that is not the current computer's file window and can
   // make a selection appear to succeed while returning the wrong path.
-  return pickFolderViaLocalServer(initialPath,description);
+  const selection=(async()=>{
+    if(typeof window!=="undefined"&&typeof window.spielkisteDesktop?.chooseFolder==="function")return window.spielkisteDesktop.chooseFolder({initialPath,description});
+    return pickFolderViaLocalServer(initialPath,description);
+  })();
+  pendingFolderSelection=selection.finally(()=>{pendingFolderSelection=undefined;});
+  return pendingFolderSelection;
 }
 
 /**
@@ -15,8 +21,14 @@ export function chooseLocalFolder(initialPath="",description="选择文件夹") 
  * Electron bridge; it never uploads or crawls the directory in the page.
  */
 async function pickFolderViaLocalServer(initialPath,description) {
+  // A short-lived, opaque title marker lets the local helper find the exact
+  // browser window. Never accept an arbitrary native window handle from JS.
+  const ownerToken=typeof document==='undefined'?undefined:`spielkiste-folder-${globalThis.crypto?.randomUUID?.()||`${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+  const previousTitle=typeof document==='undefined'?undefined:document.title;
+  const ownerTitle=ownerToken?`${previousTitle} [${ownerToken}]`:undefined;
+  if(ownerTitle)document.title=ownerTitle;
   try {
-    const start=await fetch("/api/pick-folder",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({initialPath,description}),signal:AbortSignal.timeout(10000)});
+    const start=await fetch("/api/pick-folder",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({initialPath,description,ownerToken}),signal:AbortSignal.timeout(10000)});
     const picker=await start.json();
     if(!start.ok||!picker?.id)throw new Error(picker?.error||"本地系统选择器接口不可用");
     for(let attempt=0;attempt<240;attempt++) {
@@ -32,6 +44,8 @@ async function pickFolderViaLocalServer(initialPath,description) {
   }catch(error) {
     const reason=String(error?.message||error).replace(/[。；;]+$/,'');
     throw new Error(`系统文件夹选择未完成：${reason}。可从资源管理器复制完整路径后粘贴到输入框。`);
+  }finally {
+    if(ownerTitle&&document.title===ownerTitle)document.title=previousTitle;
   }
 }
 

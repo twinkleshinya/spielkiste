@@ -65,7 +65,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, await deleteUploadedFile(body));
     }
     if (req.method === "POST" && url.pathname === "/api/pick-folder") {
-      const body = (await readJsonBody(req)) as { initialPath?: string; description?: string };
+      const body = (await readJsonBody(req)) as { initialPath?: string; description?: string; ownerToken?: string };
       return sendJson(res, await startFolderPicker(body), 202);
     }
     if (req.method === "POST" && url.pathname === "/api/open-folder") {
@@ -391,7 +391,7 @@ function contentType(filePath: string): string {
   return "application/octet-stream";
 }
 
-async function startFolderPicker(input: { initialPath?: string; description?: string }) {
+async function startFolderPicker(input: { initialPath?: string; description?: string; ownerToken?: string }) {
   if (process.platform !== "win32") {
     throw new Error("当前文件夹选择器只支持 Windows；请手动填写路径。");
   }
@@ -402,7 +402,8 @@ async function startFolderPicker(input: { initialPath?: string; description?: st
   const requestPath = path.join(pickerDir, `${id}.request.json`);
   const initialPath = typeof input.initialPath === 'string' ? input.initialPath.trim().replace(/^"|"$/g,'') : '';
   const description = typeof input.description === 'string' ? input.description.slice(0,200) : '选择文件夹';
-  await fs.writeFile(requestPath,JSON.stringify({initialPath,description,resultPath}),"utf8");
+  const ownerToken=typeof input.ownerToken==='string'&&/^spielkiste-folder-[a-z0-9-]{16,80}$/.test(input.ownerToken)?input.ownerToken:'';
+  await fs.writeFile(requestPath,JSON.stringify({initialPath,description,resultPath,ownerToken}),"utf8");
   const picker: NonNullable<ReturnType<typeof folderPickers.get>> = {
     id,
     status: "running" as const,
@@ -414,10 +415,10 @@ async function startFolderPicker(input: { initialPath?: string; description?: st
     "powershell.exe",
     ["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File", appResource('scripts','pick-folder.ps1'), "-RequestPath", requestPath],
     {
-      // PowerShell only launches the helper. Hiding the process here can
-      // propagate SW_HIDE to the WinForms dialog and leave the page polling
-      // forever without a visible Windows folder window.
-      windowsHide: false,
+      // Hide only the console launcher so it cannot steal focus from the
+      // browser. pick-folder.ps1 explicitly starts the separate GUI helper
+      // with WindowStyle Normal; the helper restores its actual shell dialog.
+      windowsHide: true,
       stdio: "ignore"
     }
   );
