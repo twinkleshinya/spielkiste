@@ -33,6 +33,36 @@ export async function testDirectorWorkflow() {
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
+export async function testSfxAnalysisProgressOmitsMusic() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-analysis-mode-progress-"));
+  const progress: string[] = [];
+  const media = {
+    inspect: async () => ({ duration: 1.5, hasAudio: false }),
+    scenes: async () => [],
+    thumbnail: async () => "fixture.jpg",
+    sampleFrames: async (_video: string, start: number, end: number, fps: number) =>
+      Array.from({ length: Math.ceil((end - start) * fps) }, (_, i) => ({ start: start + i / fps, end: Math.min(end, start + (i + 1) / fps), thumbnail: "fixture.jpg" }))
+  };
+  const director = {
+    analyzeFrames: async (_frames: Array<{ start: number }>, prompt: string) => {
+      if (prompt.includes("先理解完整视频")) return { context: "战斗", events: [] };
+      if (prompt.includes("短窗动作复查")) return { events: [], replaceEventIds: [] };
+      return { events: [] };
+    }
+  };
+  try {
+    await analyzeTemporal("fixture", 1.5, root, media, director, {
+      audioOutputMode: "sfx",
+      musicEnabled: false,
+      progress: message => progress.push(message)
+    });
+    assert.ok(progress.length > 0);
+    assert.ok(progress.every(message => !/音乐|music/i.test(message)), `仅音效分析进度不应出现音乐流程：${progress.join("；")}`);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
 const asset = (id: string, name: string, duration = 2): AudioAsset => ({ id, path: name, relativePath: name, fileName: name, duration, size: 100, mtimeMs: 1, tags: tokens(name), usable: true });
 const event = (overrides: Partial<SoundEvent> = {}): SoundEvent => EventSchema.parse({ id: "e", start: 0, end: 1, type: "cast", description: "施法", query: "cast spell", category: "other", confidence: .8, source: "vision", candidates: [], requiresHumanReview: true, ...overrides });
 

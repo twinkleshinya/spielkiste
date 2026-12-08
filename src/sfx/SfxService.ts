@@ -131,7 +131,7 @@ export class SfxService {
     const result = await this.projects.registerRun(run, operation);
     return result;
   }
-  private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath)),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
+  private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
   private audioProvider(run:SfxRun) {return new CcSwitchAudioProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));}
   async status(id: string) {
     const run = await this.readPlayback(id);
@@ -314,9 +314,12 @@ export class SfxService {
       index.excludedLibraryPaths=run.excludedLibraryPaths;
       index.excludedKeywords=run.excludedKeywords;
       taskSignal(controller.signal)!.throwIfAborted();
-      index.musicLibraryConfigured = Boolean(musicLibrary && musicLibrary !== library && parsed.musicEnabled);
+      // A sfx-only run must not scan or expose a music library at any stage.
+      // The mode is enforced here as well as in the renderer and index search
+      // because a stale request can still carry a musicLibraryPath.
+      index.musicLibraryConfigured = parsed.audioOutputMode !== "sfx" && Boolean(musicLibrary && musicLibrary !== library && parsed.musicEnabled);
       run.assets = index.assets; run.warnings = index.warnings;
-      if (musicLibrary && musicLibrary !== library && parsed.musicEnabled) {
+      if (parsed.audioOutputMode !== "sfx" && musicLibrary && musicLibrary !== library && parsed.musicEnabled) {
         run.progress = "索引单独选择的背景音乐目录";
         const musicIndex = await scan(musicLibrary);
         const existing = new Set(index.assets.map(a => a.id));
@@ -351,6 +354,10 @@ export class SfxService {
       run.analysisReport = result.report; run.descriptionConstraints=result.report?.descriptionReview?.constraints; Object.assign(index,creativeFields(run)); run.musicEnabled = parsed.musicEnabled; run.musicLibraryPath = musicLibrary;
       if (!parsed.musicEnabled) run.events = run.events.filter(e => e.category !== "music");
       if (parsed.analysisMode === "scene" || result.mode === "scene") run.events = buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });
+      // Scene fallback can rebuild the timeline from saved scenes. Reapply the
+      // selected output boundary after that rebuild so a sfx-only request never
+      // grows music events back into candidate planning.
+      run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
       await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
       await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
       await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
@@ -359,7 +366,11 @@ export class SfxService {
       if (uncovered.length) run.warnings.push(`有 ${uncovered.length} 个动作暂未找到同类素材，已保留事件供复核：${uncovered.slice(0, 8).map(e => e.description).join("；")}`);
       const musicEvents = run.events.filter(e => e.category === "music");
       if (musicEvents.some(e => !e.candidates.length)) run.warnings.push("背景音乐点位已列出，但未找到可用音乐素材；请选择音乐目录或在音乐点位搜索替换。");
-      run.warnings.push(`已列动作 ${run.events.filter(e => !["ambience", "music"].includes(e.category)).length} 个；环境 ${run.events.filter(e => e.category === "ambience").length} 段；音乐 ${musicEvents.length} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`);
+      const actionCount = run.events.filter(e => !["ambience", "music"].includes(e.category)).length;
+      const ambienceCount = run.events.filter(e => e.category === "ambience").length;
+      run.warnings.push(parsed.audioOutputMode === "sfx"
+        ? `仅音效模式：已跳过音乐分析、独立音乐目录扫描和音乐候选；已列动作 ${actionCount} 个、环境 ${ambienceCount} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`
+        : `已列动作 ${actionCount} 个；环境 ${ambienceCount} 段；音乐 ${musicEvents.length} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`);
       if (result.report) run.warnings.push(result.report.timingNote);
       run.placements = createPlacements(run.events, run.assets, run.duration,run);
       if(parsed.analysisMode==="auto") {
@@ -1023,6 +1034,7 @@ export class SfxService {
       const exclusions=z.object(ExclusionFields).parse(options);
       if(exclusions.excludedLibraryPaths!==undefined)index.excludedLibraryPaths=normalizeExcludedLibraryPaths(exclusions.excludedLibraryPaths);
       if(exclusions.excludedKeywords!==undefined)index.excludedKeywords=normalizeExcludedKeywords(exclusions.excludedKeywords);
+      if (index.audioOutputMode === "sfx" && category === "music") return [];
       if (category === "music" && index.musicLibraryConfigured !== true) return [];
       const initial = new AudioLibraryIndexer().search(index, category === "music" ? `music ${query}` : query, 40,context);
       const shortlist=category==="music"?diverseCandidates(initial,8):await measureDiverseShortlist(initial,this.store.directory(run.id));

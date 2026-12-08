@@ -53,7 +53,7 @@ export function tokens(text: string): string[] {
   return [...new Set(normalized.split(/[^\p{L}\p{N}]+/u).filter(t => t.length > 1 && !["wav", "mp3", "flac", "ogg", "m4a"].includes(t)))];
 }
 export function isMusicAsset(asset: Pick<AudioAsset, "relativePath" | "fileName">) {
-  return /(?:^|[^a-z])(?:bgm|music|mus)(?:[^a-z]|$)|背景音乐|配乐|音乐/i.test(`${asset.relativePath} ${asset.fileName}`);
+  return /(?:^|[^a-z])(?:bgm|music|mus|ost|soundtrack|score|theme|playlist|album)(?:[^a-z]|$)|背景音乐|配乐|音乐|原声带|主题曲/i.test(`${asset.relativePath} ${asset.fileName}`);
 }
 
 const searchGroups = [
@@ -155,7 +155,11 @@ export class AudioLibraryIndexer {
     const words = rawWords(query);
     const expanded = tokens(query);
     const queryText = query.toLowerCase();
-    const music = /\bmusic\b|\bbgm\b|背景音乐|配乐|音乐/i.test(query);
+    const music = /\bmusic\b|\bbgm\b|\b(?:ost|soundtrack|score|theme|playlist|album)\b|背景音乐|配乐|音乐|原声带|主题曲/i.test(query);
+    // "仅音效" is a hard retrieval boundary. Rendering already filters
+    // music placements, but search must also refuse music queries and files so
+    // the analysis log cannot claim to be looking for music in this mode.
+    if(index.audioOutputMode === "sfx" && music)return [];
     const groups = searchGroups.filter(group => group.some(w => contains(queryText, w)));
     const primary = groups.find(g => searchGroups.indexOf(g) < 12);
     const musicLibraryConfigured = index.musicLibraryConfigured;
@@ -163,7 +167,10 @@ export class AudioLibraryIndexer {
     const results:Result[]=[];
     const compare=(a:Result,b:Result)=>b.score-a.score||a.asset.relativePath.localeCompare(b.asset.relativePath);
     for(const asset of index.assets) {
-      if(!asset.usable||excluded(asset)||!(music ? musicLibraryConfigured === false ? asset.musicOnly === true : musicLibraryConfigured === true ? asset.musicOnly === true : isMusicAsset(asset) : !asset.musicOnly))continue;
+      const allowedForQuery = music
+        ? musicLibraryConfigured === false ? asset.musicOnly === true : musicLibraryConfigured === true ? asset.musicOnly === true : isMusicAsset(asset)
+        : index.audioOutputMode === "sfx" ? !asset.musicOnly && !isMusicAsset(asset) : !asset.musicOnly;
+      if(!asset.usable||excluded(asset)||!allowedForQuery)continue;
       const filename = asset.fileName.toLowerCase();
       const pathText = asset.relativePath.toLowerCase();
       const hits = words.filter(w => contains(filename, w));

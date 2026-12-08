@@ -130,7 +130,12 @@ export class GeminiAudioSelector {
       const batch = tasks.slice(i, i + 8).filter(t => t.candidates.length);
       let choices: z.infer<typeof choicesSchema>["choices"] = [];
       if (batch.length) {
-        options.progress?.(`Gemini 结合画面选择音效与音乐：${Math.min(i + 8, tasks.length)}/${tasks.length} 层`);
+        const selectionLabel = index.audioOutputMode === "sfx"
+          ? "音效"
+          : index.audioOutputMode === "music"
+            ? "音乐"
+            : "音效与音乐";
+        options.progress?.(`Gemini 结合画面选择${selectionLabel}：${Math.min(i + 8, tasks.length)}/${tasks.length} 层`);
         try {
           const audio:AudioSample[]=[];
           for(const id of new Set(batch.flatMap(t=>t.candidates.map(c=>c.assetId)))){

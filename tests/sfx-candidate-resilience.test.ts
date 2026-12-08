@@ -8,6 +8,7 @@ import {measureShortlist,prepareDiverseCandidates} from "../src/sfx/CandidatePre
 import {GeminiAudioSelector,type AudioSelectionModel} from "../src/sfx/GeminiAudioSelector.js";
 import {EventSchema,type AudioAsset,type AudioLibraryIndex} from "../src/sfx/models.js";
 import {createPlacements} from "../src/sfx/PlacementEngine.js";
+import {SfxService} from "../src/sfx/SfxService.js";
 
 const asset=(id:string):AudioAsset=>({id,path:`E:/library/${id}.wav`,relativePath:`${id}.wav`,fileName:`${id}.wav`,size:10,mtimeMs:1,tags:["hit"],usable:true,duration:1,onset:0,rmsDb:-20,peakDb:-3});
 const event=(ids:string[])=>EventSchema.parse({id:"e",start:0,end:1,type:"hit",description:"接触",query:"hit",category:"impact",source:"vision",confidence:.9,requiresHumanReview:false,candidates:ids.map(assetId=>({assetId,score:1,reason:"name"})),layers:[{id:"hit",role:"impact",query:"hit",offset:0,candidates:ids.map(assetId=>({assetId,score:1,reason:"name"}))}]});
@@ -29,6 +30,55 @@ export function testBoundedSearchPreservesRanking() {
   for(const size of [1,3,5,40])assert.deepEqual(indexer.search(lib,"hit metal",size),all.slice(0,size));
   const untouched=index([new Proxy(asset("hit"),{get(){throw new Error("zero results must not scan the library");}})]);
   assert.deepEqual(indexer.search(untouched,"hit",0),[]);
+}
+
+export function testSfxOnlySearchNeverReturnsMusicAssets() {
+  const sound = { ...asset("roar"), path: "E:/library/effects/monster_roar.wav", relativePath: "effects/monster_roar.wav", fileName: "monster_roar.wav" };
+  const markedMusic = { ...asset("marked-music"), path: "E:/library/music/bgm_battle_roar.wav", relativePath: "music/bgm_battle_roar.wav", fileName: "bgm_battle_roar.wav", musicOnly: true };
+  const namedMusic = { ...asset("named-music"), path: "E:/library/music/bgm_battle_roar_alt.wav", relativePath: "music/bgm_battle_roar_alt.wav", fileName: "bgm_battle_roar_alt.wav" };
+  const lib = { ...index([sound, markedMusic, namedMusic]), audioOutputMode: "sfx" as const, musicLibraryConfigured: true };
+  const indexer = new AudioLibraryIndexer();
+  assert.deepEqual(
+    indexer.search(lib, "music battle", 20).map(result => result.asset.id),
+    [],
+    "仅音效模式不应执行音乐查询"
+  );
+  assert.deepEqual(
+    indexer.search(lib, "monster roar", 20).map(result => result.asset.id),
+    [sound.id],
+    "仅音效模式不应把音乐素材混入普通音效候选"
+  );
+}
+
+export async function testSfxOnlyManualSearchCannotSearchMusic() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-only-manual-search-"));
+  try {
+    const service = new SfxService(path.join(root, "service"));
+    const musicRoot = path.join(root, "music");
+    await fs.mkdir(musicRoot);
+    const run = await service.store.createRun({ videoPath: "video.mp4", libraryPath: root, musicLibraryPath: musicRoot, audioOutputMode: "sfx" });
+    run.status = "ready";
+    run.duration = 2;
+    run.assets = [{ ...asset("music"), path: path.join(musicRoot, "bgm_battle.wav"), relativePath: "[music] bgm_battle.wav", fileName: "bgm_battle.wav", musicOnly: true }];
+    await service.store.save(run);
+    const results = await service.search(run.id, "battle", "music", {});
+    assert.deepEqual(results, [], "仅音效模式的手动搜索也不能打开音乐候选");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
+export async function testSfxOnlyIndexDisablesIndependentMusicLibrary() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-only-index-mode-"));
+  try {
+    const service = new SfxService(path.join(root, "service"));
+    const run = await service.store.createRun({ videoPath: "video.mp4", libraryPath: root, musicLibraryPath: path.join(root, "music"), audioOutputMode: "sfx" });
+    const index = (service as any).runIndex(run);
+    assert.equal(index.audioOutputMode, "sfx");
+    assert.equal(index.musicLibraryConfigured, false, "仅音效模式必须关闭独立音乐库索引标记");
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
 }
 
 export async function testFailedClipCannotSurviveFallback() {

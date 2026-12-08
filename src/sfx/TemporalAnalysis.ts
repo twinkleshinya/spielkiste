@@ -175,7 +175,9 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   if (!frames.length) throw new Error("未能抽取有效画面");
   const overviewFrames = frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
-  progress("Gemini 1/4：理解完整视频、角色和背景音乐结构");
+  progress(options.musicEnabled === false
+    ? "Gemini 1/4：理解完整视频、角色和声音事件"
+    : "Gemini 1/4：理解完整视频、角色和背景音乐结构");
   const descriptionConstraints=await extractDescriptionConstraints(originalDirector,overviewFrames,options,signal);
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
   const overviewPrompt = `你是游戏视频声音导演，先理解完整视频 ${duration} 秒。${guardrails}
@@ -294,7 +296,9 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       signal?.throwIfAborted(); warnings.push(`局部接触复核失败，保留初次点位待复核：${String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 200)}`);
     }
   }
-  signal?.throwIfAborted(); progress("Gemini 4/4：合并跨段事件、整理音乐点位与画面证据");
+  signal?.throwIfAborted(); progress(options.musicEnabled === false
+    ? "Gemini 4/4：合并跨段事件与画面证据"
+    : "Gemini 4/4：合并跨段事件、整理音乐点位与画面证据");
   let events = normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
   let descriptionReview:import('./CreativeBrief.js').DescriptionReview|undefined;
   if(descriptionConstraints){

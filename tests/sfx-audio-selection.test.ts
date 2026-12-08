@@ -119,6 +119,29 @@ export async function testGeminiAudioSelection() {
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
+export async function testSfxSelectionProgressOmitsMusic() {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-selection-mode-progress-"));
+  try {
+    const e = cue("sfx-only", ["hit-a"]);
+    const a = asset("hit-a");
+    const model: AudioSelectionModel = {
+      model: "test-sfx-only",
+      async describe(samples) { return { assets: samples.map(s => ({ assetId: s.assetId, summary: "短促冲击", tags: [], energy: .5, hasMusic: false, hasSpeech: false })) }; },
+      async choose(tasks) { return { choices: tasks.map(t => ({ taskId: t.taskId, assetId: "hit-a", reason: "符合音效动作", confidence: .9 })) }; }
+    };
+    const progress: string[] = [];
+    await new GeminiAudioSelector(model, { async sample(asset) { return { assetId: asset.id, data: "d2F2", format: "wav", segments: [{ start: 0, end: 2 }] }; } }).select(
+      [e],
+      { version: 1, root: ".", generatedAt: "now", assets: [a], warnings: [], audioOutputMode: "sfx" },
+      { outputDir: root, cacheDir: path.join(root, "cache"), progress: message => progress.push(message) }
+    );
+    assert.ok(progress.length > 0);
+    assert.ok(progress.every(message => !/音乐|music/i.test(message)), `仅音效选材进度不应出现音乐流程：${progress.join("；")}`);
+  } finally {
+    await fs.rm(root, { recursive: true, force: true });
+  }
+}
+
 export async function testGeminiAudioSelectionBoundaries() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-choice-boundaries-"));
   const clips = { async sample(a: AudioAsset) { return { assetId: a.id, data: "d2F2", format: "wav" as const, segments: [{ start: 0, end: 2 }] }; } };
