@@ -31,7 +31,8 @@ export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex)
   const indexer = new AudioLibraryIndexer();
   const planner = new LayerPlanner();
   event.layers = planner.planLayers(event);
-  if (event.source !== 'manual' && !event.locked && !event.descriptionRequirementIds?.length && event.layers.length > 1) {
+  if (event.source !== 'manual' && !event.locked && !event.descriptionRequirementIds?.length
+    && event.layers.length > 1 && event.layers.some(layer => !['texture', 'tail'].includes(layer.role))) {
     event.layers = event.layers.filter(layer => !['texture', 'tail'].includes(layer.role)
       || !isIncidentalDebris({ ...event, type: layer.query, description: layer.query, query: layer.query }));
   }
