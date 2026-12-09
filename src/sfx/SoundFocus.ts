@@ -28,7 +28,7 @@ export function consolidateIncidentalDebris(events: SoundEvent[]) {
     const previous = lastByActor.get(actor);
     const independentAction = previous && events.some(other => !isIncidentalDebris(other)
       && !['music', 'ambience'].includes(other.category) && other.start > previous.start && other.start <= event.start
-      && (other.importance === 'key' || MAIN_ACTION.test(other.type)));
+      && (MAIN_ACTION.test(other.type) || other.importance === 'key' && !DEBRIS.test(other.type)));
     if (previous && event.start - previous.end <= SFX_WORKFLOW.mix.density.incidentalDebrisGapSeconds && !independentAction) {
       previous.end = Math.max(previous.end, event.end);
       consolidated++;
