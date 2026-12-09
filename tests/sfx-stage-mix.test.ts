@@ -352,8 +352,8 @@ export function testSelectiveAudioPolicy() {
   const ambiguous = { ...certain, id: "ambiguous", candidates: [{ assetId: "a", score: 10, reason: "name" }, { assetId: "b", score: 9, reason: "name" }] };
   const key = { ...certain, id: "key", type: "player_charge", phase: "sustain" };
   const locked = { ...key, id: "locked", locked: true };
-  assert.deepEqual(selectReviewEvents([certain, ambiguous, key, locked], "selective").map(e => e.id), ["ambiguous", "key"]);
-  assert.deepEqual(selectReviewEvents([certain, ambiguous, key, locked], "full").map(e => e.id), ["certain", "ambiguous", "key"]);
+  assert.deepEqual(selectReviewEvents([certain, ambiguous, key, locked], "selective").map(e => e.id), ["key", "ambiguous"]);
+  assert.deepEqual(selectReviewEvents([certain, ambiguous, key, locked], "full").map(e => e.id), ["key", "certain", "ambiguous"]);
   assert.equal(certain.candidates.length, 2, "policy must leave rule candidates for unreviewed actions intact");
 }
 
