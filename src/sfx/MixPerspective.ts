@@ -3,6 +3,7 @@ import { round } from "./models.js";
 import { isCharacterVocal } from "./ClipEdit.js";
 import { isBreathingEvent, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { isIncidentalDebris } from './SoundFocus.js';
 
 type Importance = "key" | "support" | "detail";
 /** Classify the visible action first; an asset filename alone cannot turn a landing into a routine step. */
@@ -36,11 +37,18 @@ export function planFootstepGain(asset: Pick<AudioAsset,"rmsDb"|"peakDb">) {
 export function isScreenOrBed(event: SoundEvent | undefined, p: Pick<SoundPlacement,"category">) {
   return ["music","ambience"].includes(p.category) || /^(?:ui|hud)$/i.test(event?.actor || "") || /^(?:ui|hud)_/i.test(event?.type || "");
 }
+export function planDebrisGain(asset: Pick<AudioAsset, 'rmsDb' | 'peakDb'>) {
+  const policy = SFX_WORKFLOW.mix.debris;
+  if (asset.rmsDb === undefined) return policy.fallbackGainDb;
+  return round(Math.max(-60, Math.min(policy.maxBoostDb, policy.targetRmsDb - asset.rmsDb,
+    asset.peakDb === undefined ? Infinity : policy.peakCeilingDb - asset.peakDb)));
+}
 export function trustedDistance(distance: SoundEvent["distance"]) {
   return distance && distance.range !== "unknown" && distance.confidence >= SFX_WORKFLOW.mix.perspective.minConfidence && distance.evidence.trim() ? distance : undefined;
 }
 export function mixImportance(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset,"fileName">): Importance {
   if (p.role === "texture" || p.role === "tail") return "detail";
+  if (isIncidentalDebris(event)) return 'detail';
   if (event && isDecorativeNonContactMaterialAsset(event, asset || { fileName: "" })) return "detail";
   if (event && event.importance !== "key" && isBreathingEvent(event, asset)) return "detail";
   // A mislabeled minor layer must not bury an actual vocal warning or held charge.

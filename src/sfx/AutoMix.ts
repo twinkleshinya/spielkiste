@@ -4,7 +4,8 @@ import { isBreathingEvent, isChargeSustain, isNonContactBodyMovement, isDecorati
 import { round } from "./models.js";
 import { edgeFades, planSourceEdit, isCharacterVocal } from "./ClipEdit.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
-import { isOrdinaryFootstep, mixImportance, planFootstepGain, planPerspective, perspectiveSummary } from "./MixPerspective.js";
+import { isOrdinaryFootstep, mixImportance, planFootstepGain, planDebrisGain, planPerspective, perspectiveSummary } from "./MixPerspective.js";
+import { isIncidentalDebris } from './SoundFocus.js';
 export { isCharacterVocal } from "./ClipEdit.js";
 
 export type DuckWindow = { start: number; full: number; hold: number; end: number };
@@ -33,7 +34,8 @@ type MixInput = Pick<SfxRun, "duration" | "events" | "assets" | "placements" | "
  * visible attack/contact so a loud roar cannot mask the hit that caused it.
  */
 export function isPrimaryAction(event: SoundEvent | undefined, p: SoundPlacement, asset?: Pick<AudioAsset, "fileName">) {
-  if (!event || ["music", "ambience"].includes(p.category) || isCharacterVocal(event, p, asset) || isOrdinaryFootstep(event, asset)) return false;
+  if (!event || ["music", "ambience"].includes(p.category) || isCharacterVocal(event, p, asset) || isOrdinaryFootstep(event, asset)
+    || isIncidentalDebris(event) || ['texture', 'tail'].includes(p.role || '')) return false;
   if (p.role === "impact" || p.category === "impact") return true;
   const text = [event.type, event.phase, event.query, event.description].join(" ");
   if (event.phase === "contact" && event.importance !== "detail" && !/ui|hud/i.test(text)) return true;
@@ -87,12 +89,14 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
       p.sourceEdit = { assetId:p.assetId,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:edit.reason };
     }
     if(!options.preserveLevels && !preservePlacement) {
+    const debris = isIncidentalDebris(event);
+    if (debris) p.role = 'texture';
     const target = targetLevel(event, p, a, recipe);
     const footstep=isOrdinaryFootstep(event,a);
     const decorativeMaterialPenalty = isDecorativeNonContactMaterialAsset(event, a) ? -6 : 0;
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;
-    const gain = footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
-    const peakCeiling = footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : isForeground(event, p, a) ? -6 : -11;
+    const gain = debris ? planDebrisGain(a) : footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
+    const peakCeiling = debris ? SFX_WORKFLOW.mix.debris.peakCeilingDb : footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : isForeground(event, p, a) ? -6 : -11;
     // For measured breathing/idle recordings, use a conservative detail cap
     // even when the saved event's old `importance` or source level would
     // otherwise preserve a foreground gain.
@@ -109,6 +113,15 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
   }
   const foreground = placements.filter(p => audible(p) && isForeground(events.get(p.eventId), p, assets.get(p.assetId)));
   const primary = placements.filter(p => audible(p) && isPrimaryAction(events.get(p.eventId), p, assets.get(p.assetId)));
+  if (!options.preserveLevels) for (const p of placements.filter(p => audible(p) && !p.locked && !events.get(p.eventId)?.locked
+    && !options.preservePlacementIds?.has(p.id) && isIncidentalDebris(events.get(p.eventId)))) {
+    const asset = assets.get(p.assetId);
+    if (asset?.rmsDb === undefined) continue;
+    const overlapping = foreground.filter(main => main.id !== p.id && main.start < p.start + p.duration && main.start + main.duration > p.start);
+    if (!overlapping.length) continue;
+    const mainLevel = Math.max(...overlapping.map(main => (assets.get(main.assetId)?.rmsDb ?? -24) + main.gainDb));
+    p.gainDb = round(Math.max(-60, Math.min(p.gainDb, mainLevel - SFX_WORKFLOW.mix.debris.minPrimaryGapDb - asset.rmsDb)));
+  }
   // When a vocal reaction overlaps a visible attack, keep the attack above it
   // even if both source files were normalized to a similar RMS. This is a
   // bounded correction and does not affect isolated vocal performances.

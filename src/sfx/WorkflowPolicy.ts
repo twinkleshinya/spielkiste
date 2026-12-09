@@ -1,6 +1,6 @@
 /** Maintained reference-v6 method. These values are executed, snapshotted and shown in the workbench. */
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.0.15", name: "⑥版标准音效流程", model: "gemini-4-argon",
+  id: "reference-v6", version: "1.0.16", name: "⑥版标准音效流程", model: "gemini-4-argon",
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain
@@ -12,7 +12,8 @@ export const SFX_WORKFLOW = {
   selection: {scope:"selective",ambiguousEvents:12,maxAudioAssets:160,effectSampleSeconds:6,musicSampleSeconds:24},
   editing: {fadeInSeconds:.005,fadeOutSeconds:.08,vocalReleaseSeconds:.35,movementReleaseSeconds:.18,maxModelExtensionSeconds:.5,maxModelReleaseSeconds:.4},
   mix: {addedReverb:false,preservePitch:true,preserveSpeed:true,originalGainDb:-60,originalMuted:true,targetLufs:-20,truePeakDb:-1.5,loudnessRange:11,
-    density:{foregroundConcurrencyReview:6,consecutiveBossGapSeconds:.75,bossSecondaryLayers:1},
+    density:{foregroundConcurrencyReview:6,consecutiveBossGapSeconds:.75,bossSecondaryLayers:1,incidentalDebrisGapSeconds:.75},
+    debris:{targetRmsDb:-42,peakCeilingDb:-22,maxBoostDb:0,fallbackGainDb:-30,minPrimaryGapDb:14},
     perspective:{minConfidence:.65,distanceDb:{near:0,mid:-4,far:-10},importanceScale:{key:.8,support:1,detail:1.2}},
     footsteps:{targetRmsDb:-44,peakCeilingDb:-24,maxBoostDb:3,fallbackGainDb:-34},
     levels:{musicBase:-37,musicIntensity:4,ambience:-40,detail:-36,vocal:-23,warning:-22,foreground:-23,charge:-28,ui:-32,whoosh:-29,foley:-34},

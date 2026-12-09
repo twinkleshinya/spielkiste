@@ -8,6 +8,7 @@ import {keywordPreferencesFor,preferredSearchQuery} from "./LibraryPreferences.j
 import {eligibleAssets} from "./AssetExclusions.js";
 import {taskCheckpoint} from './TaskControl.js';
 import {isTargetReactionEvent} from './ContactOutcome.js';
+import { isIncidentalDebris } from './SoundFocus.js';
 
 /** Populate semantic candidates for every event while keeping ambience as its own layer. */
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
@@ -30,6 +31,10 @@ export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex)
   const indexer = new AudioLibraryIndexer();
   const planner = new LayerPlanner();
   event.layers = planner.planLayers(event);
+  if (event.source !== 'manual' && !event.locked && !event.descriptionRequirementIds?.length && event.layers.length > 1) {
+    event.layers = event.layers.filter(layer => !['texture', 'tail'].includes(layer.role)
+      || !isIncidentalDebris({ ...event, type: layer.query, description: layer.query, query: layer.query }));
+  }
   for (const layer of event.layers) {
     const ui = event.actor === "ui" || /^ui_|warning|telegraph/.test(event.type);
     if (ui && !/\bui\b/.test(layer.query)) layer.query = `ui ${layer.query}`;
