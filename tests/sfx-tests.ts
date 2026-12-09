@@ -277,8 +277,9 @@ export async function testSfxAnalysis() {
 export function testSfxMultilayer() {
   const event = { id: "evt", start: 1, end: 2, type: "impact", description: "金属击中木头", query: "metal hit wood", category: "impact", confidence: .8, source: "manual", candidates: [], requiresHumanReview: true };
   const layers = new LayerPlanner().planLayers(event as never);
-  assert.deepEqual(layers.map(layer => layer.role), ["impact", "texture"]);
-  assert.equal(layers[1].offset, .08);
+  assert.deepEqual(layers.map(layer => layer.role), ["impact"], "material names must not automatically add a decorative layer");
+  const explicitLayers = [layers[0], { id: "chosen-texture", role: "texture" as const, query: "wood splinter", offset: .08, candidates: [] }];
+  assert.deepEqual(new LayerPlanner().planLayers({ ...event, layers: explicitLayers } as never), explicitLayers, "explicit user layers remain editable and intact");
   const events = buildEventTimeline({ duration: 25.9, scenes: [{ start: 0, end: 5 }, { start: 5, end: 12 }, { start: 12, end: 20 }, { start: 20, end: 25.9 }] }, { includeReviewEvents: true });
   assert.ok(events.length >= 3);
   assert.ok(events.some(e => e.category === "ambience"));
