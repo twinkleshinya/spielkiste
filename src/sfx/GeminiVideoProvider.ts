@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { generationFetch, modelJson } from "./ModelUsage.js";
 import {assertProjectExternalProcessingAllowed,type CreativeBrief} from './CreativeBrief.js';
 import {withOutboundData} from './DataBoundary.js';
+import { SOUND_FOCUS_PROMPT } from './SoundFocus.js';
 
 type GeminiFile = { name: string; uri: string; mimeType?: string; state?: string | { name?: string } };
 
@@ -97,8 +98,8 @@ export class GeminiVideoProvider implements VideoUnderstandingProvider {
 要求：
 1. 只返回 JSON，不要 Markdown，不要解释。格式：{"events":[{"start":0.0,"end":0.4,"type":"sword_swing","description":"人物挥动长剑","query":"sword swing whoosh","category":"whoosh","confidence":0.92}]}
 2. start/end 使用视频开头起算的秒数，精确到 0.01 秒；start 是动作或声音开始，end 是动作或声音结束。
-3. 对每一个可见动作都建立事件，不能只挑少数高置信度事件。每个动作按需要拆成 preparation（准备/蓄力）、motion（挥动/移动/飞行）、contact（命中/落地/砸地）和 aftermath（余波/燃烧/碎屑）阶段；这些阶段必须分别给出时间范围。
-4. 对冲击、命中、落地、爆炸、拔刀、挥砍、蓄力、移动、跳跃、闪避、投掷、UI 操作、门窗、脚步、布料、金属、木头、石头、水火等都分别建立事件。不要因为镜头切换本身添加声音。
+3. 每次主要动作按真实声音需要区分 preparation（准备/蓄力）、motion（挥动/释放）、contact（真实命中/落地）和必要的 aftermath（收势）；不要为凑齐阶段强加细碎声。${SOUND_FOCUS_PROMPT}
+4. 优先准确覆盖冲击、命中、主要落地、爆炸、拔刀、挥砍、蓄力、跳跃、闪避、投掷和有意义的UI反馈。脚步、布料与材质细节依据画面显著性克制保留；不要因为镜头切换本身添加声音。
 5. query 必须是适合搜索本地音效文件名的简短英文关键词；description 用中文。
 6. category 只能是 foley、impact、whoosh、ambience、other。最多 180 个事件。即使置信度较低但动作可见，也必须保留事件并降低 confidence。
 7. 时间必须落在视频范围内。视频镜头范围参考：${JSON.stringify(scenes.map(s => ({ start: s.start, end: s.end })))}。`;

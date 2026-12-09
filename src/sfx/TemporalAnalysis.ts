@@ -9,6 +9,7 @@ import { writeJson } from "./SfxRunStore.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { trustedDistance } from "./MixPerspective.js";
 import { CONTACT_ANALYSIS_PROMPT, hitTime, isAttackEvent, isTargetReactionEvent, normalizeContactEvents } from "./ContactOutcome.js";
+import { SOUND_FOCUS_PROMPT, consolidateIncidentalDebris } from './SoundFocus.js';
 
 export interface FrameDirector {
   readonly model?:string;
@@ -55,7 +56,7 @@ export function pruneUnsupportedBossAftermath(events: SoundEvent[]): SoundEvent[
   );
   if (!slams.length) return events;
   return events.filter(event => {
-    if (event.actor !== "boss" || event.importance === "key") return true;
+    if (event.actor !== "boss" || event.importance === "key" || event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length) return true;
     const slam = slams.find(candidate => event.start >= candidate.end - .02 && event.start <= candidate.end + .45);
     if (!slam) return true;
     if (event.phase === "aftermath" && event.importance === "detail") return false;
@@ -109,8 +110,11 @@ export function mergeWindowEvents(windows: SoundEvent[][]): SoundEvent[] {
 const spatialShape = `"distance":{"range":"near/mid/far/unknown","confidence":0.8,"evidence":"声源远近的可见依据，不能确定时写unknown"},"importance":"key/support/detail"`;
 const categoryContract = `category只能是${CategorySchema.options.join('/')}，必须逐字选取一个小写值；foley用于脚步、布料、身体与材质细节，impact用于真实接触/撞击，whoosh用于挥动/破空，ambience用于环境底床，music用于配乐，other用于UI反馈、发声及其他声音。动作/声源名称写入type、actor、description、query，不能把ui、footstep、weapon、debris、cloth、swish当作category；同一武器动作按实际声音阶段判断，不能一律算撞击。`;
 const eventShape = `{"id":"本次返回内唯一编号","start":0.0,"end":1.0,"type":"sword_hit","actor":"player","phase":"contact","description":"中文具体描述","query":"brief English filename keywords","category":"impact","confidence":0.8,"evidence":"可见画面证据，不需要推理过程","contactOutcome":"hit","targetActor":"boss","contactEvidence":"首次接触与目标受击反馈证据","contactTime":0.0,${spatialShape}}`;
-const guardrails = `每张图顶端及图片前文本都是整片 ABSOLUTE TIME，禁止相对窗口计时。只报实际可见事件，不预测窗口外的命中。持续姿势是持续事件，不是连续新攻击；没有明显身体动作的静止待机不生成前景拟音，但如果胸口/腹部有清晰起伏、呼吸或喘息可见，头发/衣物有持续动作，或待机本身是当前画面主体，必须记录为呼吸/身体细节事件，并按key/support/detail分层。抬臂、下摆、调整姿态等尚未接触地面的动作优先考虑轻微身体/布料/空气运动；没有明确材质证据时，铠甲、金属、链条、碰撞、叮当类素材只能作为低权重点缀，不能压住高权重动作；如果画面明确看到铠甲摩擦、金属接触或链条运动，则允许使用相应素材并记录可见证据。分清玩家与Boss、起手与接触、红色预警与伤害；接触取首次碰撞/闪光/破土/落地帧，不能用起手帧替代。橙色命中光不等于火焰爆炸。UI只报真实切换/反馈，不为静态HUD、伤害数字或镜头切换凭空发声；新增伤害数字配合受击反应或血条变化可以支持延迟技能命中的证据，需写明可见依据。没有可见命中证据就不报命中。可见动作逐项覆盖，包括蓄力档位、跳跃、挥刀、咆哮、捶胸、落地、地刺、受击、碎石。query匹配文件名，简短而准确，不堆无关词；cast用于施法，charge用于蓄力，swish用于挥动，impact用于实际接触。准备/抬手/收势不能匹配impact；contact表示真实接触。多次捶胸、挥击逐次分开记录，type用chest_pound/sword_swing/sword_hit/land/ground_slam等稳定名称；同一动作的跨窗type一致。category和phase只能取列举值中的一个。
+const baseGuardrails = `每张图顶端及图片前文本都是整片 ABSOLUTE TIME，禁止相对窗口计时。只报实际可见事件，不预测窗口外的命中。持续姿势是持续事件，不是连续新攻击；没有明显身体动作的静止待机不生成前景拟音，但如果胸口/腹部有清晰起伏、呼吸或喘息可见，头发/衣物有持续动作，或待机本身是当前画面主体，必须记录为呼吸/身体细节事件，并按key/support/detail分层。抬臂、下摆、调整姿态等尚未接触地面的动作优先考虑轻微身体/布料/空气运动；没有明确材质证据时，铠甲、金属、链条、碰撞、叮当类素材只能作为低权重点缀，不能压住高权重动作；如果画面明确看到铠甲摩擦、金属接触或链条运动，则允许使用相应素材并记录可见证据。分清玩家与Boss、起手与接触、红色预警与伤害；接触取首次碰撞/闪光/破土/落地帧，不能用起手帧替代。橙色命中光不等于火焰爆炸。UI只报真实切换/反馈，不为静态HUD、伤害数字或镜头切换凭空发声；新增伤害数字配合受击反应或血条变化可以支持延迟技能命中的证据，需写明可见依据。没有可见命中证据就不报命中。可见动作逐项覆盖，优先包括蓄力档位、跳跃、挥刀、咆哮、捶胸、主要落地、地刺和受击；碎石只在有独立声音意义时克制保留。query匹配文件名，简短而准确，不堆无关词；cast用于施法，charge用于蓄力，swish用于挥动，impact用于实际接触。准备/抬手/收势不能匹配impact；contact表示真实接触。多次捶胸、挥击逐次分开记录，type用chest_pound/sword_swing/sword_hit/land/ground_slam等稳定名称；同一动作的跨窗type一致。category和phase只能取列举值中的一个。
 每条事件额外输出distance和importance。distance相对摄像机及画面玩家的听觉视点，只分near近景、mid中景、far远景、unknown不确定，附独立confidence和简短可见evidence；结合地面纵深、角色与玩家间距、遮挡及运动判断，不以Boss身体巨大或单帧占屏大小代替距离，更不能编造米数。按这次声音实际发声位置判断：远处怪物的吼叫/捶胸在怪物处，飞到玩家身边的石块命中/地刺破土按近处落点，不继承攻击者距离。发声位置显著变化时按真实动作阶段划分，不能把同一声反复复制；UI/配乐/环境底床记unknown，不继承Boss距离。importance按当前动作的游戏可读性选key关键预警/咆哮/蓄力/主要释放/重击与命中、support普通主体、detail细碎脚步/碎屑/衣物/尾部装饰；真实重要的落地可为key，不能把每条接触或每个Boss动作都标key。普通走路/奔跑脚步按detail，近景仅表示较近而不代表必须响亮；除非用户明确要求脚步作为叙事或玩法重点，不让普通脚步与捶地、主要命中、吼叫和预警同级。`;
+
+const guardrails = `${baseGuardrails}
+${SOUND_FOCUS_PROMPT}`;
 
 export function parseEvents(value: unknown, duration: number, precision: number): SoundEvent[] {
   const items = z.object({ events: z.array(z.unknown()).max(160) }).passthrough().parse(value).events;
@@ -320,6 +324,9 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     await writeJson(path.join(outputDir,'description-review.json'),descriptionReview);
   }
   events = pruneUnsupportedBossAftermath(events);
+  const focus = consolidateIncidentalDebris(events);
+  events = focus.events;
+  if (focus.consolidated) warnings.push(`主线优先：合并 ${focus.consolidated} 个同次散落的细碎碎石点位；保留独立关键动作、画面主体及明确要求的细节。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
   const report = { descriptionReview, workflow: "overview-window-focus-audit-dense-contact-target-hit-v5", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: windows.length, refinedContacts, timingNote: `动作按5 FPS、全景宽${SFX_WORKFLOW.timing.frameWidth}px分析，完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核，确认角色命中后单列目标受击；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events });

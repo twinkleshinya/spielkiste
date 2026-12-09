@@ -429,3 +429,5 @@ categoryTests.testModelCategoryErrorIdentifiesEventAndValue();
 await categoryTests.testModelCategoriesRepairOnlyInvalidFields();
 await categoryTests.testModelCategoryRepairFailsClosedAndHonorsCancellation();
 console.log('Model event category contract and bounded repair checks passed');
+for (const test of Object.values(await import('./sfx-sound-focus.test.js'))) await test();
+console.log('Key action coverage, consolidated debris and restrained detail mix passed');
