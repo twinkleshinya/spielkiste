@@ -367,6 +367,7 @@ await testSfxLauncherStartsAndWaitsForHealthyService();
 await testSfxLauncherReportsStartupFailure();
 await testSfxSupervisorRecoversExitedServerWithoutDuplicates();
 await testSfxSupervisorDoesNotKillAnotherPortOwner();
+for (const test of Object.values(await import("./sfx-atomic-write.test.js"))) await test();
 console.log("All regression groups including desktop and Git passed");
 import {testCreativeBriefPersistence,testReanalysisUsesNewBriefAndPreservesParent,testReanalysisAcceptsFullInputOverrides} from './sfx-creative-brief.test.js';
 import {testFolderKeywordSearch} from './sfx-folder-search.test.js';

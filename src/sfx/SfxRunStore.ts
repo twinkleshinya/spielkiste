@@ -12,7 +12,18 @@ export async function writeJson(file: string, value: unknown) {
   await fs.mkdir(path.dirname(file), { recursive: true });
   const temporary = `${file}.${randomUUID()}.tmp`;
   await fs.writeFile(temporary, JSON.stringify(value, null, 2), "utf8");
-  await fs.rename(temporary, file);
+  try {
+    for (let attempt = 0; ; attempt++) {
+      try { await fs.rename(temporary, file); return; }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        if (!["EPERM", "EACCES", "EBUSY"].includes(code || "") || attempt >= 5) throw error;
+        // Windows readers and file scanners can briefly hold the destination.
+        // Keep the last complete file while retrying the atomic replacement.
+        await new Promise(resolve => setTimeout(resolve, Math.min(50 * 2 ** attempt, 400)));
+      }
+    }
+  } finally { await fs.rm(temporary, { force: true }).catch(() => {}); }
 }
 
 const SummarySchema=RunSchema.pick({id:true,projectId:true,name:true,createdAt:true,status:true,revision:true,parentRunId:true,videoPath:true,libraryPath:true,libraryPaths:true,musicLibraryPath:true,libraryPreferences:true,keywordPreferences:true,excludedLibraryPaths:true,excludedKeywords:true,workflow:true}).extend({
