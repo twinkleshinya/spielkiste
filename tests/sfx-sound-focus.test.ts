@@ -8,6 +8,7 @@ import { analyzeTemporal } from '../src/sfx/TemporalAnalysis.js';
 import { createPlacements } from '../src/sfx/PlacementEngine.js';
 import { planAutoMix, isForeground, isPrimaryAction, duckGainAt } from '../src/sfx/AutoMix.js';
 import { planAllEventCandidates } from '../src/sfx/CandidatePlanner.js';
+import { selectReviewEvents } from '../src/sfx/SelectionPolicy.js';
 
 const cue = (extra: Record<string, unknown> = {}) => EventSchema.parse({
   id: 'hit', start: 1, end: 1.2, type: 'ground_slam', actor: 'boss', phase: 'contact',
@@ -35,6 +36,17 @@ export function testImpactDoesNotAutomaticallyAddMaterialClutter() {
   ] });
   planAllEventCandidates([preplanned], { version: 1, root: '.', generatedAt: 'now', assets: [], warnings: [] });
   assert.deepEqual(preplanned.layers?.map(layer => layer.id), ['main'], 'automatic layer normalization must also remove unrequested incidental rubble');
+}
+
+export function testKeySelectionPrecedesIncidentalDebris() {
+  const candidate = [{ assetId: 'a', score: 10, reason: 'fixture' }];
+  const debris = cue({ id: 'debris', type: 'pebble_scatter', description: '边缘少量碎石', query: 'pebble debris', candidates: candidate });
+  const charge = cue({ id: 'charge', start: 2, end: 3, type: 'charge', category: 'other', phase: 'sustain', candidates: candidate });
+  const hit = cue({ id: 'hit', start: 3, end: 3.2, candidates: candidate });
+  const input = [debris, charge, hit];
+  assert.deepEqual(selectReviewEvents(input, 'full').map(event => event.id), ['charge', 'hit', 'debris'],
+    'limited candidate audition work must reach the main actions before incidental detail, including full scope');
+  assert.deepEqual(input.map(event => event.id), ['debris', 'charge', 'hit'], 'prioritization must not rewrite the visual timeline order');
 }
 
 export async function testTemporalFocusConsolidatesDebrisWithoutLosingKeyActions() {
