@@ -6,7 +6,6 @@ import path from "node:path";
 
 process.chdir(path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
 if (Number(process.versions.node.split(".")[0]) < 22) throw new Error("Spielkiste requires Node.js 22 or later. Please install Node.js LTS.");
-if (process.env.SPIELKISTE_DISABLE_TOOL_WATCHER !== "1") startToolWatcher(process.cwd());
 const port = process.env.PORT || "4320";
 const url = `http://127.0.0.1:${port}/sfx`;
 const execFileAsync = promisify(execFile);
@@ -95,7 +94,9 @@ try {
   }
 
   process.env.PORT = port;
-  await import("../dist/src/ui/server.js");
+  const { serverReady } = await import("../dist/src/ui/server.js");
+  await serverReady;
+  if (process.env.SPIELKISTE_DISABLE_TOOL_WATCHER !== "1") startToolWatcher(process.cwd());
   console.log(`Spielkiste：${url}`);
   const ai = await aiConfigStatus();
   if (ai && !ai.ready) console.warn(`AI 配置预检：未就绪（${ai.error || "请打开工作台右上角 AI 连接设置"}）。工作台仍会启动，但标准生成会先要求完成连接测试。`);

@@ -14,7 +14,7 @@ foreach ($name in @("package.json", "package-lock.json", "tsconfig.json", ".env.
 }
 $stageScripts = Join-Path $stageRoot "scripts"
 New-Item -ItemType Directory -Path $stageScripts -Force | Out-Null
-foreach ($name in @("start-sfx.mjs", "start-web.mjs", "tool-git.mjs", "create-sfx-demo.mjs", "create-desktop-shortcut.ps1", "stamp-sfx-frames.ps1", "pick-folder.ps1", "Spielkiste.FolderPicker.cs", "package-spielkiste.ps1")) {
+foreach ($name in @("start-sfx.mjs", "launch-sfx.mjs", "sfx-service.mjs", "configure-web-startup.ps1", "start-web.mjs", "tool-git.mjs", "create-sfx-demo.mjs", "create-desktop-shortcut.ps1", "stamp-sfx-frames.ps1", "pick-folder.ps1", "Spielkiste.FolderPicker.cs", "package-spielkiste.ps1")) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $stageScripts -Force
 }
 $stageSkills = Join-Path $stageRoot ".agents\skills"
@@ -40,7 +40,7 @@ try {
     $names = @($zip.Entries | ForEach-Object { $_.FullName.Replace('\', '/') })
     $forbidden = @($names | Where-Object { $_ -match '(^|/)(\.env|ai-config\.json|ai-test-state\.json|auth\.json|config\.toml|\.git|node_modules|dist|\.output|projects|Audio|Video)(/|$)' -or $_ -match '\.(mp4|wav|mp3|flac|ogg|m4a)$' })
     if ($forbidden.Count) { throw "Release contains local data: $($forbidden -join ', ')" }
-    foreach ($required in @("src/sfx/SfxAiConfig.ts", "templates/spielkiste-default.rpp", "scripts/start-sfx.mjs", "Spielkiste.bat", "start-sfx.bat", "package-lock.json", ".env.example", ".agents/skills/video-sfx-workflow/SKILL.md", "docs/$($guide.Name)")) {
+    foreach ($required in @("src/sfx/SfxAiConfig.ts", "templates/spielkiste-default.rpp", "scripts/start-sfx.mjs", "scripts/launch-sfx.mjs", "Spielkiste.bat", "start-sfx.bat", "package-lock.json", ".env.example", ".agents/skills/video-sfx-workflow/SKILL.md", "docs/$($guide.Name)")) {
         if ($names -notcontains "Spielkiste/$required") { throw "Missing release file: $required" }
     }
     [PSCustomObject]@{ archive = $archive; files = $zip.Entries.Count; bytes = (Get-Item -LiteralPath $archive).Length; sha256 = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash } | ConvertTo-Json

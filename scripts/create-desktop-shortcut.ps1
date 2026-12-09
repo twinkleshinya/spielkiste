@@ -8,12 +8,13 @@ if (-not (Test-Path $Launcher)) {
 }
 
 $Desktop = [Environment]::GetFolderPath("Desktop")
-$ShortcutPath = Join-Path $Desktop "Spielkiste.lnk"
+$ShortcutPath = Join-Path $Desktop "Spielkiste 网页版.lnk"
 
 $Shell = New-Object -ComObject WScript.Shell
 $Shortcut = $Shell.CreateShortcut($ShortcutPath)
 $Shortcut.TargetPath = $Launcher
 $Shortcut.WorkingDirectory = $Root
+$Shortcut.WindowStyle = 7
 $Shortcut.Description = "一键启动 Spielkiste 视频音效工作台"
 $Shortcut.IconLocation = (Join-Path $Root "src\ui\public\assets\spielkiste.ico")
 $Shortcut.Save()

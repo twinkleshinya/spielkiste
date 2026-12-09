@@ -7,8 +7,8 @@ import {fileURLToPath} from 'node:url';
 const exec=promisify(execFile);
 export const sourceDirectories=['src','tests','templates','desktop','examples'];
 const rootFiles=['package.json','package-lock.json','tsconfig.json','.env.example','.gitignore','.gitattributes','README.md','Spielkiste.bat','start-sfx.bat','start-ui.bat','electron-builder.cjs','tool-git.json'];
-const scriptNames=['start-sfx.mjs','start-web.mjs','create-sfx-demo.mjs','create-desktop-shortcut.ps1','stamp-sfx-frames.ps1','pick-folder.ps1','scan-audio-library.ps1','Spielkiste.FolderPicker.cs','package-spielkiste.ps1','prepare-desktop.mjs','tool-git.mjs','release-desktop.mjs','verify-desktop.mjs','build-user-guide.mjs'];
-const guideFiles=['docs/Spielkiste-规则与桌面版更新-2026-12-03.md','docs/Spielkiste-验收记录-2026-12-01.md','docs/Spielkiste-团队使用说明.md','docs/Spielkiste-使用指南.html','docs/Spielkiste-验收记录-2026-11-30.md','docs/Spielkiste-完整功能测试-2026-11-30.md'];
+const scriptNames=['start-sfx.mjs','launch-sfx.mjs','sfx-service.mjs','configure-web-startup.ps1','start-web.mjs','create-sfx-demo.mjs','create-desktop-shortcut.ps1','stamp-sfx-frames.ps1','pick-folder.ps1','scan-audio-library.ps1','Spielkiste.FolderPicker.cs','package-spielkiste.ps1','prepare-desktop.mjs','tool-git.mjs','release-desktop.mjs','verify-desktop.mjs','build-user-guide.mjs'];
+const guideFiles=['docs/Spielkiste-网页版常驻验收-2026-12-09.md','docs/Spielkiste-规则与桌面版更新-2026-12-03.md','docs/Spielkiste-验收记录-2026-12-01.md','docs/Spielkiste-团队使用说明.md','docs/Spielkiste-使用指南.html','docs/Spielkiste-验收记录-2026-11-30.md','docs/Spielkiste-完整功能测试-2026-11-30.md'];
 const guideAssets='docs/spielkiste-guide-assets';
 const skillNames=['video-sfx-workflow','video-sfx-timing','video-sfx-selection','video-sfx-mix-review'];
 export async function sourceFiles(root){

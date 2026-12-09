@@ -30,7 +30,16 @@ if not exist "node_modules\typescript\bin\tsc" (
   )
 )
 
-call npm run sfx
+echo Building the local workspace...
+node node_modules\typescript\bin\tsc -p tsconfig.json
+if errorlevel 1 (
+  echo Build failed. Please check the output above.
+  pause
+  exit /b 1
+)
+
+echo Starting or reusing the background service...
+node scripts\launch-sfx.mjs
 if errorlevel 1 pause
 
 endlocal

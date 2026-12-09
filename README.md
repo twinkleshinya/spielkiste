@@ -16,4 +16,4 @@ Windows 版使用 `Spielkiste-0.1.6-Setup.exe` 安装，或运行 `Spielkiste-0.
 
 项目自动保存在本机并保留版本；保存为新版本可命名，支持回退、重命名和另存为。项目只有手动上传时才进入自定义 Git 仓库，凭据与整个素材库不上传。工具源代码通过 `tool-git.json` 指定的独立仓库同步。
 
-源码运行入口为 `Spielkiste.bat`。`npm test` 执行完整回归，`npm run desktop:dist` 在回归成功后构建安装版与便携版，`npm run desktop:verify -- --multiwindow` 执行隔离桌面验收。测试、构建或媒体启动失败时应修复后重新发布，不能当作验收通过。
+网页版固定地址为 `http://127.0.0.1:4320/sfx?new=1`。源码运行入口为 `Spielkiste.bat`，启动后可以关闭启动窗口或浏览器；后台保持运行，服务退出后自动恢复。旧的 `start-sfx.bat` 和 `start-ui.bat` 统一使用同一入口。可通过 `scripts/configure-web-startup.ps1 -Mode Enable` 为当前 Windows 账号启用登录启动；`-Mode Disable` 关闭登录启动。电脑关机、休眠或尚未登录时本机地址不可访问。桌面 EXE 的后台仍随桌面程序退出而关闭，网页版与桌面版分别使用自己的本机数据目录。
