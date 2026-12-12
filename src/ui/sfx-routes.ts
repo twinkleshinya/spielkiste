@@ -189,10 +189,11 @@ export async function handleSfxRequest(req: http.IncomingMessage, res: http.Serv
       const kind = parts[3]; let file: string | undefined;
       if(kind === 'video' || kind === 'preview') {
         const run=await service.readPlayback(id);file=kind==='video'?run.videoPath:run.render?.video;
+      } else if(kind==='asset') {
+        file=await service.readAssetPath(id,url.searchParams.get('id')||'');
       } else {
         const run=await service.readRun(id);
-        if(kind==='asset')file=run.assets.find(a=>a.id===url.searchParams.get('id'))?.path;
-        else if(kind==='frame')file=run.scenes[Number(url.searchParams.get('index'))]?.thumbnail;
+        if(kind==='frame')file=run.scenes[Number(url.searchParams.get('index'))]?.thumbnail;
       }
       if (!file) throw new SfxError("媒体不存在或尚未生成", 404);
       await streamSfxFile(req, res, file);

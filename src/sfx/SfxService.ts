@@ -150,6 +150,10 @@ export class SfxService {
     if(interruptedStatus(saved)&&!this.pending.has(id))return {...saved,status:'paused' as const,progress:INTERRUPTED_PROGRESS,error:undefined};
     return saved;
   }
+  async readAssetPath(id:string,assetId:string) {
+    const run=this.failedWrites.get(id)||this.active.get(id)||this.queued.get(id)?.run;
+    return run?run.assets.find(asset=>asset.id===assetId)?.path:this.store.readAssetPath(id,assetId);
+  }
   async controlTask(id:string,action:'pause'|'resume'|'terminate'){
     const control=this.controls.get(id);
     const queued=this.queued.get(id);

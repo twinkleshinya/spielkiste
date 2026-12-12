@@ -6,6 +6,7 @@ const $ = id => document.getElementById(id);
 let run = null, project = null, selectedId = null, selectedLayerId = "default", dirty = false, busy = false, showingPreview = false, reaperExporting = false, reconfigureFailedRun = false;
 let aiConfig = null;
 let reanalyzeInputIdentity = null;
+let auditionRequest=0,activeAudition=null;
 let taskRunId=null,taskState=null,taskPolling=false,taskControlPending=false;
 function renderTaskControls(id,state){
   taskRunId=id;taskState=state;
@@ -244,7 +245,40 @@ function toggleSoundGroup(kind) {
   markDirty();renderEvents();if(selectedEvent())selectEvent(selectedId);
   status(`${kind==="music"?"音乐":"音效"}整体${restoring?"恢复":"静音"}已暂存，点击“更新视频预览”后试听。`);
 }
+function stopCandidateAudition() {
+  auditionRequest++;
+  const player=$('audition');
+  player.onplaying=player.onwaiting=player.onpause=player.onended=player.onerror=null;
+  player.pause();player.removeAttribute('src');player.load();player.hidden=true;
+  if(activeAudition){activeAudition.button.textContent='▷ 试听';activeAudition.feedback.textContent='';activeAudition=null;}
+}
+function auditionCandidate(asset,button,feedback) {
+  stopCandidateAudition();
+  const request=auditionRequest,player=$('audition');
+  activeAudition={button,feedback};
+  const update=(label,message,error=false)=>{
+    if(request!==auditionRequest)return;
+    button.textContent=label;feedback.textContent=message;feedback.classList.toggle('error',error);
+  };
+  const failed=error=>{
+    if(request!==auditionRequest||error?.name==='AbortError')return;
+    const code=player.error?.code;
+    const reason=code===2?'素材读取失败，请检查素材库路径或共享盘连接。':code===3||code===4?'浏览器无法解码该音频格式。':error?.name==='NotAllowedError'?'浏览器阻止了自动播放，请点击下方播放器的播放按钮。':`试听加载失败：${error?.message||'请检查素材是否仍可访问。'}`;
+    update('▷ 重试试听',`${asset.fileName}：${reason}`,true);
+  };
+  $('video').pause();player.hidden=false;player.muted=false;
+  if(player.volume===0)player.volume=1;
+  update('加载中…',`正在读取：${asset.fileName}`);
+  player.onwaiting=()=>update('加载中…',`正在缓冲：${asset.fileName}`);
+  player.onplaying=()=>update('正在播放',`正在试听：${asset.fileName}`);
+  player.onpause=()=>update('▷ 试听',`已暂停：${asset.fileName}`);
+  player.onended=()=>update('▷ 试听',`试听结束：${asset.fileName}`);
+  player.onerror=()=>failed(player.error);
+  player.src=mediaUrl('asset',`?id=${encodeURIComponent(asset.id)}`);
+  player.play().catch(failed);
+}
 function renderCandidates() {
+  stopCandidateAudition();
   const box = $("candidates"); box.replaceChildren(); const event = selectedEvent(); if (!event) return;
   $("candidate-method").textContent = (event.layers || []).some(l => l.candidates.some(c => c.reason.startsWith("Gemini 音频片段"))) ? "Gemini 音频＋画面判断" : "名称参考 / 相似备选合并";
   const layers = event.layers?.length ? event.layers : [{ id: "default", role: event.category, query: event.query, offset: 0, candidates: event.candidates }];
@@ -275,9 +309,10 @@ function renderCandidates() {
       if (asset.warning) card.append(text("p", asset.warning, "error"));
       if(excluded(asset))card.append(text("p",`${excluded(asset)}；当前已用声音保留，新选材时跳过。`,"subtle"));
       const buttons = text("div", "", "buttons"); const audition = text("button", "▷ 试听", "secondary"); audition.type = "button";
-      audition.onclick = () => { $("video").pause(); $("audition").hidden = false; $("audition").src = mediaUrl("asset", `?id=${asset.id}`); $("audition").play().catch(e => status(`浏览器无法试听此格式：${e.message}`, true)); };
+      const feedback=text('p','','subtle');feedback.setAttribute('role','status');feedback.setAttribute('aria-live','polite');
+      audition.onclick = () => auditionCandidate(asset,audition,feedback);
       const choose = text("button", placement?.assetId === asset.id ? "已选用" : "选用"); choose.type = "button"; choose.disabled = !asset.usable || Boolean(excluded(asset)) || placement?.assetId === asset.id; choose.title = excluded(asset)||"暂存素材替换，点击更新视频预览后生效"; choose.onclick = guard(async () => { selectedLayerId = layer.id; await chooseAsset(asset, layer.id); });
-      buttons.append(audition, choose); card.append(buttons); section.append(card);
+      buttons.append(audition, choose); card.append(buttons,feedback); section.append(card);
     });
     box.append(section);
   });
@@ -302,7 +337,7 @@ async function chooseAsset(asset, layerId = "default") {
   const p = { id: existing?.id || crypto.randomUUID(), eventId: event.id, layerId, role: layer.role === "other" ? "foley" : layer.role, locked: Boolean(event.locked), assetId: asset.id, start, duration, sourceOffset, gainDb: existing?.gainDb ?? (event.category === "music" ? -14 : layer.role === "ambience" ? -18 : -6), fadeIn: Math.min(sustained ? .35 : edit.fadeIn, duration / 3), fadeOut: Math.min(sustained ? .5 : edit.fadeOut, duration / 3), category: event.category, enabled: true, loop: sustained ? Boolean(asset.duration && sourceOffset + duration > asset.duration) : edit.loop, sourceEdit:{assetId:asset.id,sourceOffset,duration,basis:"manual",reason:"用户换用素材，按声音类型保留有界释放"} };
   if (existing) Object.assign(existing, p); else run.placements.push(p);
   markDirty(); renderEvents(); renderPlacement(); renderCandidates();
-  $("audition").pause(); $("audition").hidden = true;
+  stopCandidateAudition();
   status("素材替换已暂存，点击“更新视频预览”后应用。");
 }
 function renderPlacement() {
@@ -319,7 +354,7 @@ function selectEvent(id, seek = false) {
   if (selectedId !== id) selectedLayerId = run.events.find(e => e.id === id)?.layers?.[0]?.id || "default";
   selectedId = id; const event = selectedEvent(); renderEvents();
   $("empty-inspector").hidden = Boolean(event); $("event-editor").hidden = !event;
-  $("audition").pause(); $("audition").hidden = true;
+  stopCandidateAudition();
   if (!event) return;
   $("mute-event").textContent=event.muted?"恢复整个点位":"静音整个点位";
   $("description").value = event.description; $("query").value = event.query; $("event-start").value = event.start; $("event-end").value = event.end; $("category").value = event.category; $("confirmed").checked = !event.requiresHumanReview;
@@ -659,9 +694,7 @@ function resetToNewProject() {
   $("video").pause();
   $("video").removeAttribute("src");
   $("video").load();
-  $("audition").pause();
-  $("audition").removeAttribute("src");
-  $("audition").hidden = true;
+  stopCandidateAudition();
   run = null;
   project = null;
   selectedId = null;

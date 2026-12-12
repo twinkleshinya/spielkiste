@@ -33,6 +33,8 @@ const SummaryCacheSchema=z.object({version:z.literal(1),source:z.object({size:z.
 const PlaybackSchema=RunSchema.pick({id:true,status:true,progress:true,error:true,revision:true,videoPath:true,render:true,taskControl:true,workflow:true});
 type PlaybackSnapshot=z.infer<typeof PlaybackSchema>;
 const PlaybackCacheSchema=z.object({version:z.literal(1),source:z.object({size:z.number(),mtimeMs:z.number()}),playback:PlaybackSchema});
+const AssetMediaCacheSchema=z.object({version:z.literal(1),id:z.string(),source:z.object({size:z.number(),mtimeMs:z.number()}),assets:z.array(AssetSchema.pick({id:true,path:true}))});
+type AssetMediaCache=z.infer<typeof AssetMediaCacheSchema>;
 const RunMetadataSchema=RunSchema.omit({assets:true});
 function validateRunWithoutLibraryClone(raw:SfxRun):SfxRun {
   const metadata=RunMetadataSchema.parse(raw);
@@ -48,6 +50,7 @@ function projectSummary(run:SfxRun):ProjectSummary {
 
 export class SfxRunStore {
   private playbackReads=new Map<string,Promise<PlaybackSnapshot>>();
+  private assetMediaReads=new Map<string,Promise<AssetMediaCache>>();
   constructor(public root = path.resolve(".output/sfx-runs")) {}
   directory(id: string) {
     if (!/^[\da-f-]{36}$/i.test(id)) throw new SfxError("无效任务 ID");
@@ -83,10 +86,48 @@ export class SfxRunStore {
       const source=await fs.stat(file);
       await this.cacheSummary(run.id,projectSummary(run),source);
       await this.cachePlayback(run,source);
+      await this.cacheAssetMedia(run,source);
     }catch { /* rebuilt on next read */ }
   }
   private async cachePlayback(run:PlaybackSnapshot,source:{size:number;mtimeMs:number}) {
     await writeJson(path.join(this.directory(run.id),'playback.json'),{version:1,source:{size:source.size,mtimeMs:source.mtimeMs},playback:PlaybackSchema.parse(run)});
+  }
+  private async cacheAssetMedia(run:SfxRun,source:{size:number;mtimeMs:number},additional:AssetMediaCache['assets']=[]) {
+    const assets=new Map(additional.map(asset=>[asset.id,asset]));
+    for(const asset of clientRunPayload(run).assets)assets.set(asset.id,{id:asset.id,path:asset.path});
+    const cached:AssetMediaCache={version:1,id:run.id,source:{size:source.size,mtimeMs:source.mtimeMs},assets:[...assets.values()]};
+    await writeJson(path.join(this.directory(run.id),'asset-media.json'),cached);
+    return cached;
+  }
+  async readAssetPath(id:string,assetId:string):Promise<string|undefined> {
+    const pending=this.assetMediaReads.get(id);
+    if(pending){
+      const cached=await pending;
+      const asset=cached.assets.find(asset=>asset.id===assetId);
+      if(asset)return asset.path;
+    }
+    const reading=(async()=>{
+      const directory=this.directory(id),source=await fs.stat(path.join(directory,'run.json'));
+      let previous:AssetMediaCache|undefined;
+      try {
+        const cached=AssetMediaCacheSchema.parse(JSON.parse(await fs.readFile(path.join(directory,'asset-media.json'),'utf8')));
+        if(cached.id===id&&cached.source.size===source.size&&cached.source.mtimeMs===source.mtimeMs){
+          if(cached.assets.some(asset=>asset.id===assetId))return cached;
+          previous=cached;
+        }
+      }catch { /* migrate old projects and rebuild stale or damaged caches */ }
+      const run=await this.readRun(id);
+      if(run.id!==id)throw new SfxError('项目记录不完整');
+      const asset=run.assets.find(asset=>asset.id===assetId);
+      const additional=[...previous?.assets||[],...asset?[{id:asset.id,path:asset.path}]:[]];
+      // Persist only timeline candidates and explicitly requested search results.
+      // Range requests must not repeatedly parse a potentially huge library snapshot.
+      try{return await this.cacheAssetMedia(run,source,additional);}
+      catch {return {version:1 as const,id,source:{size:source.size,mtimeMs:source.mtimeMs},assets:additional};}
+    })();
+    this.assetMediaReads.set(id,reading);
+    try{return (await reading).assets.find(asset=>asset.id===assetId)?.path;}
+    finally{if(this.assetMediaReads.get(id)===reading)this.assetMediaReads.delete(id);}
   }
   async readPlayback(id:string):Promise<PlaybackSnapshot> {
     const existing=this.playbackReads.get(id);if(existing)return existing;
