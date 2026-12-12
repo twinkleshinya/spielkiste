@@ -1049,6 +1049,8 @@ export class SfxService {
         catch (error) { result.asset.usable = false; result.asset.warning = "无法读取音频，请检查文件或 FFprobe：" + String(error instanceof Error ? error.message : error).slice(0, 200); }
       }));
       // Searching only returns candidate metadata. Saving new choices is an explicit edit.
+      try {await this.store.rememberCandidateMedia(run,results.map(({asset})=>({id:asset.id,path:asset.path})));}
+      catch { /* read-only storage can still resolve the candidate from the saved library */ }
       return results.map(r => ({ assetId: r.asset.id, score: r.score, reason: r.reason, asset: r.asset }));
     } finally { this.locks.delete(id); }
   }

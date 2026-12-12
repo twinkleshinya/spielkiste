@@ -99,6 +99,15 @@ export class SfxRunStore {
     await writeJson(path.join(this.directory(run.id),'asset-media.json'),cached);
     return cached;
   }
+  async rememberCandidateMedia(run:SfxRun,assets:AssetMediaCache['assets']) {
+    const directory=this.directory(run.id),source=await fs.stat(path.join(directory,'run.json'));
+    let previous:AssetMediaCache['assets']=[];
+    try {
+      const cached=AssetMediaCacheSchema.parse(JSON.parse(await fs.readFile(path.join(directory,'asset-media.json'),'utf8')));
+      if(cached.id===run.id&&cached.source.size===source.size&&cached.source.mtimeMs===source.mtimeMs)previous=cached.assets;
+    }catch { /* cache is optional; search already has a validated project snapshot */ }
+    await this.cacheAssetMedia(run,source,[...previous,...assets]);
+  }
   async readAssetPath(id:string,assetId:string):Promise<string|undefined> {
     const pending=this.assetMediaReads.get(id);
     if(pending){
@@ -119,7 +128,7 @@ export class SfxRunStore {
       const run=await this.readRun(id);
       if(run.id!==id)throw new SfxError('项目记录不完整');
       const asset=run.assets.find(asset=>asset.id===assetId);
-      const additional=[...previous?.assets||[],...asset?[{id:asset.id,path:asset.path}]:[]];
+      const additional=[...(previous?.assets||[]),...(asset?[{id:asset.id,path:asset.path}]:[])];
       // Persist only timeline candidates and explicitly requested search results.
       // Range requests must not repeatedly parse a potentially huge library snapshot.
       try{return await this.cacheAssetMedia(run,source,additional);}
