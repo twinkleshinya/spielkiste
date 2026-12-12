@@ -9,7 +9,7 @@ import {SFX_REQUIRED_CAPABILITIES} from '../dist/src/ui/SfxServerCompatibility.j
 const exec=promisify(execFile);
 const root=path.resolve('.output/desktop-acceptance',String(Date.now())),workspace=path.join(root,'workspace'),release=process.env.SPIELKISTE_TEST_EXE?path.dirname(path.resolve(process.env.SPIELKISTE_TEST_EXE)):path.resolve('.output/desktop-release/win-unpacked');
 await fs.mkdir(workspace,{recursive:true});await fs.rm(path.join(workspace,'desktop-smoke.json'),{force:true});
-const launchEnv={...process.env,SPIELKISTE_DATA_DIR:workspace,SPIELKISTE_SMOKE_HOLD:'1'};
+const launchEnv={...process.env,SPIELKISTE_DATA_DIR:workspace,SPIELKISTE_PROJECT_STYLES_DIR:path.join(workspace,'private-project-styles'),SPIELKISTE_SMOKE_HOLD:'1'};
 if(process.argv.includes('--ai')) {
  const original=process.env.SFX_AI_CONFIG_PATH||(process.env.LOCALAPPDATA?path.join(process.env.LOCALAPPDATA,'Spielkiste','ai-config.json'):path.join(process.env.USERPROFILE||'','.spielkiste','ai-config.json'));
  const isolated=path.join(workspace,'isolated-ai','ai-config.json');
@@ -62,6 +62,17 @@ try{
  assert.deepEqual(workflow.profile,SFX_WORKFLOW,'desktop executes the same complete workflow policy as the web build');assert.equal('maxVideoSeconds' in workflow.profile.timing,false);
  report.checks.push('current workflow, no fixed video duration cap, private historical pages excluded');
  assert.deepEqual(await api('/api/sfx/projects'),[]);assert.equal((await api('/api/sfx/git-config')).configured,false);report.checks.push('fresh user contains no private projects or Git settings');
+ const initialStyles=await api('/api/sfx/styles');
+ assert.equal(initialStyles.profiles.some(profile=>profile.projectPolicy),false,'the generic EXE must not bundle private project styles');
+ const privateStyle=process.env.SPIELKISTE_TEST_PROJECT_STYLE?JSON.parse(await fs.readFile(process.env.SPIELKISTE_TEST_PROJECT_STYLE,'utf8')):{version:1,style:'Private Acceptance Fixture',researchedAt:'2026-12-12',model:'local-fixture',basis:'document-research',summary:'Synthetic private profile',references:[{title:'Synthetic fixture',url:'https://example.org',excerpt:'Synthetic local evidence'}],palette:[],avoid:[],actionGuidance:[],searchTerms:[],limitations:'Manual audition required',projectPolicy:{id:'private-acceptance-fixture',revision:'1',externalProcessing:'forbidden',audioProcessing:'forbidden',visualProcessing:'company-approved',visualInput:'frames-only',requireAudioReview:true,rules:[{scope:'all',domain:'baseline',requirement:'Local assets only',source:'Fixture'}]}};
+ const installedStyle=await api('/api/sfx/styles/import',privateStyle);
+ assert.deepEqual(installedStyle.projectPolicy,privateStyle.projectPolicy,'import preserves privacy and the complete project recipe');
+ assert.ok((await api('/api/sfx/styles')).profiles.some(profile=>profile.style===privateStyle.style));
+ const {StyleResearcher}=await import('../dist/src/sfx/StyleResearch.js');
+ const webStyles=new StyleResearcher(path.join(root,'separate-web-style-cache'),undefined,undefined,launchEnv.SPIELKISTE_PROJECT_STYLES_DIR);
+ assert.deepEqual((await webStyles.list()).find(profile=>profile.style===privateStyle.style)?.projectPolicy,privateStyle.projectPolicy,'web and EXE read the identical private project recipe');
+ report.privateStyle={style:privateStyle.style,revision:privateStyle.projectPolicy.revision,audioProcessing:privateStyle.projectPolicy.audioProcessing,externalProcessing:privateStyle.projectPolicy.externalProcessing};
+ report.checks.push('generic package excludes private styles; local import and cross-workspace recipe parity preserve privacy');
  const runtime=boot.runtime,ffmpeg=path.join(runtime,'ffmpeg.exe'),ffprobe=path.join(runtime,'ffprobe.exe'),git=path.join(runtime,'git/cmd/git.exe');
  const tools={};for(const [name,binary,args] of [['ffmpeg',ffmpeg,['-version']],['ffprobe',ffprobe,['-version']],['git',git,['--version']]])tools[name]=(await exec(binary,args,{windowsHide:true})).stdout.split(/\r?\n/)[0];report.tools=tools;report.checks.push('bundled FFmpeg, FFprobe, Git execute');
  const library=path.join(root,'中文音效库');await fs.mkdir(library,{recursive:true});const video=path.join(root,'中文测试视频.mp4'),audio=path.join(library,'boss_charge_cast.wav');
@@ -89,6 +100,11 @@ try{
   const cdp=(method,params={})=>new Promise((resolve,reject)=>{const id=++sequence;waiting.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));});
   const evaluate=async expression=>{const result=await cdp('Runtime.evaluate',{expression,awaitPromise:true,returnByValue:true});if(result.exceptionDetails)throw new Error(JSON.stringify(result.exceptionDetails));return result.result?.value;};
   try {
+   await cdp('Page.navigate',{url:base+'/sfx?new=1'});
+   let styleAvailable=false;for(let n=0;n<120;n++){styleAvailable=await evaluate(`Array.from(document.getElementById('sound-style')?.options||[]).some(option=>option.value===${JSON.stringify(privateStyle.style)})`);if(styleAvailable)break;await new Promise(r=>setTimeout(r,100));}
+   assert.ok(styleAvailable,'the imported private project style is selectable in the actual Electron dropdown');
+   const importVisible=await evaluate(`typeof document.getElementById('project-style-file').onchange==='function'&&!!document.getElementById('import-project-style')`);
+   assert.ok(importVisible,'the packaged style import control is wired');report.checks.push('actual Electron style selector lists the locally installed project recipe');
    await cdp('Page.navigate',{url:base+`/sfx?run=${preview.id}`});
    let opened=false;for(let n=0;n<120;n++){opened=await evaluate(`document.getElementById('project-title')?.textContent?.length>0`);if(opened)break;await new Promise(r=>setTimeout(r,250));}assert.ok(opened,'actual project editor loads');
    const playback=await evaluate(`(async()=>{document.getElementById('show-preview').click();const v=document.getElementById('video');v.muted=true;await new Promise((resolve,reject)=>{if(v.readyState>=2)return resolve();v.addEventListener('loadeddata',resolve,{once:true});v.addEventListener('error',()=>reject(new Error('media error '+v.error?.code)),{once:true});setTimeout(()=>reject(new Error('video load timeout')),15000);});v.currentTime=.5;await v.play();await new Promise(r=>setTimeout(r,650));const result={error:v.error?.code||null,time:v.currentTime,width:v.videoWidth,height:v.videoHeight,readyState:v.readyState};v.pause();return result;})()`);
