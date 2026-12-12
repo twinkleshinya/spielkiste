@@ -263,7 +263,7 @@ function auditionCandidate(asset,button,feedback) {
   const failed=error=>{
     if(request!==auditionRequest||error?.name==='AbortError')return;
     const code=player.error?.code;
-    const reason=code===2?'素材读取失败，请检查素材库路径或共享盘连接。':code===3||code===4?'浏览器无法解码该音频格式。':error?.name==='NotAllowedError'?'浏览器阻止了自动播放，请点击下方播放器的播放按钮。':`试听加载失败：${error?.message||'请检查素材是否仍可访问。'}`;
+    const reason=code===2?'素材读取失败，请检查素材库路径或共享盘连接。':code===3||code===4?'浏览器无法读取此音频，请检查文件是否移动或格式是否受支持。':error?.name==='NotAllowedError'?'浏览器阻止了自动播放，请点击下方播放器的播放按钮。':`试听加载失败：${error?.message||'请检查素材是否仍可访问。'}`;
     update('▷ 重试试听',`${asset.fileName}：${reason}`,true);
   };
   $('video').pause();player.hidden=false;player.muted=false;

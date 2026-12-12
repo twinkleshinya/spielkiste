@@ -9,6 +9,7 @@ import { fixtureRun, writeReaperFixtures } from "./sfx-reaper-export.test.js";
 import { editorHarness } from "./sfx-edit-preview-ui.test.js";
 
 export async function testCandidateAuditionUsesCompactMediaIndex() {
+  await fs.mkdir(path.resolve('.output'),{recursive:true});
   const root = await fs.mkdtemp(path.resolve(".output/audition-http-"));
   let service = new SfxService(path.join(root, "runs"));
   const server = http.createServer(async (req, res) => {
@@ -48,6 +49,7 @@ export async function testCandidateAuditionUsesCompactMediaIndex() {
 }
 
 export async function testCandidateMediaLegacyMigrationAndInvalidation() {
+  await fs.mkdir(path.resolve('.output'),{recursive:true});
   const root = await fs.mkdtemp(path.resolve(".output/audition-legacy-"));
   try {
     const store = new SfxRunStore(root);
