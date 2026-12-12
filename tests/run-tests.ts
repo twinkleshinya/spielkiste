@@ -433,3 +433,5 @@ for (const test of Object.values(await import('./sfx-sound-focus.test.js'))) awa
 console.log('Key action coverage, consolidated debris and restrained detail mix passed');
 for(const test of Object.values(await import('./sfx-project-style-sharing.test.js')))await test();
 console.log('Shared private styles, local import and desktop discovery passed');
+for(const test of Object.values(await import('./sfx-audition.test.js')))await test();
+console.log('Candidate audition, compact media lookup and playback feedback passed');
