@@ -13,6 +13,9 @@ import { GeminiAudioSelector, type SelectionTask } from "../src/sfx/GeminiAudioS
 import { testAddDescribedEventApiLocatesAndPreservesExistingTimeline } from "./sfx-described-event.test.js";
 import { editorHarness } from "./sfx-edit-preview-ui.test.js";
 
+const testOutputRoot = path.join(process.cwd(), ".output");
+await fs.mkdir(testOutputRoot, { recursive: true });
+
 const asset = (id: string, fileName: string, duration = 2): AudioAsset => ({
   id, path: fileName, relativePath: fileName, fileName, size: 1, mtimeMs: 1,
   tags: [], usable: true, duration, onset: 0, rmsDb: -24, peakDb: -6
