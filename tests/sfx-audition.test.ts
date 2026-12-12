@@ -20,7 +20,11 @@ export async function testCandidateAuditionUsesCompactMediaIndex() {
     const run = fixtureRun(root);
     await writeReaperFixtures(run);
     run.events[0].layers = [{ id: "main", role: "foley", query: "roar", offset: 0, candidates: [], alternatives: [{ assetId: "ui-click", score: 1, reason: "audition" }] }];
+    run.musicLibraryPath=path.join(root,'music');
+    run.assets.push({...run.assets[0],id:'search-only',fileName:'orchestral_music_theme.wav',relativePath:'orchestral_music_theme.wav',musicOnly:true});
     await service.store.save(run);
+    const searched=await service.search(run.id,'orchestral music','music');
+    assert.ok(searched.some(result=>result.assetId==='search-only'),'the fixture is a real search result outside the saved timeline');
     // A restart and each browser Range request must not parse a full library.
     service = new SfxService(path.join(root, "runs"));
     service.readRun = service.store.readRun = async () => { throw new Error("audition loaded the complete library snapshot"); };
@@ -32,6 +36,8 @@ export async function testCandidateAuditionUsesCompactMediaIndex() {
       assert.equal((await response.arrayBuffer()).byteLength, 12);
     }
     assert.equal((await fetch(url, { method: "HEAD" })).status, 200);
+    const searchedAudio=await fetch(base+`/api/sfx/runs/${run.id}/media/asset?id=search-only`,{headers:{range:'bytes=0-11'}});
+    assert.equal(searchedAudio.status,206,await searchedAudio.clone().text());
     const blocked = await fetch(url, { headers: { Origin: "https://example.org" } });
     assert.equal(blocked.status, 403, "the faster lookup cannot bypass local file access boundaries");
   } finally {
