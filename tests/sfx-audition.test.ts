@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import http from "node:http";
+import { request } from "undici";
 import { SfxService } from "../src/sfx/SfxService.js";
 import { SfxRunStore } from "../src/sfx/SfxRunStore.js";
 import { handleSfxRequest } from "../src/ui/sfx-routes.js";
@@ -31,16 +32,17 @@ export async function testCandidateAuditionUsesCompactMediaIndex() {
     service.readRun = service.store.readRun = async () => { throw new Error("audition loaded the complete library snapshot"); };
     const url = base + `/api/sfx/runs/${run.id}/media/asset?id=ui-click`;
     for (const range of ["bytes=0-11", "bytes=12-23"]) {
-      const response = await fetch(url, { headers: { range } });
-      assert.equal(response.status, 206, await response.clone().text());
-      assert.equal(response.headers.get("content-type"), "audio/wav");
-      assert.equal((await response.arrayBuffer()).byteLength, 12);
+      const response = await request(url, { headers: { range } });
+      const bytes=Buffer.from(await response.body.arrayBuffer());
+      assert.equal(response.statusCode, 206, bytes.toString());
+      assert.equal(response.headers["content-type"], "audio/wav");
+      assert.equal(bytes.byteLength, 12);
     }
-    assert.equal((await fetch(url, { method: "HEAD" })).status, 200);
-    const searchedAudio=await fetch(base+`/api/sfx/runs/${run.id}/media/asset?id=search-only`,{headers:{range:'bytes=0-11'}});
-    assert.equal(searchedAudio.status,206,await searchedAudio.clone().text());
-    const blocked = await fetch(url, { headers: { Origin: "https://example.org" } });
-    assert.equal(blocked.status, 403, "the faster lookup cannot bypass local file access boundaries");
+    const head=await request(url,{method:'HEAD'});await head.body.dump();assert.equal(head.statusCode,200);
+    const searchedAudio=await request(base+`/api/sfx/runs/${run.id}/media/asset?id=search-only`,{headers:{range:'bytes=0-11'}});
+    assert.equal(searchedAudio.statusCode,206,await searchedAudio.body.text());
+    const blocked = await request(url, { headers: { Origin: "https://example.org" } });
+    await blocked.body.dump();assert.equal(blocked.statusCode, 403, "the faster lookup cannot bypass local file access boundaries");
   } finally {
     server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve()));
