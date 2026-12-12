@@ -79,6 +79,7 @@ export async function handleSfxRequest(req: http.IncomingMessage, res: http.Serv
     }
     if(parts[0]==='styles') {
       if(req.method==='GET'&&!parts[1])json(res,{presets:STYLE_PRESETS.map(({style,works})=>({style,works})),profiles:await service.styles.list()});
+      else if(req.method==='POST'&&parts[1]==='import')json(res,await service.styles.importProjectStyle(await readJson(req)));
       else if(req.method==='POST'&&parts[1]==='check'){
         const body=z.object({style:z.string().trim().max(120).optional(),referenceWorks:z.array(z.string().trim().min(1).max(120)).max(12).optional(),soundRequirements:z.string().trim().max(4000).optional(),refresh:z.boolean().default(false)}).parse(await readJson(req));
         json(res,await service.checkStyleDirection(body,undefined,body.refresh));

@@ -696,6 +696,20 @@ function selectedStyle(){return $("sound-style").value==="custom"?$("custom-styl
 async function loadProjectStyles(){
   try{const result=await api('/api/sfx/styles');for(const profile of result.profiles||[]){if(!profile.projectPolicy)continue;const select=$('sound-style');if(![...select.options].some(option=>option.value===profile.style)){const option=new Option(profile.style,profile.style);select.insertBefore(option,[...select.options].find(option=>option.value==='custom')||null);}}}catch{/* generic styles remain usable when private profiles are unavailable */}
 }
+async function importProjectStyleFile(){
+  const input=$('project-style-file'),file=input.files?.[0];
+  if(!file||busy)return;
+  setBusy(true);
+  try{
+    if(file.size>4*1024*1024)throw new Error('风格包超过 4MB，请选择项目风格 JSON 文件。');
+    let profile;try{profile=JSON.parse(await file.text());}catch{throw new Error('无法读取风格包，请选择有效的项目风格 JSON 文件。');}
+    const imported=await api('/api/sfx/styles/import',profile);
+    await loadProjectStyles();$('sound-style').value=imported.style;$('sound-style').onchange();
+    status(`已导入 ${imported.style}。同一 Windows 账号的网页版与桌面版共用；已有页面可刷新后选择。`);
+  }finally{input.value='';setBusy(false);}
+}
+$('import-project-style').onclick=()=>{if(!busy)$('project-style-file').click();};
+$('project-style-file').onchange=guard(importProjectStyleFile);
 function showStyleProfile(profile,append=false){
   $("style-profile-panel").hidden=false;$("style-profile-title").textContent=`${profile.style} · 风格档案 · ${profile.researchedAt.slice(0,10)}`;
   const content=$("style-profile-content");if(!append)content.replaceChildren();else $("style-profile-title").textContent="声音风格与参考作品研究档案";const heading=document.createElement("p");heading.textContent=`${profile.targetType==="work"?"参考作品":"声音风格"}：${profile.style}`;content.append(heading);

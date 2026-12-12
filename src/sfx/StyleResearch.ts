@@ -1,5 +1,6 @@
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import {createHash,randomUUID} from 'node:crypto';
 import {z} from 'zod';
 import {assertProjectExternalProcessingAllowed,projectProcessingPolicy,styleBlendOptions,StyleCompatibilitySchema,StyleProfileSchema,type StyleProfile,type CreativeBrief,type StyleCompatibility} from './CreativeBrief.js';
@@ -9,6 +10,13 @@ import {generationFetch,modelJson} from './ModelUsage.js';
 import {appResource} from './RuntimePaths.js';
 import type {AiReasoningEffort} from './SfxAiConfig.js';
 import type {ReferenceStyle} from './CreativeBrief.js';
+
+/** Private recipes are shared only by this Windows user, never by an application package. */
+export function sharedProjectStyleDirectory(){
+  if(process.env.SPIELKISTE_PROJECT_STYLES_DIR)return path.resolve(process.env.SPIELKISTE_PROJECT_STYLES_DIR);
+  if(process.env.SPIELKISTE_DATA_DIR)return path.resolve(process.env.SPIELKISTE_DATA_DIR,'private-project-styles');
+  return path.join(process.env.LOCALAPPDATA||path.join(os.homedir(),'.local','share'),'Spielkiste','project-styles');
+}
 
 // Curated well-known reference works, not a live popularity ranking.
 export const STYLE_PRESETS=[
@@ -79,14 +87,41 @@ export async function synthesizeStyle(prompt:string,model:string,effort:AiReason
 
 export class StyleResearcher {
   private pending=new Map<string,Promise<StyleProfile>>();
-  constructor(private root:string,private sources=collectStyleReferences,private synthesize=synthesizeStyle){}
-  private async projectProfiles(){
-    const directory=path.join(this.root,'project-styles'),profiles:StyleProfile[]=[];
+  constructor(private root:string,private sources=collectStyleReferences,private synthesize=synthesizeStyle,private sharedRoot?:string){}
+  private async readProjectProfiles(directory:string){
+    const profiles:StyleProfile[]=[];
     for(const name of await fs.readdir(directory).catch(()=>[]))if(/^[a-z0-9-]+\.json$/.test(name)){
       const file=path.join(directory,name);if((await fs.lstat(file)).isSymbolicLink())continue;
       try{const profile=StyleProfileSchema.parse(JSON.parse(await fs.readFile(file,'utf8')));if(profile.projectPolicy)profiles.push(profile);}catch{/* incomplete private imports never become a usable style */}
     }
     return profiles;
+  }
+  private async projectProfiles(){
+    const local=await this.readProjectProfiles(path.join(this.root,'project-styles'));
+    if(!this.sharedRoot)return local;
+    // Migrate once. A stale workspace copy must never overwrite a newer shared import.
+    if(local.length){
+      await fs.mkdir(this.sharedRoot,{recursive:true});
+      for(const profile of local)try{await fs.writeFile(path.join(this.sharedRoot,profile.projectPolicy!.id+'.json'),JSON.stringify(profile,null,2),{flag:'wx'});}catch(error){if((error as NodeJS.ErrnoException).code!=='EEXIST')throw error;}
+    }
+    const shared=await this.readProjectProfiles(this.sharedRoot);
+    return [...shared,...local.filter(p=>!shared.some(s=>s.projectPolicy!.id===p.projectPolicy!.id||key(s.style)===key(p.style)))];
+  }
+  async importProjectStyle(input:unknown){
+    const profile=StyleProfileSchema.extend({style:z.string().trim().min(1).max(120),projectPolicy:StyleProfileSchema.shape.projectPolicy.unwrap()}).parse(input);
+    const existing=await this.projectProfiles();
+    if(existing.some(p=>key(p.style)===key(profile.style)&&p.projectPolicy!.id!==profile.projectPolicy.id))throw new Error('已有同名项目风格，请先确认风格包名称与项目标识。');
+    const directory=this.sharedRoot||path.join(this.root,'project-styles');
+    await fs.mkdir(directory,{recursive:true});
+    if((await fs.lstat(directory)).isSymbolicLink())throw new Error('项目风格目录不能使用符号链接。');
+    const file=path.join(directory,profile.projectPolicy.id+'.json');
+    try{
+      if((await fs.lstat(file)).isSymbolicLink())throw new Error('项目风格文件不能使用符号链接。');
+      await fs.copyFile(file,file+'.'+randomUUID()+'.bak');
+    }catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+    const temp=file+'.'+randomUUID()+'.tmp';
+    try{await fs.writeFile(temp,JSON.stringify(profile,null,2),'utf8');await fs.rename(temp,file);}finally{await fs.rm(temp,{force:true});}
+    return profile;
   }
   async list() {
     const profiles:StyleProfile[]=[];

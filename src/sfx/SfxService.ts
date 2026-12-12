@@ -1,5 +1,5 @@
 import {referenceWorksFrom} from './CreativeBrief.js';
-import {StyleResearcher} from "./StyleResearch.js";
+import {StyleResearcher,sharedProjectStyleDirectory} from "./StyleResearch.js";
 import {assertProjectExternalProcessingAllowed,creativeContext,requiresProjectAudioReview,projectProcessingPolicy,type CreativeBrief} from "./CreativeBrief.js";
 import {selectLocalAudio} from './LocalAudioSelector.js';
 import {withProjectDataBoundary} from './DataBoundary.js';
@@ -100,7 +100,7 @@ export class SfxService {
     private rendererFactory = (): PreviewRenderer => new SfxRenderer()
   ) {
     this.libraryCache=new AudioLibraryCache(path.join(root,"indexes"));
-    this.styles = new StyleResearcher(path.join(root,"style-profiles"));
+    this.styles = new StyleResearcher(path.join(root,"style-profiles"),undefined,undefined,path.resolve(root)===path.resolve('.output/sfx')?sharedProjectStyleDirectory():undefined);
     this.store = new SfxRunStore(path.join(root, "runs"));
     this.projectGit = new ProjectGit(path.join(root,'project-git'));
     const metadataRoot = path.resolve(root) === path.resolve(".output/sfx") ? path.resolve("projects") : path.join(root, "projects");
