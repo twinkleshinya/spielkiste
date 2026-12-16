@@ -16,7 +16,7 @@ const roles:Record<string,RegExp>={
   receive:/hit.*(?:body|flesh|hurt)|(?:body|flesh|hurt).*hit|受击|肉体|hitreact/i,
   swing:/swing|swish|whoosh|挥舞|挥砍|破空/i,
   rush:/rush|dash|shieldcharge|tackle|冲刺|突进/i,
-  recover:/recover|get.?up|stand.?up|foley.*end|起身|收势|复位/i,
+  recover:/recover|get.?up|stand.?up|foley.*end|put.?down|lower|settle|sheathe|放下|起身|收势|复位/i,
   prepare:/raise|lift|ready|prepare|equip|举起|抬起|起手/i
 };
 function actionMaterial(action:string){
@@ -83,6 +83,7 @@ export function relatedNames(event:SoundEvent){
     if(kind==='warning')return /warning|alert|预警|ui.*(?:select|ping|notice|beep)/i.test(name);
     if(kind==='receive')return /flesh|hurt|肉体|受击|hitbody/i.test(name)&&/hit|impact|blunt|slash|cut|命中|受击|击中/i.test(name);
     if(kind==='land')return /body.?fall|fall.?body|倒地|落地/i.test(name);
+    if(kind==='recover'&&/put.?down|lower|settle|sheathe|放下|收回/i.test(event.query+event.description))return materials.some(m=>families[m].test(name))&&/end|foley|lower|put.?down|settle|sheathe|recover|收势|放下/i.test(name);
     if(kind==='recover'&&/起身|get.?up/i.test(event.query+event.description))return /起身|get.?up|stand.?up/i.test(name);
     return materials.some(m=>families[m].test(name))&&(role.test(name)||kind==='prepare'&&roles.swing.test(name));
   };

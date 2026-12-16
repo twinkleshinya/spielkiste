@@ -32,6 +32,7 @@ export function isBreathingEvent(
 export function isStaticIdleEvent(event: IntentEvent) {
   if (["music", "ambience"].includes(event.category)) return false;
   const text = `${event.type} ${event.phase} ${event.description || ""} ${event.query || ""}`;
+  if (/recover|recovery|收势|收招/i.test(text)&&/放下|收回|下放|下置|落下|收刀|收剑|起身|put.?down|lower|sheathe|get.?up/i.test(text)&&!/(?:没有|未见|未|无).{0,8}(?:放下|收回|下放|下置|收刀|收剑|起身)/.test(text))return false;
   const deniesIdleMotion = /(?:没有|无|未|不|看不清).{0,12}(?:明显|清晰|可见|突出).{0,12}(?:动作|起伏|呼吸|摩擦|晃|铠甲|金属)/i.test(text);
   const clearIdleMotion = !deniesIdleMotion && /(?:明显|清晰|可见|突出|持续起伏|胸口起伏|身体起伏|呼吸动作|呼吸声|喘息|头发.*晃|衣物.*(?:摆动|摩擦)|breath(?:ing)?|chest.*(?:rise|fall)|visible.*(?:breath|idle))/i.test(text);
   return /idle|待机|站立|呼吸|呼吸微动|静止|原地保持/.test(text)

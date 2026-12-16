@@ -4,6 +4,7 @@ import {lineOnset} from '../src/sfx/WarningTiming.js';
 import {balanceContacts} from '../src/sfx/IndependentMix.js';
 import {intentRanker,nameLabels} from '../src/sfx/DirectedIntent.js';
 import {visibleObjects} from '../src/sfx/TemporalAnalysis.js';
+import {isStaticIdleEvent} from '../src/sfx/AssetIntent.js';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
@@ -92,6 +93,9 @@ export async function testIndependentScore(){
       return {picks:events.map((_,task)=>({task,pick:task===3?1:0,trimDb:0}))};
     });
     assert.equal(report.fallbackLayers,0);
+    const rest={...events[1],type:'recovery',phase:'aftermath',query:'settle',description:'放下并回到待机位置'};
+    assert.equal(isStaticIdleEvent(rest),false);
+    assert.equal(isStaticIdleEvent({...rest,description:'回到待机位置后静止'}),true);
     const rank=intentRanker(events[1])!;
     assert.ok(rank('shieldcharge_impact_a.wav')>rank('empireswordshield_sword_impact_l.wav'));
     assert.ok(!nameLabels('empireswordshield_sword_impact_l.wav').includes('shield'));
