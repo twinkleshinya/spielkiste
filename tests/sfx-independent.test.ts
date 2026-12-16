@@ -3,6 +3,7 @@ import {applyStrike,readStrike,strikeView} from '../src/sfx/StrikeReview.js';
 import {lineOnset} from '../src/sfx/WarningTiming.js';
 import {balanceContacts} from '../src/sfx/IndependentMix.js';
 import {intentRanker,nameLabels} from '../src/sfx/DirectedIntent.js';
+import {visibleObjects} from '../src/sfx/TemporalAnalysis.js';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
@@ -18,6 +19,8 @@ import type {AudioAsset,AudioLibraryIndex} from '../src/sfx/models.js';
 export async function testIndependentScore(){
   const temp=await mkdtemp(path.join(os.tmpdir(),'astra-score-'));
   try{
+    const obj={actor:'player',side:'left',object:'cloth',shape:'red'};
+    assert.deepEqual(visibleObjects([{...obj,at:[0,1,1,3.1]},null,{...obj,at:2}],3).map(x=>x.at),[0,1,2]);
     const pixels=Buffer.alloc(144*144*7);
     for(let i=0;i<7;i++)pixels.fill(255,i*144*144+144*26+30,i*144*144+144*26+48);
     assert.equal(lineOnset(pixels,false),undefined,'static HUD');

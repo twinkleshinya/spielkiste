@@ -21,6 +21,17 @@ export interface FrameDirector {
   analyzeFrames(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown>;
 }
 export interface AnalysisOptions extends CreativeBrief { resumeDir?:string; signal?: AbortSignal; progress?: (message: string) => void; musicEnabled?: boolean }
+export function visibleObjects(input:unknown,duration:number){
+  if(!Array.isArray(input))return [];
+  const entry=z.object({actor:z.string().max(100),side:z.string().max(80),object:z.string().max(100),shape:z.string().max(200),at:z.number().min(0).max(duration)});
+  return input.slice(0,20).flatMap(value=>{
+    if(!value||typeof value!=='object')return [];
+    const times=Array.isArray(value.at)?value.at:[value.at];
+    return [...new Set(times)].flatMap(at=>{
+      const item=entry.safeParse({...value,at});return item.success?[item.data]:[];
+    }).slice(0,4);
+  });
+}
 export function temporalWindows(duration: number) {
   const windows: Array<{ start: number; end: number }> = [];
   for (let start = 0; start < duration; start += SFX_WORKFLOW.timing.hopSeconds) {
@@ -229,8 +240,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   const regionSchema=z.object({actor:z.string().max(100),x:z.number().min(0).max(1),y:z.number().min(0).max(1),width:z.number().min(.05).max(1),height:z.number().min(.05).max(1),reason:z.string().max(1000).optional()});
   const regions=(Array.isArray((overview as any)?.focusRegions)?(overview as any).focusRegions:[]).slice(0,2).flatMap((value:unknown)=>{const r=regionSchema.safeParse(value);return r.success&&r.data.x+r.data.width<=1.001&&r.data.y+r.data.height<=1.001?[r.data]:[];});
   const windows = adaptive?[]:temporalWindows(duration);
-  const objects = z.array(z.object({actor:z.string().max(100),side:z.string().max(80),object:z.string().max(100),shape:z.string().max(200),at:z.number().min(0).max(duration)})).max(20).safeParse((overview as any)?.objects);
-  const inventory=objects.success?objects.data:[];
+  const inventory=visibleObjects((overview as any)?.objects,duration);
   const outline=inventory.length?`清晰帧外观参考（不代表每次的发力物体）${JSON.stringify(inventory)}。${context}`:context;
   const proposed:SoundEvent[][]=independent?await directSequence(frames,outline,brief,duration,outputDir,adaptive,originalDirector,signal):[];
   const completedWindows=proposed.length;

@@ -34,7 +34,11 @@ export async function measureShortlist(asset: AudioAsset, outputDir: string, sig
   if (asset.acoustics) return;
   if(!await inspectAudioCandidate(asset,signal))return;
   const file=path.resolve(outputDir,"..","..","candidate-acoustic-cache",createHash("sha256").update(JSON.stringify([2,asset.path,asset.size,asset.mtimeMs])).digest("hex")+".json");
-  try { asset.acoustics=JSON.parse(await fs.readFile(file,"utf8")); return; } catch { /* first measurement */ }
+  try {
+    const data=JSON.parse(await fs.readFile(file,"utf8"));
+    if(data?.acoustics?.version===1){asset.acoustics=data.acoustics;asset.pitchSweep=data.pitchSweep;return;}
+    if(data?.version===1&&!/ui_|_ui|界面/i.test(asset.fileName)){asset.acoustics=data;return;}
+  } catch { /* first measurement */ }
   const copy=structuredClone(asset);
   try { await clips.sample(copy,false,outputDir,signal); } catch(error) {
     signal?.throwIfAborted();
@@ -42,7 +46,7 @@ export async function measureShortlist(asset: AudioAsset, outputDir: string, sig
     throw error;
   }
   Object.assign(asset,copy);
-  if(asset.acoustics) { await fs.mkdir(path.dirname(file),{recursive:true}); await fs.writeFile(file,JSON.stringify(asset.acoustics)); }
+  if(asset.acoustics) { await fs.mkdir(path.dirname(file),{recursive:true}); await fs.writeFile(file,JSON.stringify({acoustics:asset.acoustics,pitchSweep:asset.pitchSweep})); }
 }
 
 /** Inspect only distinct shortlist families, keeping an explicit current pick first. */
