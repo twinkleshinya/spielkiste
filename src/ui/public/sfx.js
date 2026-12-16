@@ -13,6 +13,7 @@ function renderTaskControls(id,state){
   const active=['analyzing','rendering','paused'].includes(state?.status),failed=state?.status==='failed';
   $('task-controls').hidden=!active&&!failed;
   $('task-control-title').textContent=failed?'任务未完成':state?.queued?'任务排队中':state?.status==='paused'?'任务已停止':state?.taskControl?.state==='pausing'?'正在停止':'任务进行中';
+  if (active && state.requestedModel) $('task-control-title').textContent += ` · 本次任务 ${state.requestedModel}`;
   $('task-control-note').textContent=state?.taskControl?.state==='pausing'?'已收到停止请求，将在当前请求或处理步骤结束后暂停；已完成结果会保留。':failed?`${state.error||state.progress||'处理失败'}；点击继续会重试未完成操作，原版本保持不变。`:state?.status==='paused'?state.progress||'进度已保留，点击继续接着处理。':state?.progress||'';
   $('resume-task').hidden=state?.queued||!(failed||state?.status==='paused'||state?.taskControl?.state==='pausing');
   $('pause-task').hidden=!active||state?.queued||state?.status==='paused'||state?.taskControl?.state==='pausing';
@@ -103,15 +104,33 @@ function renderAiConfig(snapshot) {
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
   if (!button || !label) return;
   button.dataset.state = snapshot?.ready ? "ready" : "error";
-  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? "待测试" : "需要配置";
+  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? `待测试 · ${snapshot.model}` : "需要配置";
   dot.title = snapshot?.error || snapshot?.baseUrl || "";
+}
+let aiDialogRevision = 0;
+function modelChoice(snapshot) {
+  return snapshot?.configured && snapshot.model ? {model:snapshot.model, reasoningEffort:snapshot.reasoningEffort || "high"} : undefined;
+}
+function sameChoice(a, b) {
+  return a?.model === b?.model && (a?.reasoningEffort || "high") === (b?.reasoningEffort || "high");
+}
+async function checkGenerationModel(input) {
+  const expected = modelChoice(aiConfig);
+  const current = await api("/api/sfx/ai-config");
+  renderAiConfig(current);
+  if (!sameChoice(expected, modelChoice(current))) {
+    throw new Error(`AI 设置已变化，页面原选 ${expected?.model || "未配置"}，当前为 ${current.model || "未配置"}。已停止提交，请打开 AI 连接确认后再生成。`);
+  }
+  if (expected) input.expectedAi = expected;
 }
 async function loadAiConfig() {
   try { renderAiConfig(await api("/api/sfx/ai-config")); }
   catch (error) { renderAiConfig({ ready:false, source:"missing", model:"gpt-6.3-astra", error:error.message }); }
 }
 function aiConfigInput() {
-  return { mode:"ccswitch", reasoningEffort:$("ai-config-reasoning").value || "high", configPath:$("ai-config-path").value.trim() || undefined, model:$("ai-config-model").value.trim() || undefined, baseUrl:$("ai-config-base-url").value.trim() || undefined, bearer:$("ai-config-bearer").value || undefined, wireApi:$("ai-config-wire-api").value };
+  const selected = $("ai-config-model-select").value;
+  const model = selected && selected !== "custom" ? selected : $("ai-config-model").value.trim();
+  return { mode:"ccswitch", reasoningEffort:$("ai-config-reasoning").value || "high", configPath:$("ai-config-path").value.trim() || undefined, model, baseUrl:$("ai-config-base-url").value.trim() || undefined, bearer:$("ai-config-bearer").value || undefined, wireApi:$("ai-config-wire-api").value };
 }
 function fillAiConfig(snapshot) {
   if (!snapshot) return;
@@ -130,31 +149,63 @@ function fillAiConfig(snapshot) {
   $("ai-config-manual").open = !snapshot.configPath || !snapshot.configured;
 }
 async function testAiConfigFromDialog(save = false) {
-  const message = $("ai-config-message"); message.className = "ai-config-message"; message.textContent = $("ai-config-model").value === "gpt-6.3-astra" ? "正在验证 Astra 画面识别和返回型号…" : "正在测试 Gemini 图片与音频输入…";
+  ++aiDialogRevision;
+  const input = aiConfigInput();
+  const message = $("ai-config-message"); message.className = "ai-config-message"; message.textContent = input.model === "gpt-6.3-astra" ? "正在验证 Astra 画面识别和返回型号…" : "正在测试 Gemini 图片与音频输入…";
   const controls = ["test-ai-config", "save-ai-config", "ai-config-close", "ai-config-path", "ai-config-model-select", "ai-config-reasoning", "ai-config-model", "ai-config-base-url", "ai-config-bearer", "ai-config-wire-api"];
   controls.forEach(id => { $(id).disabled = true; });
   try {
-    const input = aiConfigInput();
-    if (save) { const saved = await api("/api/sfx/ai-config", input); renderAiConfig(saved); fillAiConfig(saved); }
-    const result = await api("/api/sfx/ai-config/test", save ? aiConfigInput() : input);
+    if (!input.model) throw new Error("请填写模型名称。");
+    if (save) {
+      const saved = await api("/api/sfx/ai-config", input);
+      renderAiConfig(saved);
+      if (!sameChoice(input, saved)) throw new Error(`选择了 ${input.model}，实际配置为 ${saved.model}，请检查其他窗口和环境变量。`);
+      fillAiConfig(saved);
+    }
+    const result = await api("/api/sfx/ai-config/test", input);
     if (!result.ok) throw new Error(result.error || "连接测试失败");
-    message.textContent = `${save ? "已保存到本机，" : "当前填写内容"}${result.model === "gpt-6.3-astra" ? "画面测试通过，素材按匿名特征选取" : "图片与音频测试通过"} · ${result.returnedModel || result.model} · ${(result.elapsedMs / 1000).toFixed(1)} 秒${save ? "" : "；请点“保存并测试”后用于生成"}`;
+    if (result.model !== input.model) throw new Error(`测试型号与所选的 ${input.model} 不一致。`);
+    await loadAiConfig();
+    if (save && (!aiConfig?.ready || !sameChoice(input, aiConfig))) throw new Error(`当前配置与测试结果不一致，请重新确认 ${input.model} 和推理强度。`);
+    message.textContent = `${save ? `已保存，下次生成使用 ${input.model}。` : "仅测试，未保存。"}${result.model === "gpt-6.3-astra" ? "画面测试通过，素材按匿名特征选取" : "图片与音频测试通过"} · ${result.returnedModel || result.model} · ${(result.elapsedMs / 1000).toFixed(1)} 秒${save ? "" : "；请点“保存并测试”后用于生成"}`;
     status(save ? "AI 配置已保存，连接测试通过。" : "测试通过，请保存配置后开始生成。");
   } catch (error) { message.className = "ai-config-message error"; message.textContent = `${save ? "保存或测试" : "连接测试"}失败：${error.message}`; }
-  finally { $("ai-config-bearer").value = ""; await loadAiConfig(); controls.forEach(id => { $(id).disabled = false; }); }
+  finally { $("ai-config-bearer").value = ""; controls.forEach(id => { $(id).disabled = false; }); }
 }
+$("ai-config-form").oninput = () => { ++aiDialogRevision; };
 $("ai-config-model-select").onchange = () => {
+  ++aiDialogRevision;
   const model = $("ai-config-model-select").value;
   $("ai-config-custom-model").hidden = model !== "custom";
-  if (model !== "custom") $("ai-config-model").value = model;
+  $("ai-config-model").value = model === "custom" ? "" : model;
   $("ai-config-message").className = "ai-config-message";
-  $("ai-config-message").textContent = "点“保存并测试”后，后续新生成将使用所选模型。已有视频保持原样。";
+  $("ai-config-message").textContent = `尚未保存。点“保存并测试”后，新生成和重新分析将使用 ${model === "custom" ? "自定义模型" : model}。`;
 };
-$("ai-config-reasoning").onchange = () => { $("ai-config-message").textContent = "点“保存并测试”后，点位分析、音频判断及选材统一使用所选档位。"; };
-$("ai-config-open").onclick = async () => { fillAiConfig(aiConfig); $("ai-config-message").textContent = aiConfig?.error || ""; $("ai-config-dialog").showModal(); await loadAiConfig(); fillAiConfig(aiConfig); };
-$("ai-config-close").onclick = () => { $("ai-config-bearer").value = ""; $("ai-config-dialog").close(); };
-$("ai-config-dialog").onclose = () => { $("ai-config-bearer").value = ""; };
-$("ai-config-dialog").oncancel = event => { if ($("test-ai-config").disabled) event.preventDefault(); };
+$("ai-config-reasoning").onchange = () => { ++aiDialogRevision; $("ai-config-message").textContent = "点“保存并测试”后，点位分析、音频判断及选材统一使用所选档位。"; };
+$("ai-config-open").onclick = async () => {
+  const revision = ++aiDialogRevision;
+  fillAiConfig(aiConfig);
+  $("ai-config-message").className = "ai-config-message";
+  $("ai-config-message").textContent = aiConfig?.error || "";
+  $("ai-config-dialog").showModal();
+  try {
+    const current = await api("/api/sfx/ai-config");
+    if (revision !== aiDialogRevision) return;
+    renderAiConfig(current);
+    fillAiConfig(current);
+    $("ai-config-message").textContent = current.error || "";
+  } catch (error) {
+    if (revision === aiDialogRevision) $("ai-config-message").textContent = error.message;
+  }
+};
+function canCloseAiDialog() {
+  if ($("test-ai-config").disabled) return false;
+  const draft = aiConfigInput();
+  return sameChoice(draft, aiConfig) || window.confirm(`模型或推理强度尚未保存。关闭将放弃更改，继续使用 ${aiConfig?.model || "原设置"}。确定关闭吗？`);
+}
+$("ai-config-close").onclick = () => { if (canCloseAiDialog()) { $("ai-config-bearer").value = ""; $("ai-config-dialog").close(); } };
+$("ai-config-dialog").onclose = () => { ++aiDialogRevision; $("ai-config-bearer").value = ""; };
+$("ai-config-dialog").oncancel = event => { if (!canCloseAiDialog()) event.preventDefault(); };
 $("test-ai-config").onclick = event => { event?.preventDefault(); void testAiConfigFromDialog(); };
 $("ai-config-form").onsubmit = async event => { event.preventDefault(); await testAiConfigFromDialog(true); };
 async function renderWorkflowReport() {
@@ -509,6 +560,7 @@ async function reanalyzeProject(mode) {
   status(mode === "visual" ? "AI 正在重新分析整段画面和声音点位…" : "AI 正在结合新描述要求重新分析画面、点位和音效…");
   let submitted = false;
   try {
+    await checkGenerationModel(input);
     const result = await api(`/api/sfx/runs/${run.id}/reanalyze`, input);
     submitted = true;
     await poll(result.runId, true, playback, { recoverDraft: false });
@@ -819,6 +871,7 @@ $("analyze").onclick = guard(async () => {
   const input = { parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
   setBusy(true);
   try {
+    await checkGenerationModel(input);
     const result = await api("/api/sfx/runs", input); localStorage.setItem("sfx-last-input", JSON.stringify(input));
     selectedId = null; reconfigureFailedRun = false; await poll(result.runId, true);
     if(result.reused)status("已打开相同条件下的已有版本；点位、素材、剪辑和混音保持原样。");
