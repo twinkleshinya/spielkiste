@@ -1,4 +1,5 @@
 import { Agent } from "undici";
+import { isAstra } from "./WorkflowPolicy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -38,6 +39,7 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
     if(!response.ok)entry.errorCode=gatewayErrorInfo(body,response.status).code;
     entry.requestId = response.headers.get("x-request-id") || response.headers.get("request-id") || (typeof body?.id === "string" ? body.id : undefined);
     if (typeof body?.model === "string") entry.returnedModel = body.model;
+    if (response.ok && isAstra(model) && entry.returnedModel !== model) throw new Error("网关未确认所请求的 gpt-6.3-astra，已停止本次请求");
     const usage = body?.usage || body?.usageMetadata;
     entry.inputTokens = count(usage?.input_tokens ?? usage?.prompt_tokens ?? usage?.promptTokenCount);
     entry.outputTokens = count(usage?.output_tokens ?? usage?.completion_tokens ?? usage?.candidatesTokenCount);

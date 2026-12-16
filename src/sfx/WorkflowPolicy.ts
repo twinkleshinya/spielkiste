@@ -1,6 +1,9 @@
 /** Maintained reference-v6 method. These values are executed, snapshotted and shown in the workbench. */
+export const ASTRA_MODEL = "gpt-6.3-astra";
+export const isAstra = (model?:string) => model === ASTRA_MODEL;
+export const isSupportedModel = (model:string) => isAstra(model) || /^gemini(?:-|$)/i.test(model);
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.1.0", name: "D版关键点位音效流程", model: "gemini-4-argon",
+  id: "reference-v6", version: "1.1.1", name: "D版关键点位音效流程", model: ASTRA_MODEL,
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain
@@ -24,10 +27,10 @@ export const SFX_WORKFLOW = {
 } as const;
 
 export const WORKFLOW_STAGES = [
-  {id:"timing",name:"Gemini 画面点位",detail:"D版导演取舍：先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
+  {id:"timing",name:"画面点位",detail:"D版导演取舍：先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
   {id:"retrieval",name:"本地名称与声音意图匹配",detail:"动作阶段只作参考，素材只来自指定目录"},
   {id:"diversity",name:"有差异的备选",detail:"合并编号变体和声学相近录音，不凑满数量"},
-  {id:"selection",name:"Gemini 关键选材",detail:"复核关键动作、UI、音乐及最多12个普通疑难事件"},
+  {id:"selection",name:"关键选材",detail:"Astra 根据匿名声学特征选材，私有素材按项目策略在本机匹配"},
   {id:"source",name:"源音频段落复核",detail:"角色发声保留主体与短释放，接触素材只保留一次撞击与尾音，不变速变调"},
   {id:"mix",name:"自动混音",detail:"按画面距离衰减，攻击/命中优先，脚步与碎屑退后，连续动作保留自然尾音并平滑避让；无新增混响"},
   {id:"delivery",name:"生成与检查",detail:"带音效视频、可编辑清单、实际配置、处理依据与检查报告"}

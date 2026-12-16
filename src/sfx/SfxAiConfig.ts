@@ -60,7 +60,7 @@ type StoredAiConfig = AiConfigInput;
 type AiTestState = { fingerprint: string; lastTestAt: string; lastTestOk: boolean; capabilities?: { vision: boolean; audio: boolean } };
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
-const DEFAULT_MODEL = "gemini-4-argon";
+import { ASTRA_MODEL as DEFAULT_MODEL, isAstra, isSupportedModel } from './WorkflowPolicy.js';
 // Tiny synthetic fixtures verify both actual media input paths without sending user media.
 const PROBE_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAe0lEQVR4nO3PUQkAIBTAwBfDAPYPYyJD+HEIgwW4zTr764YLGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLXjsAkw94PFStS9wAAAAAElFTkSuQmCC";
 
@@ -110,7 +110,7 @@ export class AiConfigService {
       const states = await this.readTestStates();
       const currentFingerprint = configFingerprint(config);
       const matchingState = states.find(state => state.fingerprint === currentFingerprint);
-      const ready = matchingState?.lastTestOk === true && matchingState.capabilities?.vision === true && matchingState.capabilities.audio === true;
+      const ready = matchingState?.lastTestOk === true && matchingState.capabilities?.vision === true && (isAstra(config.model) || matchingState.capabilities.audio === true);
       return {
         configured: true,
         ready,
@@ -121,7 +121,7 @@ export class AiConfigService {
         reasoningEffort: config.reasoningEffort || "high",
         wireApi: config.wireApi,
         hasBearer: Boolean(config.bearer),
-        error: ready ? undefined : matchingState?.lastTestOk === false ? "上次连接测试失败，请重新测试 Gemini 连接" : "配置已读取，请测试图片与音频连接后开始生成",
+        error: ready ? undefined : matchingState?.lastTestOk === false ? "上次连接测试失败，请重新测试 AI 连接" : "配置已读取，请先点击保存并测试",
         lastTestAt: matchingState?.lastTestAt,
         lastTestOk: matchingState?.lastTestOk,
         capabilities: matchingState?.capabilities
@@ -195,17 +195,19 @@ export class AiConfigService {
       { name: "音频判断", path: "chat/completions", body: audioBody, capability: "audio" as const, field: "kind", expected: "tone" }
     ]) {
       try {
+        if (isAstra(config.model) && probe.capability === "audio") continue;
         const response = await fetchImpl(`${config.baseUrl}/${probe.path}`, { method: "POST", headers, body: JSON.stringify(probe.body), signal: AbortSignal.timeout(45_000) });
         status = response.status;
         let parsed: any;
         try { parsed = JSON.parse(await response.text()); } catch { throw new Error("网关返回的不是有效 JSON"); }
         if (!response.ok) throw new Error(safeGatewayError(parsed, response.status));
         returnedModel = typeof parsed?.model === "string" ? parsed.model : returnedModel;
-        if (returnedModel && !/^gemini(?:-|$)/i.test(returnedModel)) throw new Error("网关返回的模型不是 Gemini");
+        if (isAstra(config.model) && parsed?.model !== config.model) throw new Error("网关未返回请求的 Astra 型号");
+        if (!isAstra(config.model) && returnedModel && !/^gemini(?:-|$)/i.test(returnedModel)) throw new Error("网关返回的模型不是 Gemini");
         const content = responseText(parsed).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
         let answer: any;
         try { answer = JSON.parse(content); } catch { throw new Error("模型未返回有效的媒体判断结果"); }
-        if (String(answer?.[probe.field]).toLowerCase() !== probe.expected) throw new Error("模型未正确识别测试媒体，请确认网关支持该模型的图片及音频输入");
+        if (String(answer?.[probe.field]).toLowerCase() !== probe.expected) throw new Error("模型未正确识别测试媒体，请确认网关支持该模型所需的媒体输入");
         capabilities[probe.capability] = true;
       } catch (error) {
         return { ok: false, status, elapsedMs: Date.now() - started, model: config.model, reasoningEffort: config.reasoningEffort || "high", returnedModel, capabilities, error: `${probe.name}测试失败：${safeError(error)}` };
@@ -241,7 +243,7 @@ export class AiConfigService {
 
   private async fromInput(input: AiConfigInput, modelOverride: string | undefined, source: AiConfigSource): Promise<RuntimeAiConfig> {
     const model = modelOverride?.trim() || input.model?.trim() || DEFAULT_MODEL;
-    assertGemini(model);
+    assertSupportedModel(model);
     if (input.baseUrl?.trim()) return { baseUrl: normalizeUrl(input.baseUrl), model, reasoningEffort: normalizeReasoning(input.reasoningEffort), wireApi: input.wireApi || "chat_completions", bearer: input.bearer?.trim() || undefined, source };
     const file = input.configPath?.trim() || getDefaultCcSwitchConfigPath();
     return { ...await readCcSwitchConfigFile(path.resolve(file), model, source), reasoningEffort: normalizeReasoning(input.reasoningEffort) };
@@ -285,7 +287,7 @@ export async function readCcSwitchConfigFile(file: string, modelOverride?: strin
   const baseUrl = readTomlString(providerBlock, "base_url");
   if (!baseUrl) throw new Error(`CC Switch 当前配置缺少 ${provider}.base_url；也可在 AI 连接中手动填写网关`);
   const model = modelOverride?.trim() || readTomlString(providerBlock, "model") || process.env.SFX_CCSWITCH_MODEL?.trim() || DEFAULT_MODEL;
-  assertGemini(model);
+  assertSupportedModel(model);
   const wireApi = readTomlString(providerBlock, "wire_api") === "responses" ? "responses" : "chat_completions";
   const envKey = readTomlString(providerBlock, "env_key");
   let bearer = readTomlString(providerBlock, "experimental_bearer_token") || (envKey ? process.env[envKey]?.trim() : undefined);
@@ -313,7 +315,7 @@ function normalizeInput(input: AiConfigInput): AiConfigInput {
     bearer: input.bearer?.trim() || undefined,
     wireApi: input.wireApi || "chat_completions"
   };
-  assertGemini(output.model!);
+  assertSupportedModel(output.model!);
   if (output.baseUrl) { output.baseUrl = normalizeUrl(output.baseUrl); output.configPath = undefined; }
   return output;
 }
@@ -333,8 +335,8 @@ function normalizeUrl(value: string): string {
   return url.toString().replace(/\/$/, "").replace(/\/(?:chat\/completions|responses)$/, "");
 }
 
-function assertGemini(model: string): void {
-  if (!/^gemini(?:-|$)/i.test(model)) throw new Error("Spielkiste AI 配置必须使用 Gemini 模型");
+function assertSupportedModel(model: string): void {
+  if (!isSupportedModel(model)) throw new Error("Spielkiste AI 配置必须使用 Gemini 或 gpt-6.3-astra 模型");
 }
 
 function readTomlString(text: string, key: string): string | undefined {
@@ -353,7 +355,7 @@ function responseText(body: any): string {
 function safeGatewayError(body: any, status: number): string {
   // Do not echo arbitrary gateway error text into the browser: proxies may
   // include request headers or credential fragments in their diagnostics.
-  return modelGatewayError('Gemini ',body,status).message;
+  return modelGatewayError('AI ',body,status).message;
 }
 
 function safeError(error: unknown): string {
