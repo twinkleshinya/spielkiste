@@ -182,8 +182,8 @@ export class AiConfigService {
     if (config.bearer && config.bearer !== "PROXY_MANAGED") headers.authorization = `Bearer ${config.bearer}`;
     const imagePrompt = '判断附件图片占据绝大部分面积的颜色，只回复 JSON {"color":"green"} 或 {"color":"other"}。';
     const imageBody = config.wireApi === "responses"
-      ? { model: config.model, reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: imagePrompt }, { type: "input_image", image_url: PROBE_IMAGE }] }], temperature: 0 }
-      : { model: config.model, reasoning_effort: config.reasoningEffort || "high", messages: [{ role: "user", content: [{ type: "text", text: imagePrompt }, { type: "image_url", image_url: { url: PROBE_IMAGE } }] }], temperature: 0 };
+      ? { model: config.model, reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: imagePrompt }, { type: "input_image", image_url: PROBE_IMAGE }] }], temperature: .1 }
+      : { model: config.model, reasoning_effort: config.reasoningEffort || "high", messages: [{ role: "user", content: [{ type: "text", text: imagePrompt }, { type: "image_url", image_url: { url: PROBE_IMAGE } }] }], temperature: .1 };
     const audioBody = { model: config.model, reasoning_effort: config.reasoningEffort || "high", temperature: 0, messages: [{ role: "user", content: [
       { type: "text", text: '判断附件音频是否为固定音高的纯音；纯音回复 JSON {"kind":"tone"}，无声回复 {"kind":"silence"}，其它回复 {"kind":"other"}。只回复 JSON。' },
       { type: "input_audio", input_audio: { data: probeAudio(), format: "wav" } }
@@ -196,7 +196,7 @@ export class AiConfigService {
     ]) {
       try {
         if (isAstra(config.model) && probe.capability === "audio") continue;
-        const response = await fetchImpl(`${config.baseUrl}/${probe.path}`, { method: "POST", headers, body: JSON.stringify(probe.body), signal: AbortSignal.timeout(45_000) });
+        const response = await fetchImpl(`${config.baseUrl}/${probe.path}`, { method: "POST", headers, body: JSON.stringify(probe.body), signal: isAstra(config.model) ? undefined : AbortSignal.timeout(45_000) });
         status = response.status;
         let parsed: any;
         try { parsed = JSON.parse(await response.text()); } catch { throw new Error("网关返回的不是有效 JSON"); }
