@@ -6,6 +6,7 @@ import {analyzeTemporal,type FrameDirector} from '../src/sfx/TemporalAnalysis.js
 import {modelGatewayError} from '../src/sfx/ModelGatewayError.js';
 import {ASTRA_MODEL} from '../src/sfx/WorkflowPolicy.js';
 import {parseModelObject} from '../src/sfx/ModelAnswer.js';
+import {modelJson} from '../src/sfx/ModelUsage.js';
 import {TaskControl} from '../src/sfx/TaskControl.js';
 
 export async function testAdaptiveAnalysis(){
@@ -26,6 +27,19 @@ export async function testAdaptiveAnalysis(){
     assert.deepEqual(calls.slice(0,3),[90,18,36]);
     assert.equal(recovered.events[0].start,2.9);assert.equal(recovered.report.refinedContacts,1);
     assert.equal(recovered.report.model,ASTRA_MODEL);
+    const resumed=await analyzeTemporal('fixture',3,path.join(root,'retry'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('should reuse successful visual answers');}},{musicEnabled:false,audioOutputMode:'sfx',resumeDir:root});
+    assert.equal(resumed.events[0].start,2.9);assert.match(resumed.report.timingNote,/复用 3 项/);
+    await assert.rejects(analyzeTemporal('fixture',3,path.join(root,'changed'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('new answer required');}},{musicEnabled:true,audioOutputMode:'all',resumeDir:root}),/new answer required/);
+    const original=globalThis.fetch;
+    try{
+      const stream=(model:string)=>new Response(`data: {"type":"response.output_text.delta","delta":"ignore"}\r\n\r\ndata: {"type":"response.completed","response":{"model":"${model}","output_text":"ok"}}\n\n`,{headers:{'content-type':'text/event-stream'}});
+      globalThis.fetch=async()=>stream(ASTRA_MODEL);
+      assert.equal((await modelJson('http://localhost',{},'video-timing',ASTRA_MODEL,true)).body.output_text,'ok');
+      globalThis.fetch=async()=>stream('gemini');
+      await assert.rejects(modelJson('http://localhost',{},'video-timing',ASTRA_MODEL,true),/网关未确认/);
+      globalThis.fetch=async()=>new Response('data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
+      await assert.rejects(modelJson('http://localhost',{},'video-timing',ASTRA_MODEL,true),/中断/);
+    }finally{globalThis.fetch=original;}
     let startCalls=0,broken=false;
     const split=await test(async(images,prompt)=>{
       if(prompt.includes('先理解完整视频'))return {events:[]};
