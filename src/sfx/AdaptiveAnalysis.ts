@@ -1,3 +1,5 @@
+import {createHash} from 'node:crypto';
+import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {z} from 'zod';
@@ -54,7 +56,30 @@ export async function prepareRecovery(error:unknown,attempt:number,step:string,p
 
 export class AdaptiveAnalysis {
   readonly steps:Array<{stage:string;frames:number;start:number;last:number;attempt:number;status:string}>=[];
-  constructor(private dir:string,private progress:(text:string)=>void,private signal?:AbortSignal){}
+  constructor(private dir:string,private progress:(text:string)=>void,private signal?:AbortSignal,private resumeDir?:string){}
+  reused=0;
+  // Only explicitly resumed jobs may read another run's answers. The caller
+  // validates the answer against the current schema before it is persisted.
+  async verified<T>(images:Scene[],prompt:string,ask:()=>Promise<unknown>,validate:(raw:unknown)=>T){
+    const hash=createHash('sha256').update(prompt);
+    for(const image of images){
+      hash.update(JSON.stringify([image.start,image.end]));
+      if(image.thumbnail&&path.isAbsolute(image.thumbnail))hash.update(await fs.readFile(image.thumbnail));
+    }
+    const file=path.join('analysis-checkpoints',hash.digest('hex')+'.json');
+    let raw:unknown;
+    if(this.resumeDir){
+      try{raw=JSON.parse(await fs.readFile(path.join(this.resumeDir,file),'utf8'));validate(raw);}
+      catch{raw=undefined;}
+      if(raw!==undefined){this.reused++;this.progress('AI 已读取本机上次完成的画面判断');}
+    }
+    this.signal?.throwIfAborted();
+    if(raw===undefined)raw=await ask();
+    this.signal?.throwIfAborted();
+    const result=validate(raw);
+    await writeJson(path.join(this.dir,file),raw);
+    return result;
+  }
   get adjustments(){return this.steps.filter(s=>s.status==='调整').length;}
   async run<T>(stage:string,frames:Scene[],work:(images:Scene[],attempt:number)=>Promise<T>,options:{split?:(attempt:number)=>Promise<T>;preserveDensity?:boolean}={},attempt=0):Promise<T>{
     await taskCheckpoint();this.signal?.throwIfAborted();
@@ -69,8 +94,8 @@ export class AdaptiveAnalysis {
       this.signal?.throwIfAborted();
     }catch(error){
       step.status='失败';await save();
-      const split=options.split&&frames.length>8?options.split:undefined;
-      const next=options.preserveDensity?frames:spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
+      const split=options.split&&frames.length>8&&(!(error instanceof GatewayFailure)||error.status===413||error.code==='context_length_exceeded'||frames.length>48)?options.split:undefined;
+      const next=options.preserveDensity||options.split&&!split?frames:spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
       await prepareRecovery(error,attempt,split?`拆分${stage}，分别核对`:`重新组织${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
       step.status='调整';await save();
       if(split)return split(attempt+1);

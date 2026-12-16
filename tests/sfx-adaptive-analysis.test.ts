@@ -33,8 +33,8 @@ export async function testAdaptiveAnalysis(){
       if(images[0].start===0)startCalls++;
       if(images[0].start>2&&!broken){broken=true;return {events:[{...impact,start:.2,end:.4}]};}
       return {events:images[0].start<2.86?[impact]:[]};
-    },5.6);
-    assert.equal(startCalls,1);assert.ok(broken);assert.equal(split.report.windows,3);
+    },10);
+    assert.equal(startCalls,1);assert.ok(broken);assert.equal(split.report.windows,5);
     assert.equal(split.events.length,1,'overlapping observations must not add impacts');
     let callsMade=0;
     await assert.rejects(test(async()=>{callsMade++;return parseModelObject('partial');}),/JSON/);

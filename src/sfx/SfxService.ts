@@ -197,7 +197,7 @@ export class SfxService {
       if(operation==='render-saved-timeline'||operation==='render'||operation==='edit')return this.render(id);
       if(operation==='reselect-reused-timing'||operation==='reselect')return this.reselect(source.id,{revision:source.revision,selectionScope:run.selectionScope,autoRender:true});
       if(operation==='automix-reused-timing-selection'||operation==='automix')return this.automix(source.id,{revision:source.revision,autoRender:true,reviewSource:run.workflow?.source==='fresh'});
-      return this.create({...run.workflow?.options,projectId:run.projectId,parentRunId:run.id,videoPath:run.videoPath,libraryPath:run.libraryPath,name:run.name,reusePreserved:false});
+      return this.create({...run.workflow?.options,projectId:run.projectId,parentRunId:run.id,videoPath:run.videoPath,libraryPath:run.libraryPath,name:run.name,reusePreserved:false},run);
     }
     if(action==='terminate'&&run.status==='paused'){
       run.status='cancelled';run.progress='本次任务已终止，原版本保持不变';run.taskControl={state:'cancelled',stage:run.taskControl?.stage||run.progress,operation:run.taskControl?.operation||'interrupted',updatedAt:new Date().toISOString()};delete run.error;await this.store.save(run);return {runId:id,...await this.status(id)};
@@ -255,7 +255,7 @@ export class SfxService {
     }
     return {...brief,styleCompatibility:compatibility};
   }
-  async create(input: unknown) {
+  async create(input: unknown, resumed?:SfxRun) {
     const parsed = CreateRunSchema.parse(input);
     parsed.projectId = parsed.projectId || randomUUID();
     const video = path.resolve(parsed.videoPath); const libraries = [...new Set((parsed.libraryPaths || [parsed.libraryPath]).map(value => path.resolve(value)))]; const library = libraries[0];
@@ -373,7 +373,7 @@ export class SfxService {
         : new OllamaVisionProvider();
       if (parsed.analysisMode === "auto" && provider?.kind === "gemini") run.progress = "上传视频到 Gemini，分析动作时间点和声音事件";
       if (parsed.analysisMode === "auto" && provider?.kind === "ccswitch") run.progress = "读取 CC Switch 本地配置，分析关键帧动作和声音事件";
-      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
+      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),resumeDir:resumed&&resumed.id===run.parentRunId&&resumed.workflow?.requestedModel===requestedModel?.model&&resumed.workflow?.reasoningEffort===requestedModel?.reasoningEffort?this.store.directory(resumed.id):undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
       if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`AI 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
       taskSignal(controller.signal)!.throwIfAborted();
       run.duration = result.duration; run.scenes = result.scenes; run.events = result.events.length || result.report ? result.events : buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });
