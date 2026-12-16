@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { writeJson } from "./SfxRunStore.js";
 import {taskCheckpoint,taskSignal,trackModelRequest} from './TaskControl.js';
-import {gatewayErrorInfo} from './ModelGatewayError.js';
+import {ModelAnswerError} from './ModelAnswer.js';
+import {gatewayErrorInfo,modelGatewayError} from './ModelGatewayError.js';
 import {enforceDataBoundary} from './DataBoundary.js';
 
 type RequestUsage = { phase: string; requestedModel: string; reasoningEffort?: string; returnedModel?: string; requestId?: string; startedAt: string; elapsedMs: number; status: number | null; inputTokens: number | null; outputTokens: number | null; cachedInputTokens: number | null;requestBytes?:number;errorCode?:string };
@@ -37,6 +38,33 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
     await delay(1500,undefined,{signal:taskSignal(init.signal||undefined)});
   }
 }
+/** A streamed Responses reply is usable only at the terminal completion event. */
+async function readReply(response:Response){
+  if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))return response.json().catch(()=>undefined);
+  if(!response.body)throw new ModelAnswerError('网关返回空数据流');
+  const reader=response.body.getReader(),decoder=new TextDecoder();
+  let buffer='';
+  try{
+    for(;;){
+      const {done,value}=await reader.read();
+      buffer+=decoder.decode(value,{stream:!done})+(done?'\n\n':'');
+      const parts=buffer.split(/\r?\n\r?\n/);buffer=parts.pop()!;
+      for(const part of parts){
+        const text=part.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
+        if(!text||text==='[DONE]')continue;
+        let event;try{event=JSON.parse(text);}catch{throw new ModelAnswerError('网关返回不完整的事件');}
+        if(event.type==='response.completed'&&event.response)return event.response;
+        if(event.type==='response.failed'||event.type==='error'){
+          const error=event.response?.error??event.error??event;
+          const status=/overload|server_error|unavailable/i.test(String(error.code))?503:400;
+          throw modelGatewayError('模型流式分析',{error},status,response.headers);
+        }
+        if(event.type==='response.incomplete')throw new ModelAnswerError('模型回复被截断');
+      }
+      if(done)throw new ModelAnswerError('模型连接在返回完整结果前中断');
+    }
+  }finally{await reader.cancel().catch(()=>undefined);}
+}
 async function modelAttempt(url:string,init:RequestInit,phase:string,model:string){
   const started = Date.now();
   const entry: RequestUsage = { phase, requestedModel: model, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
@@ -49,7 +77,7 @@ async function modelAttempt(url:string,init:RequestInit,phase:string,model:strin
   try {
     const response = await generationFetch(url, init);
     entry.status = response.status;
-    const body = await response.json().catch(() => undefined);
+    const body = await readReply(response);
     if(!response.ok)entry.errorCode=gatewayErrorInfo(body,response.status).code;
     entry.requestId = response.headers.get("x-request-id") || response.headers.get("request-id") || (typeof body?.id === "string" ? body.id : undefined);
     if (typeof body?.model === "string") entry.returnedModel = body.model;

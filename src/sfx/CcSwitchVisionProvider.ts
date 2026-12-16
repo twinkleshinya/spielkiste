@@ -11,12 +11,12 @@ async function contactSheets(buffers:Buffer[],signal?:AbortSignal){
   try{
     const files:string[]=[];
     const dense=buffers.length>48;
-    const size=dense?36:9;
+    const size=dense?24:16;
     for(let start=0;start<buffers.length;start+=size){
-      const batch=buffers.slice(start,start+size), cols=dense?6:buffers.length<=4?2:3;
+      const batch=buffers.slice(start,start+size), cols=dense?6:buffers.length<=4?2:4;
       const file=path.join(dir,`sheet-${start}.jpg`);
       await Promise.all(batch.map((buffer,i)=>fs.writeFile(path.join(dir,`${start+i}.jpg`),buffer)));
-      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${dense?256:512}:-2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v',dense?'6':'3',file],{cancelSignal:signal});
+      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${dense?288:384}:${dense?320:384}:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v',dense?'6':'3',file],{cancelSignal:signal});
       files.push(file);
     }
     return await Promise.all(files.map(file=>fs.readFile(file)));
@@ -89,7 +89,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
     const tiled=isAstra(config.model)&&buffers.length>1;
     const media=tiled?await contactSheets(buffers,signal):buffers;
-    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${buffers.length>48?36:9}帧，${buffers.length>48?6:buffers.length<=4?2:3}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
+    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${buffers.length>48?24:16}帧，${buffers.length>48?6:buffers.length<=4?2:4}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
@@ -105,7 +105,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
   private async responses(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST", headers: this.headers(config), signal,
-      body: JSON.stringify({ model: config.model, reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
+      body: JSON.stringify({ model: config.model, ...(adaptive?{stream:true}:{}), reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
     }, "video-timing", config.model, adaptive);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
