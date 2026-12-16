@@ -1,3 +1,4 @@
+import {testIndependentScore} from './sfx-independent.test.js';
 import {testStyleConflictApiResponse,testStyleConflictNeedsUserClarification,testStyleConflictBrowserClarification,testReferenceStyleResearchAndPropagation,testReferenceStyleReanalysisInput,testReferenceStyleTitleResolution,testReferenceStyleKeywordUi} from "./sfx-reference-style.test.js";
 import {testKeywordRanking,testKeywordPlannerScope,testKeywordPersistence,testGeminiReceivesKeywordPreference} from "./sfx-keyword-preferences.test.js";
 import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBoundaries,testExclusionsPersistenceAndManualSelection,testExclusionsHttpRoutes} from "./sfx-library-exclusions.test.js";
@@ -268,7 +269,7 @@ testBreathingDoesNotBecomeForegroundVocal();
 testBossLayerBudgetAndDenseChain();
 testWorkflowDensityReview();
 await testAutoMixFork();
-await testAdaptiveAnalysis();await testAstraGatewayRecovery();await testSfxUsageIsolation();await testGenerationHttpKeepsCallerCancellation();
+await testIndependentScore();await testAdaptiveAnalysis();await testAstraGatewayRecovery();await testSfxUsageIsolation();await testGenerationHttpKeepsCallerCancellation();
 testSelectiveAudioPolicy();
 await testGeminiTimingRequired();
 testSoundAwareSourceLengths();
