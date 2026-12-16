@@ -1,3 +1,4 @@
+import {applyStrike,readStrike,strikeView} from '../src/sfx/StrikeReview.js';
 import {lineOnset} from '../src/sfx/WarningTiming.js';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -28,6 +29,28 @@ export async function testIndependentScore(){
       {...cue(1.6,'warning','ui warning',-10),motif:'private_tag'},
       {...cue(2,'strike','shield impact',0),outcome:'hit',target:'player'},
       cue(2.4,'land','bodyfall land',-13)]},0,3,3,.033);
+    const images=strikeView(Array.from({length:60},(_,i)=>({start:1+i/30,end:1+(i+1)/30})),2);
+    const contact=images.findIndex(f=>f.start===2);
+    const answer={active:'斧刃',passive:'盾在后方',path:'红刃横扫',identified:true,
+      outcome:'hit',target:'player',confidence:.91,before:contact-1,contact,feedback:'目标后仰',
+      impactQuery:'axe impact',impactSound:'斧刃命中',receiveQuery:'flesh slash',receiveSound:'斩击受击',
+      motion:{frame:contact-2,kind:'swing',query:'axe whoosh',sound:'横扫'},landing:{air:contact+3,ground:contact+10,proof:'身体落地'}};
+    const read=(raw:unknown)=>readStrike(raw,images,'boss',2,1.5,2.8);
+    assert.throws(()=>read({...answer,contact:999}));
+    assert.throws(()=>read({...answer,target:'boss'}));
+    assert.equal(read({...answer,landing:{...answer.landing,air:contact-2}}).landing,null);
+    const traceScore=linkDirectedReactions(directedEvents({cues:[{...cue(1,'strike','shield impact',-4),target:'player',outcome:'hit'},
+      cue(1.8,'rush','shield rush',-7),{...cue(1.96,'strike','shield impact',0),target:'player',outcome:'hit'},
+      {...cue(1.96,'receive','flesh blunt',-7),actor:'player'}]},0,3,3,.08));
+    applyStrike(traceScore,traceScore[2],read(answer),images,3,1,3);
+    const result=normalizeContactEvents(traceScore,3);
+    assert.equal(result[0].query,'shield impact');
+    assert.deepEqual(result.filter(e=>e.start>1.5).map(e=>[e.direction?.kind,e.query,e.direction?.db]),[
+      ['swing','axe whoosh',-7],['strike','axe impact',0],['receive','flesh slash',-7],['land','bodyfall ground impact',-14]]);
+    assert.equal(result.find(e=>e.query==='flesh slash')?.start,2);
+    const uncertain=linkDirectedReactions(directedEvents({cues:[cue(1,'strike','metal impact',0),{...cue(1,'receive','flesh hit',-6),actor:'player'}]},0,3,3,.08));
+    assert.equal(uncertain[0].contactOutcome,'uncertain');
+    assert.equal(normalizeContactEvents(uncertain,3).length,1);
     const events=normalizeContactEvents(linkDirectedReactions(score),3);
     assert.equal(events.filter(e=>e.direction?.kind==='receive').length,2);
     assert.equal(events[2].start,1);
