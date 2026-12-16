@@ -1,3 +1,4 @@
+import {reconcileObject,verifiedLanding} from '../src/sfx/SequenceComparison.js';
 import {applyStrike,readStrike,strikeView} from '../src/sfx/StrikeReview.js';
 import {lineOnset} from '../src/sfx/WarningTiming.js';
 import assert from 'node:assert/strict';
@@ -48,6 +49,14 @@ export async function testIndependentScore(){
     assert.deepEqual(result.filter(e=>e.start>1.5).map(e=>[e.direction?.kind,e.query,e.direction?.db]),[
       ['swing','axe whoosh',-7],['strike','axe impact',0],['receive','flesh slash',-7],['land','bodyfall ground impact',-14]]);
     assert.equal(result.find(e=>e.query==='flesh slash')?.start,2);
+    const check={index:0,confident:true,kind:'rush' as const,object:'盾面',other:'长柄在身后',action:'盾面前冲',proof:'盾面向前',motionQuery:'shield rush',impactQuery:'shield impact',receiveQuery:'flesh blunt hit'};
+    const hit=result.find(e=>e.query==='axe impact')!;
+    assert.equal(reconcileObject(result,hit,{...check,confident:false}),false);
+    assert.equal(hit.query,'axe impact');
+    assert.ok(reconcileObject(result,hit,check));
+    assert.deepEqual(result.filter(e=>e.start>1.5).map(e=>e.query),['shield rush','shield impact','flesh blunt hit','bodyfall ground impact']);
+    assert.equal(verifiedLanding(images,{index:0,air:2,ground:3.5,proof:'越界'}),undefined);
+    assert.equal(verifiedLanding(images,{index:0,air:2,ground:images[contact+5].start,proof:'落地'}),images[contact+5].start);
     const uncertain=linkDirectedReactions(directedEvents({cues:[cue(1,'strike','metal impact',0),{...cue(1,'receive','flesh hit',-6),actor:'player'}]},0,3,3,.08));
     assert.equal(uncertain[0].contactOutcome,'uncertain');
     assert.equal(normalizeContactEvents(uncertain,3).length,1);
