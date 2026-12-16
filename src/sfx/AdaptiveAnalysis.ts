@@ -1,0 +1,81 @@
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {z} from 'zod';
+import {GatewayFailure} from './ModelGatewayError.js';
+import {ModelAnswerError} from './ModelAnswer.js';
+import {taskCheckpoint,taskSignal} from './TaskControl.js';
+import {SFX_WORKFLOW} from './WorkflowPolicy.js';
+import {writeJson} from './SfxRunStore.js';
+import {round,type Scene} from './models.js';
+
+/** Keep original stamped images (including the last one), never renumber a time slice. */
+export function spreadFrames(frames:Scene[],limit:number){
+  if(frames.length<=limit)return frames;
+  return Array.from({length:limit},(_,i)=>frames[Math.round(i*(frames.length-1)/(limit-1))]);
+}
+export type Span={start:number;end:number};
+export function astraWindows(duration:number){
+  const {astraWindowSeconds:size,astraOverlapSeconds:overlap}=SFX_WORKFLOW.timing;
+  const windows:Span[]=[];
+  for(let start=0;start<duration;start=round(start+size-overlap)){
+    const end=round(Math.min(duration,start+size));
+    windows.push({start,end});
+    if(end>=duration)break;
+  }
+  return windows;
+}
+export class TimingAnswerError extends Error {}
+function recovery(error:unknown):{reason:string;wait:number}|undefined{
+  if(error instanceof GatewayFailure){
+    if(error.status===401||error.status===403)return;
+    if(error.status===413||error.code==='context_length_exceeded')return {reason:'画面请求过大',wait:error.retryAfterMs??0};
+    if([502,503,504,408].includes(error.status)||error.status===429&&error.retryAfterMs!==undefined){
+      if((error.retryAfterMs??0)>2_147_000_000)return;
+      return {reason:`网关暂不可用 HTTP ${error.status}`,wait:Math.max(error.retryAfterMs??0,3000)};
+    }
+    return;
+  }
+  if(error instanceof ModelAnswerError||error instanceof TimingAnswerError||error instanceof z.ZodError||error instanceof Error&&error.message.startsWith('模型事件格式无效'))return {reason:'模型返回不完整或时间无效',wait:0};
+  if(error instanceof Error&&error.cause)return recovery(error.cause);
+  if(error instanceof Error&&['ECONNRESET','ETIMEDOUT','UND_ERR_SOCKET','UND_ERR_CONNECT_TIMEOUT'].includes((error as NodeJS.ErrnoException).code||''))return {reason:'连接中断',wait:3000};
+}
+
+/** Only a failed unit is replanned. Caller owns the retry count, never a job deadline. */
+export async function prepareRecovery(error:unknown,attempt:number,step:string,progress:(text:string)=>void,signal?:AbortSignal){
+  const abort=taskSignal(signal);
+  abort?.throwIfAborted();
+  const action=recovery(error);
+  if(!action||attempt>=2)throw error;
+  const wait=action.wait?Math.max(action.wait,3000*3**attempt):0;
+  progress(`${action.reason}，${wait?`等待 ${Math.ceil(wait/1000)} 秒后`:''}${step}`);
+  if(wait)await delay(wait,undefined,{signal:abort});
+  await taskCheckpoint();abort?.throwIfAborted();
+}
+
+export class AdaptiveAnalysis {
+  readonly steps:Array<{stage:string;frames:number;start:number;last:number;attempt:number;status:string}>=[];
+  constructor(private dir:string,private progress:(text:string)=>void,private signal?:AbortSignal){}
+  get adjustments(){return this.steps.filter(s=>s.status==='调整').length;}
+  async run<T>(stage:string,frames:Scene[],work:(images:Scene[],attempt:number)=>Promise<T>,options:{split?:(attempt:number)=>Promise<T>;preserveDensity?:boolean}={},attempt=0):Promise<T>{
+    await taskCheckpoint();this.signal?.throwIfAborted();
+    if(!frames.length)throw new Error(`${stage}未取得有效画面`);
+    const step={stage,frames:frames.length,start:frames[0].start,last:frames.at(-1)!.start,attempt,status:'分析中'};
+    this.steps.push(step);
+    const save=()=>writeJson(path.join(this.dir,'analysis-strategy.json'),this.steps);
+    this.progress(`AI ${stage}（${frames.length} 帧${attempt?`，调整 ${attempt}/2`:''}）`);
+    let result:T;
+    try{
+      result=await work(frames,attempt);
+      this.signal?.throwIfAborted();
+    }catch(error){
+      step.status='失败';await save();
+      const split=options.split&&frames.length>8?options.split:undefined;
+      const next=options.preserveDensity?frames:spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
+      await prepareRecovery(error,attempt,split?`拆分${stage}，分别核对`:`重新组织${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
+      step.status='调整';await save();
+      if(split)return split(attempt+1);
+      return this.run(stage,next,work,options,attempt+1);
+    }
+    step.status='完成';await save();return result;
+  }
+}
