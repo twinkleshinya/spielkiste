@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import {promises as fs} from "node:fs";
 import os from "node:os";
@@ -89,7 +90,7 @@ export async function testLibraryIndexRefreshApi(){
   const service=new SfxService(path.join(root,"output"));let scans=0;
   service.libraryCache=new AudioLibraryCache(path.join(root,"indexes"),async directory=>{scans++;return {version:1,root:directory,generatedAt:new Date().toISOString(),assets:[],warnings:[]};});
   const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service);});
-  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   try{
     const response=await fetch(base+"/api/sfx/library-index",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({paths:[library,library+path.sep]})});assert.equal(response.status,202);

@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
@@ -238,7 +239,7 @@ export async function testFailedTaskCanReconfigureAllInputs(){
 async function testTaskControlApi(){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-control-api-')),service=new SfxService(root);
  const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,`http://${req.headers.host}`),service);});
- await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));
+ await listenForTest(server);
  const base=`http://127.0.0.1:${(server.address() as any).port}`;
  const run=await service.store.createRun({videoPath:'v.mp4',libraryPath:root});
  let entered!:()=>void,release!:()=>void;

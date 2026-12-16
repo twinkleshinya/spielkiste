@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -112,7 +113,7 @@ export async function testSfxApi() {
   const server = http.createServer(async (req, res) => {
     if (!await handleSfxRequest(req, res, new URL(req.url!, "http://localhost"), service)) { res.writeHead(404); res.end(); }
   });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  await listenForTest(server);
   const address = server.address() as { port: number }; const base = `http://127.0.0.1:${address.port}`;
   const post = (url: string, body: unknown) => fetch(base + url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   try {

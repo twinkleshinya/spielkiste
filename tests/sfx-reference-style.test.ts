@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import os from 'node:os';
@@ -159,7 +160,7 @@ export async function testStyleConflictApiResponse(){
     const {SfxError}=await import('../src/sfx/models.js');throw Object.assign(new SfxError(e.message,409),{code:'STYLE_CONFLICT',conflicts:[{left:'修仙',right:'卡赞',aspect:'timbre',resolvedByRequirements:false}],suggestions:Array.from({length:4},(_,i)=>({title:`方式${i}`,requirements:`具体方向${i}`}))});
   }};
   const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,'http://localhost'),service as any);});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await listenForTest(server);
   try{
     const response=await fetch(`http://127.0.0.1:${(server.address() as any).port}/api/sfx/styles/check`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({style:'修仙',referenceWorks:['卡赞'],soundRequirements:'音量大一点',approved:true})});
     assert.equal(response.status,409);const body=await response.json() as any;assert.equal(body.code,'STYLE_CONFLICT');assert.equal(body.conflicts.length,1);assert.equal(body.suggestions.length,3);

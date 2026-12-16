@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from 'node:assert/strict';
 import {editorHarness} from './sfx-edit-preview-ui.test.js';
 import {promises as fs} from 'node:fs';
@@ -86,7 +87,7 @@ export async function testNamedVersionHttpPersistence(){
  const root=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-version-api-'));
  const service=new SfxService(path.join(root,'output'));
  const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,'http://localhost'),service);});
- await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ await listenForTest(server);
  const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
  try{
   const source=fixtureRun(root);source.projectId=crypto.randomUUID();

@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import http from "node:http";
 import { promises as fs } from "node:fs";
@@ -9,7 +10,7 @@ import { isCurrentSfxHealth } from "../src/ui/SfxServerCompatibility.js";
 
 async function withServer(handler: http.RequestListener): Promise<{ base: string; close: () => Promise<void> }> {
   const server = http.createServer(handler);
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  await listenForTest(server);
   const port = (server.address() as { port: number }).port;
   return { base: `http://127.0.0.1:${port}`, close: () => new Promise(resolve => server.close(() => resolve())) };
 }

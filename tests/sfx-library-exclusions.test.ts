@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import {promises as fs} from "node:fs";
 import os from "node:os";
@@ -101,7 +102,7 @@ export async function testExclusionsPersistenceAndManualSelection() {
 export async function testExclusionsHttpRoutes() {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"sfx-exclusion-http-")),service=new SfxService(path.join(root,"output"));
   const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service);});
-  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   try {
     const run=await service.store.createRun({videoPath:path.join(root,"v.mp4"),libraryPath:root,analysisMode:"scene"});run.status="ready";run.duration=3;run.events=[event()];run.assets=library().assets;await service.store.save(run);

@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import http from "node:http";
 import { SFX_API_VERSION, SFX_REQUIRED_CAPABILITIES, isCurrentSfxHealth } from "../src/ui/SfxServerCompatibility.js";
@@ -27,7 +28,7 @@ export async function testSfxHealthRouteAdvertisesCompatibility() {
   const server = http.createServer((req, res) => {
     void handleSfxRequest(req, res, new URL(req.url!, "http://localhost"), {} as never);
   });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  await listenForTest(server);
   const address = server.address() as { port: number };
   try {
     const response = await fetch(`http://127.0.0.1:${address.port}/api/sfx/health`);

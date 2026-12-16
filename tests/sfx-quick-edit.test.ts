@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import {promises as fs} from "node:fs";
 import path from "node:path";
@@ -15,7 +16,7 @@ export async function testQuickEditApi() {
   // Windows may allocate a port rejected by Fetch (for example 6000 or 10080).
   // Keep the test HTTP server outside that range so the random allocation is stable.
   do {
-    await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+    await listenForTest(server);
     if ((server.address() as {port:number}).port > 10080) break;
     await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
   } while (true);

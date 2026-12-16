@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import http from "node:http";
 import os from "node:os";
@@ -65,7 +66,7 @@ async function eventually<T>(read: () => Promise<T>, accept: (value: T) => boole
 
 async function freePort() {
   const server = http.createServer();
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  await listenForTest(server);
   const port = (server.address() as { port: number }).port;
   await new Promise<void>(resolve => server.close(() => resolve()));
   return port;
@@ -105,7 +106,7 @@ export async function testSfxSupervisorDoesNotKillAnotherPortOwner() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "spielkiste-busy-port-"));
   const controller = new AbortController();
   const foreign = http.createServer((request, response) => { response.end("another application"); });
-  await new Promise<void>(resolve => foreign.listen(0, "127.0.0.1", resolve));
+  await listenForTest(foreign);
   const port = (foreign.address() as { port: number }).port;
   const running = superviseSfxService({ root, port, signal: controller.signal, pollMs: 50, watchCode: false });
   try {

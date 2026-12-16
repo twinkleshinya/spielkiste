@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import {promises as fs} from "node:fs";
 import os from "node:os";
@@ -53,7 +54,7 @@ export async function testAiConfigCore() {
 export async function testWorkflowApiResources() {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),"sfx-workflow-api-")),service=new SfxService(root);
   const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service).then(handled=>{if(!handled){res.writeHead(404);res.end("Not found");}});});
-  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   try {
     const response=await fetch(base+"/api/sfx/workflow");

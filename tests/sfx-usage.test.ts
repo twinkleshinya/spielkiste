@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import {modelAnswerText,parseModelObject} from '../src/sfx/ModelAnswer.js';
 import {TaskControl} from '../src/sfx/TaskControl.js';
 import {ASTRA_MODEL} from '../src/sfx/WorkflowPolicy.js';
@@ -15,7 +16,7 @@ export async function testSfxUsageIsolation() {
     res.setHeader("x-request-id", "request-fixture");
     res.end(JSON.stringify(req.url === "/known" ? { model: "gemini-fixture", usage: { prompt_tokens: 100, completion_tokens: 12, prompt_tokens_details: { cached_tokens: 40 } } } : { choices: [] }));
   });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  await listenForTest(server);
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
     await Promise.all([
@@ -41,7 +42,7 @@ export async function testSfxUsageIsolation() {
 import { generationFetch } from "../src/sfx/ModelUsage.js";
 export async function testGenerationHttpKeepsCallerCancellation() {
   const server=http.createServer((_req,res)=>{res.writeHead(200,{'content-type':'application/json'});res.write('{');});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await listenForTest(server);
   try {
     const controller=new AbortController();
     const response=await generationFetch(`http://127.0.0.1:${(server.address() as {port:number}).port}`,{signal:controller.signal});

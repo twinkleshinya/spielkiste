@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import {mock} from "node:test";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
@@ -146,7 +147,7 @@ export async function testAddDescribedEventApiLocatesAndPreservesExistingTimelin
   const parentPlacement = structuredClone(parent.placements[0]);
 
   const server = http.createServer((req, res) => { void handleSfxRequest(req, res, new URL(req.url!, "http://localhost"), service); });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  await listenForTest(server);
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
   try {
     if(simulateLongWait)mock.timers.enable({apis:["Date","setTimeout","setInterval"]});

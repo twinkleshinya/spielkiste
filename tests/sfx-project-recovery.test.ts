@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from "node:assert/strict";
 import {promises as fs} from "node:fs";
 import os from "node:os";
@@ -13,7 +14,7 @@ export async function testSavedProjectRecovery() {
   const server=http.createServer(async(req,res)=>{
     if(!await handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service)){res.writeHead(404);res.end();}
   });
-  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   const post=(body:unknown,headers:Record<string,string>={})=>fetch(base+"/api/sfx/workspace",{method:"POST",headers:{"content-type":"application/json",...headers},body:JSON.stringify(body)});
   try {
@@ -79,7 +80,7 @@ export async function testClientRunPayloadOmitsUnreferencedLibraryAssets() {
   const service=new SfxService(root), server=http.createServer(async(req,res)=>{
     if(!await handleSfxRequest(req,res,new URL(req.url!,"http://localhost"),service)){res.writeHead(404);res.end();}
   });
-  await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   const asset=(id:string)=>({id,path:path.join(root,`${id}.wav`),relativePath:`${id}.wav`,fileName:`${id}.wav`,size:1,mtimeMs:1,tags:[],duration:1,channels:1,sampleRate:48000,usable:true});
   try {
@@ -104,7 +105,7 @@ export async function testPlaybackDoesNotLoadLibrarySnapshot() {
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-playback-'));
   const service=new SfxService(root);
   const server=http.createServer(async(req,res)=>{await handleSfxRequest(req,res,new URL(req.url!,'http://localhost'),service);});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as {port:number}).port}`;
   try {
     const run=await service.store.createRun({videoPath:path.join(root,'source.mp4'),libraryPath:root});

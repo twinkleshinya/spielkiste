@@ -1,3 +1,4 @@
+import {listenForTest} from './sfx-test-listener.js';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
@@ -38,7 +39,7 @@ export async function testPrivateStyleImportApiAndSharedUpdates(){
   const service=new SfxService(path.join(root,'data'));
   service.styles=new (StyleResearcher as any)(path.join(root,'web'),undefined,undefined,shared);
   const server=http.createServer((req,res)=>{void handleSfxRequest(req,res,new URL(req.url!,'http://localhost'),service);});
-  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+  await listenForTest(server);
   const base=`http://127.0.0.1:${(server.address() as any).port}`;
   const send=(profile:unknown)=>fetch(base+'/api/sfx/styles/import',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(profile)});
   try{
