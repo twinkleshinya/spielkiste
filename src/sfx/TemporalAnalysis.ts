@@ -1,3 +1,4 @@
+import {refineWarnings} from './WarningTiming.js';
 import {directSequence,auditSequence,linkDirectedReactions} from './AstraDirector.js';
 import {AdaptiveAnalysis,recovery,spreadFrames,TimingAnswerError,type Span} from './AdaptiveAnalysis.js';
 import {extractDescriptionConstraints,reviewDescriptionWindow} from './DescriptionConstraints.js';
@@ -248,6 +249,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       warnings.push('动作查漏部分失败，保留独立编排并继续密集接触复核，预警、材质与落地需人工确认。');
     }
     actions=linkDirectedReactions(actions);
+    try{await refineWarnings(actions,frames,outputDir,signal);}
+    catch(error){signal?.throwIfAborted();warnings.push('亮线首帧复核失败，保留模型提示时间供核对。');}
   }
   // Re-read distant faces and weapon gestures at their native detail instead of
   // relying on one compressed whole-frame view for all subsequent passes.

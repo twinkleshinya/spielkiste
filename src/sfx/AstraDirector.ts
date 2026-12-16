@@ -82,7 +82,7 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
       const used=new Set<number>();
       const keep=group.filter((e,i)=>{
         if(!replace.includes(i))return true;
-        const match=additions.findIndex((a,j)=>!used.has(j)&&e.actor===a.actor&&Math.abs(e.start-a.start)<.4&&
+        const match=additions.findIndex((a,j)=>!used.has(j)&&e.actor===a.actor&&Math.abs(e.start-a.start)<(a.direction?.kind===e.direction?.kind&&['recover','prepare'].includes(a.direction!.kind) ? .75 : .4)&&
           (a.direction?.kind===e.direction?.kind||!['strike','receive','warning','voice','land'].includes(e.direction?.kind||'')));
         if(match<0)return true;
         used.add(match);return false;
