@@ -55,6 +55,7 @@ export function createTargetReactionEvent(attack: SoundEvent, duration: number):
   return {
     id: randomUUID(), start, end, type: `${target}_hit_react`, actor: target, phase: "contact", category: "impact",
     description: `${target}受到攻击：目标受击冲击（不默认附加痛呼）`, query: `${target} body hit impact`,
+    ...(attack.direction?{direction:{kind:'receive' as const,db:Math.min(-6,attack.direction.db-4)},query:/shield|blunt|盾|钝/i.test(attack.query)?'flesh blunt hit':'flesh body hit'}:{}),
     confidence: attack.confidence, source: attack.source, candidates: [], requiresHumanReview: true,
     evidence, timingPrecision: attack.timingPrecision, contactEvidence: evidence, contactTime: start,
     sourceAttackEventId: attack.id,

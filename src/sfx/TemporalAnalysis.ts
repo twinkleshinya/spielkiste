@@ -1,4 +1,4 @@
-import {directSequence} from './AstraDirector.js';
+import {directSequence,auditSequence,linkDirectedReactions} from './AstraDirector.js';
 import {AdaptiveAnalysis,recovery,spreadFrames,TimingAnswerError,type Span} from './AdaptiveAnalysis.js';
 import {extractDescriptionConstraints,reviewDescriptionWindow} from './DescriptionConstraints.js';
 import {creativeContext,type CreativeBrief} from "./CreativeBrief.js";
@@ -240,6 +240,10 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     for (const result of results) { if (result.status === "rejected") throw result.reason; proposed.push(result.value); }
   }
   let actions = mergeWindowEvents(proposed);
+  if(independent){
+    actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive,originalDirector,signal);
+    actions=linkDirectedReactions(actions);
+  }
   // Re-read distant faces and weapon gestures at their native detail instead of
   // relying on one compressed whole-frame view for all subsequent passes.
   if(media.sampleRegionFrames)for(const [regionIndex,region]of regions.entries())for(const [i,window]of windows.entries()){

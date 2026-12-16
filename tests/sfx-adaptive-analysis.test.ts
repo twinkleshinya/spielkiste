@@ -29,7 +29,7 @@ export async function testAdaptiveAnalysis(){
     assert.equal(recovered.events[0].start,2.9);assert.equal(recovered.report.refinedContacts,1);
     assert.equal(recovered.report.model,ASTRA_MODEL);
     const resumed=await analyzeTemporal('fixture',3,path.join(root,'retry'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('should reuse successful visual answers');}},{musicEnabled:false,audioOutputMode:'sfx',resumeDir:root});
-    assert.equal(resumed.events[0].start,2.9);assert.match(resumed.report.timingNote,/复用 4 项/);
+    assert.equal(resumed.events[0].start,2.9);assert.match(resumed.report.timingNote,/复用 5 项/);
     await assert.rejects(analyzeTemporal('fixture',3,path.join(root,'changed'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('new answer required');}},{musicEnabled:true,audioOutputMode:'all',resumeDir:root}),/new answer required/);
     const original=globalThis.fetch;
     try{
@@ -53,6 +53,7 @@ export async function testAdaptiveAnalysis(){
     const split=await test(async(images,prompt)=>{
       if(prompt.includes('先理解完整视频'))return {events:[]};
       if(prompt.includes('逐帧复核'))return {visible:true,start:2.9,end:3,evidence:'已落地'};
+      if(prompt.includes('全片编排查漏'))return {cues:[]};
       if(images[0].start===0)startCalls++;
       if(images[0].start>2&&!broken){broken=true;return {cues:[{...impact,at:.2,end:.4}]};}
       return {cues:images[0].start<2.86?[impact]:[]};
