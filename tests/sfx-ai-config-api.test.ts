@@ -82,6 +82,22 @@ export async function testAiConfigApi() {
     const reopened = await fetch(app.base + "/api/sfx/ai-config");
     assert.equal((await reopened.json() as { ready: boolean }).ready, true);
 
+    const expectedAi = {model:"gpt-6.3-astra", reasoningEffort:"xhigh"};
+    const request = {workflowPreset:"reference-v6", videoPath:video, libraryPath:root, expectedAi};
+    const stale = await post("/api/sfx/runs",request);
+    assert.equal(stale.status,409,"an outdated page must not launch a job on another model");
+    assert.match((await stale.json() as any).error,/gpt-6\.3-astra.*gemini-test/);
+    const effort = await post("/api/sfx/runs",{...request,expectedAi:{model:"gemini-test",reasoningEffort:"high"}});
+    assert.equal(effort.status,409);
+    const source = await service.store.createRun({videoPath:video,libraryPath:root});
+    source.status="failed";
+    await service.store.save(source);
+    for (const mode of ["visual","brief"]) {
+      const reply = await post(`/api/sfx/runs/${source.id}/reanalyze`,{mode,expectedAi});
+      assert.equal(reply.status,409);
+      assert.match((await reply.json() as any).error,/AI 设置已变化/);
+    }
+    assert.equal((await service.store.list()).length,1,"rejected requests must not create projects");
     const health = await fetch(app.base + "/api/sfx/health");
     assert.equal(health.status, 200);
     const healthBody = await health.json() as { ai: { ready: boolean }; readyForGeneration: boolean };
