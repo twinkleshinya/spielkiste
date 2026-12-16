@@ -3,6 +3,7 @@ import path from 'node:path';
 import {z} from 'zod';
 import {withOutboundData} from './DataBoundary.js';
 import {readConfig} from './CcSwitchVisionProvider.js';
+import {modelGatewayError} from './ModelGatewayError.js';
 import {modelJson} from './ModelUsage.js';
 import {ASTRA_MODEL} from './WorkflowPolicy.js';
 import {selectLocalAudio} from './LocalAudioSelector.js';
@@ -20,7 +21,7 @@ async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?:AbortS
   const responses=config.wireApi==='responses';
   const payload={model:ASTRA_MODEL,temperature:.1,...(responses?{input:[{role:'user',content:prompt}],reasoning:{effort}}:{messages:[{role:'user',content:prompt}],reasoning_effort:effort})};
   const {response,body}=await withOutboundData('anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,signal,body:JSON.stringify(payload)},'anonymous-selection',ASTRA_MODEL));
-  if(!response.ok)throw new Error(`Astra 选材失败（HTTP ${response.status}）`);
+  if(!response.ok)throw modelGatewayError("Astra 选材",body,response.status);
   return parseModelObject(modelAnswerText(body));
 }
 

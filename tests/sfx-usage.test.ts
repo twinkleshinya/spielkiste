@@ -84,5 +84,9 @@ export async function testAstraGatewayRecovery(){
     };
     const recovered=await task.run(()=>modelJson('http://localhost',{},'video-timing',ASTRA_MODEL));
     assert.equal(recovered.response.status,200);assert.equal(calls,2);
+    calls=0;
+    globalThis.fetch=async()=>{calls++;return Response.json({error:{message:'Our servers are currently overloaded'}},{status:503});};
+    await task.run(()=>modelJson('http://localhost',{},'video-timing',ASTRA_MODEL));
+    assert.equal(calls,1,'do not add load when the gateway explicitly reports overload');
   }finally{globalThis.fetch=original;Date.now=now;}
 }

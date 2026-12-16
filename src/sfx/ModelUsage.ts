@@ -33,6 +33,7 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
     const finish=trackModelRequest(attempt>0);
     const result=await modelAttempt(url,init,phase,model).finally(finish);
     if(!isAstra(model)||attempt>=1||Date.now()-started>=30_000||result.response.headers.has("retry-after")||![502,503,504].includes(result.response.status))return result;
+    if(gatewayErrorInfo(result.body,result.response.status).code==='upstream_overloaded')return result;
     await delay(1500,undefined,{signal:taskSignal(init.signal||undefined)});
   }
 }
