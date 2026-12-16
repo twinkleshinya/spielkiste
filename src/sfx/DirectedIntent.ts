@@ -25,6 +25,7 @@ export function intentRanker(event:Partial<Pick<SoundEvent,'direction'|'query'|'
   const materials=palette({query:event.query||'',description:event.description||''}).filter(k=>!['heavy','light','horizontal','vertical'].includes(k));
   return (name:string)=>{
     const roleMatch=role?.test(name);
+    if(kind==='land'&&/whoosh|swish|swing|挥舞|破空/i.test(name))return -Infinity;
     if((kind==='land'||kind==='strike'||kind==='receive')&&/swish|swing|whoosh|挥舞|破空/i.test(name)&&!roleMatch)return -Infinity;
     if(kind==='land'&&!roleMatch&&/attack|hit|weapon|impact|挥刀|命中/i.test(name))return -Infinity;
     const material=materials.filter(k=>families[k].test(name)).length;
