@@ -395,7 +395,9 @@ export class ReaperExporter {
     // The manifest is workbench metadata, not part of the portable REAPER
     // project. Keep it outside the project directory so sharing the project
     // folder only exposes the .rpp and its relative media.
-    const manifestPath = path.join(this.manifestRoot, run.id, `${path.basename(outputPath)}.reaper-export.json`);
+    // Repeated automatic exports keep their RPP filename but reserve different folders.
+    const exportFolder = path.dirname(outputPath) !== path.dirname(suggestedPath) ? path.basename(path.dirname(outputPath)) : "";
+    const manifestPath = path.join(this.manifestRoot, run.id, exportFolder, `${path.basename(outputPath)}.reaper-export.json`);
     const stamp=randomUUID(),temporary = path.join(path.dirname(outputPath),`.spielkiste-final-${stamp}.rpp`),importPath=path.join(path.dirname(outputPath),`.spielkiste-import-${stamp}.rpp`),manifestTemporary=`${manifestPath}.${stamp}.tmp`;
     try {
       await fs.mkdir(path.dirname(manifestPath), { recursive: true });

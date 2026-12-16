@@ -201,6 +201,9 @@ export async function testReaperNamesWithoutExtension() {
     assert.deepEqual(await fs.readFile(named.outputPath), original, "repeat export must preserve the previous project");
     const simultaneous = await Promise.all([exporter.exportRun(run,{outputPath:'并行导出'}),exporter.exportRun(run,{outputPath:'并行导出'})]);
     assert.deepEqual(simultaneous.map(r=>path.basename(r.projectDirectory)).sort(),['并行导出','并行导出（2）']);
+    for (const exported of simultaneous) {
+      assert.equal(JSON.parse(await fs.readFile(exported.manifestPath,"utf8")).outputPath, exported.outputPath);
+    }
     const automatic = await exporter.exportRun({...run,name:'大招',revision:8});
     assert.equal(path.basename(automatic.projectDirectory),'大招');
     assert.equal(path.basename(automatic.outputPath),'大招.rpp');
