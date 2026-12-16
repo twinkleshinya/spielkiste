@@ -23,7 +23,7 @@ export async function selectLocalAudio(events:SoundEvent[],index:AudioLibraryInd
       const pool=diverseCandidates(layer.candidates.flatMap(c=>{
         const asset=assets.get(c.assetId);
         return asset&&fitsAssetIntent(event,layer.role,asset)&&!(event.category!=='music'&&(asset.musicOnly||isMusicAsset(asset)))?[{asset,score:c.score,reason:c.reason}]:[];
-      }),SFX_WORKFLOW.candidates.alternatives);
+      }),event.direction?SFX_WORKFLOW.independent.choices:SFX_WORKFLOW.candidates.alternatives);
       const candidates=pool.map(({asset,score,reason})=>({assetId:asset.id,score,reason}));
       const previous=options.previousPlacements?.find(p=>p.enabled&&p.eventId===event.id&&p.layerId===layer.id&&candidates.some(c=>c.assetId===p.assetId));
       const preferred=event.category==='music'?continuousMusic:previous?.assetId;

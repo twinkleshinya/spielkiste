@@ -29,7 +29,26 @@ export function intentRanker(event:Partial<Pick<SoundEvent,'direction'|'query'|'
     if((kind==='land'||kind==='strike'||kind==='receive')&&/swish|swing|whoosh|挥舞|破空/i.test(name)&&!roleMatch)return -Infinity;
     if(kind==='land'&&!roleMatch&&/attack|hit|weapon|impact|挥刀|命中/i.test(name))return -Infinity;
     const material=materials.filter(k=>families[k].test(name)).length;
-    return (roleMatch?11:0)+(roleMatch&&material?14:5)*Math.min(2,material);
+    // Prefer the named action over a substring in an actor or a collection prefix.
+    const action=name.replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase();
+    const explicit=/(?:^|[^a-z])(shield|axe|sword|blade|fist|shieldcharge|shieldbash|2haxe)[ _-]*(?:impact|hit|smash|swish|rush|whoosh|bash)/i.exec(action)?.[1];
+    let specificity=0;
+    if(explicit&&materials.some(k=>['shield','axe','sword','blade','fist'].includes(k)))
+      specificity=materials.some(k=>explicit.includes(k))?9:-23;
+    if(kind==='receive'){
+      if(/flesh|肉体/.test(action))specificity+=6;
+      if(materials.includes('blunt'))specificity+=/blunt|钝击/.test(action)?12:/slash|cut|斩/.test(action)?-9:0;
+      if(/slash|cut|斩|劈/.test(`${event.query} ${event.description}`))specificity+=/blunt|钝击/.test(action)?-11:/slash|cut|刃|斩/.test(action)?5:0;
+      const heavy=(event.direction?.db??-8)>=-6;
+      if(/heavy|重击/.test(action))specificity+=heavy?7:-3;
+      if(/middle|medium|中等/.test(action))specificity+=heavy?-2:7;
+    }
+    if(kind==='recover'&&/cast|spell|施法/.test(action)&&!materials.includes('magic'))specificity-=14;
+    if(kind==='rush'&&/rush|dash|冲刺/.test(action))specificity+=9;
+    if(kind==='warning'&&/menu|inventory|shop|reward|challenge|loot/.test(action))specificity-=9;
+    if(kind==='warning'&&/ui.{0,6}select|ping|beep/.test(action))specificity+=6;
+    if(kind==='land'&&/body.?fall|身体倒地/i.test(action))specificity+=6;
+    return specificity+(roleMatch?11:0)+(roleMatch&&material?14:5)*Math.min(2,material);
   };
 }
 
