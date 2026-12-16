@@ -32,14 +32,14 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
   for(let attempt=0;;attempt++){
     await taskCheckpoint();
     const finish=trackModelRequest(attempt>0);
-    const result=await modelAttempt(url,init,phase,model).finally(finish);
+    const result=await modelAttempt(url,init,phase,model,adaptive).finally(finish);
     if(adaptive||!isAstra(model)||attempt>=1||Date.now()-started>=30_000||result.response.headers.has("retry-after")||![502,503,504].includes(result.response.status))return result;
     if(gatewayErrorInfo(result.body,result.response.status).code==='upstream_overloaded')return result;
     await delay(1500,undefined,{signal:taskSignal(init.signal||undefined)});
   }
 }
 /** A streamed Responses reply is usable only at the terminal completion event. */
-async function readReply(response:Response){
+async function readReply(response:Response,activity:()=>void){
   if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))return response.json().catch(()=>undefined);
   if(!response.body)throw new ModelAnswerError('网关返回空数据流');
   const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -53,6 +53,7 @@ async function readReply(response:Response){
         const text=part.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
         if(!text||text==='[DONE]')continue;
         let event;try{event=JSON.parse(text);}catch{throw new ModelAnswerError('网关返回不完整的事件');}
+        if(event.type&&event.type!=='ping')activity();
         if(event.type==='response.completed'&&event.response)return event.response;
         if(event.type==='response.failed'||event.type==='error'){
           const error=event.response?.error??event.error??event;
@@ -65,7 +66,7 @@ async function readReply(response:Response){
     }
   }finally{await reader.cancel().catch(()=>undefined);}
 }
-async function modelAttempt(url:string,init:RequestInit,phase:string,model:string){
+async function modelAttempt(url:string,init:RequestInit,phase:string,model:string,adaptive:boolean){
   const started = Date.now();
   const entry: RequestUsage = { phase, requestedModel: model, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
   try {
@@ -75,9 +76,22 @@ async function modelAttempt(url:string,init:RequestInit,phase:string,model:strin
     if (effort === "high" || effort === "xhigh") entry.reasoningEffort = effort;
   } catch { /* Usage recording must never prevent a model request. */ }
   try {
-    const response = await generationFetch(url, init);
-    entry.status = response.status;
-    const body = await readReply(response);
+    // A silent connection can stay established after an upstream failure. Only
+    // restart that exchange. Progress events reset the inactivity interval.
+    const idle=new AbortController();
+    const timer=adaptive?setTimeout(()=>idle.abort(new ModelAnswerError('模型连接长时间没有返回进度')),8*60_000):undefined;
+    let response:Response,body:any;
+    try{
+      response=await generationFetch(url,adaptive?{...init,signal:init.signal?AbortSignal.any([init.signal,idle.signal]):idle.signal}:init);
+      entry.status=response.status;
+      timer?.refresh();
+      body=await readReply(response,()=>timer?.refresh());
+      idle.signal.throwIfAborted();
+    }catch(error){
+      taskSignal(init.signal||undefined)?.throwIfAborted();
+      if(idle.signal.aborted){entry.errorCode='upstream_idle';throw idle.signal.reason;}
+      throw error;
+    }finally{clearTimeout(timer);}
     if(!response.ok)entry.errorCode=gatewayErrorInfo(body,response.status).code;
     entry.requestId = response.headers.get("x-request-id") || response.headers.get("request-id") || (typeof body?.id === "string" ? body.id : undefined);
     if (typeof body?.model === "string") entry.returnedModel = body.model;
