@@ -58,6 +58,13 @@ export class AdaptiveAnalysis {
   readonly steps:Array<{stage:string;frames:number;start:number;last:number;attempt:number;status:string}>=[];
   constructor(private dir:string,private progress:(text:string)=>void,private signal?:AbortSignal,private resumeDir?:string){}
   reused=0;
+  async previousPlan(){
+    if(!this.resumeDir)return [];
+    try{
+      const text=await fs.readFile(path.join(this.resumeDir,'analysis-strategy.json'),'utf8');
+      return z.array(z.object({stage:z.string(),frames:z.number().int().positive(),status:z.string()})).parse(JSON.parse(text));
+    }catch{return [];}
+  }
   // Only explicitly resumed jobs may read another run's answers. The caller
   // validates the answer against the current schema before it is persisted.
   async verified<T>(images:Scene[],prompt:string,ask:()=>Promise<unknown>,validate:(raw:unknown)=>T){
@@ -87,6 +94,7 @@ export class AdaptiveAnalysis {
     const step={stage,frames:frames.length,start:frames[0].start,last:frames.at(-1)!.start,attempt,status:'分析中'};
     this.steps.push(step);
     const save=()=>writeJson(path.join(this.dir,'analysis-strategy.json'),this.steps);
+    await save();
     this.progress(`AI ${stage}（${frames.length} 帧${attempt?`，调整 ${attempt}/2`:''}）`);
     let result:T;
     try{
@@ -96,7 +104,7 @@ export class AdaptiveAnalysis {
       step.status='失败';await save();
       const split=options.split&&frames.length>8&&(!(error instanceof GatewayFailure)||error.status===413||error.code==='context_length_exceeded'||frames.length>48)?options.split:undefined;
       const next=options.preserveDensity||options.split&&!split?frames:spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
-      await prepareRecovery(error,attempt,split?`拆分${stage}，分别核对`:`重新组织${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
+      await prepareRecovery(error,attempt,split?`拆分${stage}，分别核对`:`${next===frames?'重试':'重新组织'}${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
       step.status='调整';await save();
       if(split)return split(attempt+1);
       return this.run(stage,next,work,options,attempt+1);
