@@ -1,0 +1,74 @@
+import path from 'node:path';
+import {z} from 'zod';
+import {withOutboundData} from './DataBoundary.js';
+import {readConfig} from './CcSwitchVisionProvider.js';
+import {modelJson} from './ModelUsage.js';
+import {ASTRA_MODEL} from './WorkflowPolicy.js';
+import {selectLocalAudio} from './LocalAudioSelector.js';
+import {writeJson} from './SfxRunStore.js';
+import {projectProcessingPolicy} from './CreativeBrief.js';
+import type {AudioLibraryIndex,SoundEvent} from './models.js';
+import type {SelectionOptions} from './GeminiAudioSelector.js';
+import type {AiReasoningEffort} from './SfxAiConfig.js';
+
+const answer=z.object({picks:z.array(z.object({task:z.number().int(),pick:z.number().int(),trimDb:z.number().min(-9).max(0)})).max(24)});
+async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?:AbortSignal){
+  const config=await readConfig(undefined,ASTRA_MODEL,effort);
+  const headers:Record<string,string>={'content-type':'application/json'};
+  if(config.bearer && config.bearer!=='PROXY_MANAGED') headers.authorization=`Bearer ${config.bearer}`;
+  const responses=config.wireApi==='responses';
+  const payload={model:ASTRA_MODEL,temperature:.1,...(responses?{input:[{role:'user',content:prompt}],reasoning:{effort}}:{messages:[{role:'user',content:prompt}],reasoning_effort:effort})};
+  const {response,body}=await withOutboundData('anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,signal,body:JSON.stringify(payload)},'anonymous-selection',ASTRA_MODEL));
+  if(!response.ok)throw new Error(`Astra 选材失败（HTTP ${response.status}）`);
+  const raw=body.output_text??body.choices?.[0]?.message?.content??body.output?.flatMap((item:any)=>item.content??[]).map((item:any)=>item.text).join('');
+  return JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+}
+
+/** Only send a closed set of sound roles, timings and numerical measurements. */
+export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,effort:AiReasoningEffort='high',ask=requestPlan){
+  const start=Date.now();
+  const report=await selectLocalAudio(events,index,options);
+  if(projectProcessingPolicy(index).privateProject) return report;
+  const assets=new Map(index.assets.map(a=>[a.id,a]));
+  const tasks=events.filter(e=>!e.locked).flatMap(event=>(event.layers||[]).flatMap(layer=>{
+    delete layer.astraMix;
+    const decision=report.decisions.find(d=>d.taskId===`${event.id}:${layer.id}`);
+    if(!decision?.assetId||event.category==='music')return [];
+    const intent=['charge','warning','telegraph','roar','dodge','block','parry','slam','swing','attack','hit','breath','footstep','cast','release','ui'].filter(term=>event.type.toLowerCase().includes(term));
+    const choices=layer.candidates.map(({assetId},i)=>{
+      const a=assets.get(assetId)!, m=a.acoustics;
+      return [i,a.duration,a.onset,a.rmsDb,a.peakDb,m?.centroid,m?.bands.slice(0,10),m?.envelope.slice(0,12),a.pitchSweep];
+    });
+    return [{event,layer,decision,features:{intent,role:layer.role,at:event.start,end:event.end,priority:event.importance,distance:event.distance?.range,choices}}];
+  }));
+  if(!tasks.length)return report;
+  report.warnings=[];report.model=ASTRA_MODEL;report.processing='gateway';
+  report.ruleRetainedLayers=report.selectedLayers-tasks.length;
+  report.selectedLayers=0;
+  for(let i=0;i<tasks.length;i+=24){
+    options.signal?.throwIfAborted();
+    const batch=tasks.slice(i,i+24);
+    options.progress?.(`Astra 根据匿名声学特征选材和安排主次 ${i+1}–${i+batch.length}/${tasks.length}`);
+    const prompt=`为游戏视频选择关键声音，按动作弧线安排动态。每项候选已按本机语义匹配排序，数组依次是编号、时长秒、起音秒、RMS、峰值、频谱重心、频带、包络、是否滑音。按特征判断，未提供原音。优先清晰主击、格挡、闪避和反击，持续蓄力连贯，细节退后。距离另由本机处理。每个task选其choices中的一个编号pick。trimDb为相对本地目标的额外衰减，主击0，次要0到-9。只返回JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}。\n`+JSON.stringify(batch.map(({features},task)=>({task,...features})));
+    const result=answer.safeParse(await ask(prompt,effort,options.signal));
+    options.signal?.throwIfAborted();
+    const picks=result.success?result.data.picks:[];
+    batch.forEach(({layer,decision},task)=>{
+      const matches=picks.filter(p=>p.task===task);
+      const pick=matches[0];
+      const candidate=matches.length===1?layer.candidates[pick.pick]:undefined;
+      if(!candidate){report.fallbackLayers++;decision.basis='fallback';return;}
+      layer.astraMix={assetId:candidate.assetId,trimDb:pick.trimDb};
+      const reason=`Astra 匿名声学特征选材，额外增益 ${pick.trimDb} dB。${candidate.reason}`;
+      layer.candidates=[{...candidate,reason},...layer.candidates.filter(c=>c!==candidate)];
+      Object.assign(decision,{assetId:candidate.assetId,reason,basis:'anonymous-features'});
+      report.selectedLayers++;
+    });
+  }
+  for(const event of events)if(!event.locked&&event.layers?.length)event.candidates=event.layers.flatMap(l=>l.candidates).slice(0,8);
+  report.status=report.fallbackLayers||report.rejectedLayers?'partial':'complete';
+  if(report.fallbackLayers)report.warnings.push(`Astra 返回的 ${report.fallbackLayers} 个选择无效，已保留本地候选供试听。`);
+  report.elapsedMs=Date.now()-start;
+  await writeJson(path.join(options.outputDir,'selection-report.json'),report);
+  return report;
+}

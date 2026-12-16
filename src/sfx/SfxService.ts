@@ -1,3 +1,5 @@
+import {selectAstra} from './AstraSelector.js';
+import {isAstra} from './WorkflowPolicy.js';
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher,sharedProjectStyleDirectory} from "./StyleResearch.js";
 import {assertProjectExternalProcessingAllowed,creativeContext,requiresProjectAudioReview,projectProcessingPolicy,type CreativeBrief} from "./CreativeBrief.js";
@@ -73,7 +75,7 @@ async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): 
 
   const service = new AiConfigService();
   const snapshot = await service.snapshot();
-  if (!snapshot.ready) throw new SfxError(`Gemini AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
+  if (!snapshot.ready) throw new SfxError(`AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
   return { model: snapshot.model, reasoningEffort: snapshot.reasoningEffort || "high" };
 }
 
@@ -94,7 +96,7 @@ export class SfxService {
   private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string;ready:Promise<void>;started:Promise<void>;wake:()=>void}>();
   constructor(
     public root = path.resolve(".output/sfx"),
-    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief) => new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
+    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isAstra(model) ? {select:(events,index,options)=>selectAstra(events,index,options,effort)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
     private timingFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): EventTimingProvider => new CcSwitchVisionProvider(model, effort,brief),
     private mediaFactory = (): MediaSource => new MediaTools(),
     private rendererFactory = (): PreviewRenderer => new SfxRenderer()
@@ -132,6 +134,14 @@ export class SfxService {
     return result;
   }
   private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
+  private async pinCurrentModel(workflow:NonNullable<SfxRun['workflow']>) {
+    const active = await new AiConfigService().snapshot();
+    if (!active.configured) return;
+    if (!active.ready) throw new SfxError(`AI 连接未就绪：${active.error || '请先测试连接'}`,503);
+    workflow.requestedModel=active.model;
+    workflow.config.model=active.model;
+    workflow.reasoningEffort=active.reasoningEffort || 'high';
+  }
   private audioProvider(run:SfxRun) {return new CcSwitchAudioProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));}
   async status(id: string) {
     const run = await this.readPlayback(id);
@@ -287,6 +297,7 @@ export class SfxService {
     }
     if (requestedModel && run.workflow) {
       run.workflow.requestedModel = requestedModel.model;
+      run.workflow.config.model = requestedModel.model;
       run.workflow.reasoningEffort = requestedModel.reasoningEffort || "high";
       await this.store.save(run);
     }
@@ -337,7 +348,7 @@ export class SfxService {
       run.progress = parsed.analysisMode === "scene" ? "检测镜头边界并生成复核清单" : "分析画面动作、物体、环境和声音意图";
       await this.store.save(run);
       const useVision = parsed.analysisMode === "auto" || parsed.analysisMode === "ollama";
-      if (parsed.analysisMode === "auto" && process.env.SFX_USE_CCSWITCH === "0" && (parsed.workflowPreset==="reference-v6" || !(process.env.SFX_USE_GEMINI === "1" && process.env.GEMINI_API_KEY?.trim()))) throw new SfxError("自动点位分析必须连接 Gemini。标准流程使用本机 CC Switch 专用配置，请检查连接。");
+      if (parsed.analysisMode === "auto" && process.env.SFX_USE_CCSWITCH === "0" && (parsed.workflowPreset==="reference-v6" || !(process.env.SFX_USE_GEMINI === "1" && process.env.GEMINI_API_KEY?.trim()))) throw new SfxError("自动点位分析必须连接 AI。标准流程使用本机 CC Switch 专用配置，请检查连接。");
       const provider = !useVision ? undefined
         : parsed.analysisMode === "ollama" ? new OllamaVisionProvider()
         : parsed.workflowPreset==="reference-v6" || projectProcessingPolicy(run).framesOnly ? new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run))
@@ -347,7 +358,7 @@ export class SfxService {
       if (parsed.analysisMode === "auto" && provider?.kind === "gemini") run.progress = "上传视频到 Gemini，分析动作时间点和声音事件";
       if (parsed.analysisMode === "auto" && provider?.kind === "ccswitch") run.progress = "读取 CC Switch 本地配置，分析关键帧动作和声音事件";
       const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
-      if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`Gemini 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
+      if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`AI 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
       taskSignal(controller.signal)!.throwIfAborted();
       run.duration = result.duration; run.scenes = result.scenes; run.events = result.events.length || result.report ? result.events : buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });
       // The selected output is also an analysis scope. This prevents a
@@ -415,7 +426,7 @@ export class SfxService {
       referenceWorks:z.array(z.string().trim().min(1).max(120)).max(12).optional(),
       keywordPreferences: KeywordPreferencesSchema.optional()
     }).parse(body);
-    const cleanName = source.name.replace(/ · (?:重新分析|编辑|定位|补声|自动混音|Gemini选材|本地选材)(?:副本|\d+)?$/, "").slice(0, 100);
+    const cleanName = source.name.replace(/ · (?:重新分析|编辑|定位|补声|自动混音|Gemini选材|AI选材|本地选材)(?:副本|\d+)?$/, "").slice(0, 100);
     const result = await this.create({
       projectId: source.projectId || this.projects.deriveProjectId(source),
       parentRunId: source.id,
@@ -631,7 +642,7 @@ export class SfxService {
     const localOnly=projectProcessingPolicy(run).localAudio;
     if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
     run.aiSelection = true;
-    const scope = requiresProjectAudioReview(run)?"full":run.selectionScope || "full";
+    const scope = requiresProjectAudioReview(run)||isAstra(run.workflow?.requestedModel)?"full":run.selectionScope || "full";
     const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;}));
     const selectionOptions={outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
@@ -646,7 +657,7 @@ export class SfxService {
       event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     }
     const reviewedIds = new Set(reviewed.map(e => e.id));
-    run.selectionReport.ruleRetainedLayers = run.events.filter(e => !e.locked && !reviewedIds.has(e.id)).reduce((sum, e) => sum + (e.layers?.length || 1), 0);
+    run.selectionReport.ruleRetainedLayers = (run.selectionReport.ruleRetainedLayers || 0) + run.events.filter(e => !e.locked && !reviewedIds.has(e.id)).reduce((sum, e) => sum + (e.layers?.length || 1), 0);
     run.warnings.push(...run.selectionReport.warnings);
   }
 
@@ -694,15 +705,16 @@ export class SfxService {
       if (input.revision !== source.revision) throw new SfxError("任务已更新，请重新打开后再选材", 409);
       if (!source.duration || !source.events.length) throw new SfxError("请先完成视频动作分析");
       const localOnly=projectProcessingPolicy(source).localAudio;
-      const selectionName=localOnly?'本地选材':'Gemini选材';
+      const selectionName=localOnly?'本地选材':'AI选材';
       const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · ${selectionName}`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths:source.libraryPaths, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: true, autoMix:source.autoMix,originalGainDb:source.originalGainDb,selectionScope: input.selectionScope });
       Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb, originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, scenes: source.scenes, analysisReport: source.analysisReport, analysisMode: source.analysisMode }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:input.selectionScope,musicEnabled:source.musicEnabled!==false,aiSelection:true,autoMix:source.autoMix===true,originalGainDb:source.originalGainDb}));
+      await this.pinCurrentModel(run.workflow);
       if(input.selectionScope!=="selective") {run.workflow.presetId="custom";run.workflow.name="自定义流程";}
       Object.assign(run.workflow,{operation:"reselect",timing:"reused",selection:"fresh",source:"fresh"});
       Object.assign(run.workflow.options,{selectionScope:input.selectionScope,aiSelection:true});
       run.parentRunId = source.id;
-      run.warnings = source.warnings.filter(w=>/动作查漏部分失败|角色局部复查失败|部分短窗复查失败|局部接触复核失败/.test(w)); run.progress = localOnly?"保留画面点位，使用本地名称与声学测量重新选材，素材不外发":"保留画面点位，使用 Gemini 分析候选音频并重新选材";
+      run.warnings = source.warnings.filter(w=>/动作查漏部分失败|角色局部复查失败|部分短窗复查失败|局部接触复核失败/.test(w)); run.progress = localOnly?"保留画面点位，使用本地名称与声学测量重新选材，素材不外发":"保留画面点位，使用当前模型重新选材";
       const lockedIds = new Set(source.placements.filter(p => p.locked).map(p => p.eventId));
       const originalLocks = new Map(run.events.map(e => [e.id, e.locked]));
       for (const e of run.events) if (lockedIds.has(e.id)) e.locked = true;
@@ -738,8 +750,8 @@ export class SfxService {
           await hydratePlacements(run);
           const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
           run.warnings.push(...reviewed.warnings);
-          if (input.autoRender && run.placements.length) { run.progress = `${localOnly?'本地':'Gemini'}选材完成，正在自动混音并生成新的视频预览`; run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id))); }
-          run.status = "ready"; run.progress = localOnly?"本地选材已完成，素材未外发，请试听复核":"Gemini 选材及预览已完成，请试听复核";
+          if (input.autoRender && run.placements.length) { run.progress = `${localOnly?'本地':'AI'}选材完成，正在自动混音并生成新的视频预览`; run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id))); }
+          run.status = "ready"; run.progress = localOnly?"本地选材已完成，素材未外发，请试听复核":"AI 选材及预览已完成，请试听复核";
           await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "reselect");
         } finally { controller.abort(); }
       }, "reselect-reused-timing");
@@ -806,10 +818,11 @@ export class SfxService {
         autoMix: source.autoMix === true,
         originalGainDb: source.originalGainDb
       }));
+      await this.pinCurrentModel(child.workflow);
       Object.assign(child.workflow, { operation: "augment", timing: "fresh", selection: "fresh", source: "reused" });
       child.workflow.options = { ...child.workflow.options, operation: "add-described-event", description: input.description };
       child.warnings = [...source.warnings, "本版本只为新增描述补充声音；原有事件、素材、剪辑和混音均沿用父版本。"];
-      child.progress = "准备 Gemini 根据描述查找动作";
+      child.progress = "准备 AI 根据描述查找动作";
       delete child.render;
       await this.store.save(child);
       const controller = new AbortController();
@@ -819,7 +832,7 @@ export class SfxService {
           if (!media.sampleFrames) throw new SfxError("当前媒体工具不支持按描述扫描画面");
           assertProjectExternalProcessingAllowed(child,'visual');
           const provider = this.timingFactory(child.workflow?.requestedModel, child.workflow?.reasoningEffort || "high",creativeFields(child));
-          if (!provider.locateEvents) throw new SfxError("当前 Gemini 视觉配置不支持描述式补声");
+          if (!provider.locateEvents) throw new SfxError("当前 AI 视觉配置不支持描述式补声");
           const frameDir = path.join(this.store.directory(child.id), "frames", "described-event");
           const sampleFrames = async (start: number, end: number, fps: number, name: string) => {
             let frames = await media.sampleFrames!(source.videoPath, start, end, fps, path.join(frameDir, name), taskSignal(controller.signal)!, 768);
@@ -827,7 +840,7 @@ export class SfxService {
             if (!frames.length) throw new SfxError("描述式补声没有抽取到可分析的画面");
             return frames;
           };
-          child.progress = `Gemini 正在全片查找：${input.description}`;
+          child.progress = `AI 正在全片查找：${input.description}`;
           await this.store.save(child);
           const overviewFrames = await sampleFrames(0, source.duration, Math.min(1.5, 48 / Math.max(1, source.duration)), "overview");
           const prompt = [
@@ -839,7 +852,7 @@ export class SfxService {
             "category只能是foley/impact/whoosh/ambience/music/other；phase可用preparation/motion/contact/aftermath；importance为key/support/detail，烘托氛围使用detail；返回JSON：{\"events\":[{\"start\":0,\"end\":1,\"type\":\"monster_bite\",\"description\":\"猩猩张嘴咬住角色\",\"query\":\"gorilla bite jaw attack\",\"category\":\"impact\",\"confidence\":0.9,\"evidence\":\"中文画面证据\",\"actor\":\"boss\",\"phase\":\"contact\"}]}。没有看到动作时返回空数组。"
           ].join("\n");
           const coarse = DescribedEventsResultSchema.parse(await provider.locateEvents(overviewFrames, prompt+"\n"+CONTACT_ANALYSIS_PROMPT+creativeContext(supplementBrief), taskSignal(controller.signal)!));
-          if (!coarse.events.length) throw new SfxError(`Gemini 未找到“${input.description}”对应的可见动作`);
+          if (!coarse.events.length) throw new SfxError(`AI 未找到“${input.description}”对应的可见动作`);
           const eventIds = new Map(coarse.events.flatMap(event => event.id ? [[event.id, randomUUID()] as const] : []));
           const addedEvents: SfxRun["events"] = [];
           const locationReport: unknown[] = [];
@@ -848,10 +861,10 @@ export class SfxService {
             const candidate = coarse.events[i];
             const focusStart = Math.max(0, candidate.start - 1.2);
             const focusEnd = Math.min(source.duration, Math.max(candidate.end + 1.2, focusStart + .5));
-            child.progress = `Gemini 正在精定位第 ${i + 1}/${coarse.events.length} 个“${input.description}”动作`;
+            child.progress = `AI 正在精定位第 ${i + 1}/${coarse.events.length} 个“${input.description}”动作`;
             const frames = await sampleFrames(focusStart, focusEnd, SFX_WORKFLOW.timing.reviewFps, `refine-${i + 1}`);
             const refinePrompt = [
-              "你是 Gemini 视频音效时间编辑器。请逐帧精定位下面这个已发现的动作，只修正它的真实开始、接触和结束时间。",
+              "你是 AI 视频音效时间编辑器。请逐帧精定位下面这个已发现的动作，只修正它的真实开始、接触和结束时间。",
               `用户描述：${input.description}`,
               '只定位用户要求的声音应跟随的动作锚点；用户要求添加的辅助氛围不必肉眼可见。例如吼叫时加风声，以吼叫的开始结束为锚点，不能因风不可见而丢弃。',
               `候选事件：${JSON.stringify(candidate)}`,
@@ -874,7 +887,7 @@ export class SfxService {
             addedEvents.push(event);
             locationReport.push({ candidate, refined, eventId: event.id, focus: { start: focusStart, end: focusEnd } });
           }
-          if (!addedEvents.length) throw new SfxError(`Gemini 未能确认“${input.description}”的有效动作点位`);
+          if (!addedEvents.length) throw new SfxError(`AI 未能确认“${input.description}”的有效动作点位`);
           // These are already scoped to the new request. A confirmed requested
           // attack includes its target impact; strict audio selection still
           // rejects anything outside an explicit "only ..." sound requirement.
@@ -961,7 +974,7 @@ export class SfxService {
           await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,this.runIndex(run),this.store.directory(run.id),undefined,message=>{run.progress=message;}));
         }
         if(input.reviewSource) {
-          run.warnings[0]="复用上一版Gemini画面点位与已选素材，重新复核角色发声的源音频区间，并比较不同音色备选；模型请求见本次用量报告。";
+          run.warnings[0]="复用上一版画面点位与已选素材，重新复核角色发声的源音频区间，并比较不同音色备选；模型请求见本次用量报告。";
           const reviewed=await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id)));
           run.warnings.push(...reviewed.warnings);
         }
@@ -1134,10 +1147,11 @@ export class SfxService {
         autoMix: source.autoMix === true,
         originalGainDb: source.originalGainDb
       }));
+      await this.pinCurrentModel(child.workflow);
       Object.assign(child.workflow, { operation: "reidentify", timing: "fresh", selection: "reused", source: "reused" });
       child.workflow.options = { ...child.workflow.options, operation: "reidentify-event", eventId: event.id,description:input.description,startHint:input.startHint,endHint:input.endHint };
       child.warnings = [...source.warnings, "本版本只重新定位一个事件的时间点；音效素材、源音频区间、增益、淡入淡出和混音均沿用上一版。"];
-      child.progress = "准备 Gemini 重新定位当前事件";
+      child.progress = "准备 AI 重新定位当前事件";
       for (const file of ["analysis-review.json", "source-edit-report.json", "name-stage-review.json"]) {
         try { await fs.copyFile(path.join(this.store.directory(source.id), file), path.join(this.store.directory(child.id), file)); }
         catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -1154,12 +1168,12 @@ export class SfxService {
           const padding = hasHint ? .75 : 0;
           const focusStart = hasHint ? Math.max(0, hintStart - padding) : 0;
           const focusEnd = hasHint ? Math.min(source.duration, Math.max(hintEnd + padding, focusStart + .5)) : source.duration;
-          child.progress = `Gemini 正在重新定位：${input.description?.trim() || event.description}`;
+          child.progress = `AI 正在重新定位：${input.description?.trim() || event.description}`;
           await this.store.save(child);
           const frameDir = path.join(this.store.directory(child.id), "frames", "reidentify-event");
           const description = input.description?.trim() || event.description;
           const buildPrompt = (stage: "coarse" | "refine", rangeStart: number, rangeEnd: number) => [
-            "你是 Gemini 视频音效时间编辑器。只重新定位一个已经存在的声音事件，不要重新分析整段视频，不要选择或评价音效素材。",
+            "你是 AI 视频音效时间编辑器。只重新定位一个已经存在的声音事件，不要重新分析整段视频，不要选择或评价音效素材。",
             `事件描述：${description}`,
             `原事件时间：${event.start.toFixed(3)}–${event.end.toFixed(3)} 秒。当前检查范围：${rangeStart.toFixed(3)}–${rangeEnd.toFixed(3)} 秒。`,
             stage === "coarse" ? "这是全片粗定位：请在所有画面中寻找与描述最匹配的动作，先返回最可能的实际时间范围。" : "这是局部精定位：请逐帧复核动作真正开始、接触或结束的画面，修正粗定位结果。",
