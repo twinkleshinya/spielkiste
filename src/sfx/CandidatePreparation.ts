@@ -33,7 +33,7 @@ export async function measureShortlist(asset: AudioAsset, outputDir: string, sig
   if (!asset.usable) return;
   if (asset.acoustics) return;
   if(!await inspectAudioCandidate(asset,signal))return;
-  const file=path.resolve(outputDir,"..","..","candidate-acoustic-cache",createHash("sha256").update(JSON.stringify([2,asset.path,asset.size,asset.mtimeMs])).digest("hex")+".json");
+  const file=path.resolve(outputDir,"..","..","candidate-acoustic-cache",createHash("sha256").update(JSON.stringify([3,asset.path,asset.size,asset.mtimeMs])).digest("hex")+".json");
   try {
     const data=JSON.parse(await fs.readFile(file,"utf8"));
     if(data?.acoustics?.version===1){asset.acoustics=data.acoustics;asset.pitchSweep=data.pitchSweep;return;}

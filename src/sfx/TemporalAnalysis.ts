@@ -241,7 +241,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   const regions=(Array.isArray((overview as any)?.focusRegions)?(overview as any).focusRegions:[]).slice(0,2).flatMap((value:unknown)=>{const r=regionSchema.safeParse(value);return r.success&&r.data.x+r.data.width<=1.001&&r.data.y+r.data.height<=1.001?[r.data]:[];});
   const windows = adaptive?[]:temporalWindows(duration);
   const inventory=visibleObjects((overview as any)?.objects,duration);
-  const outline=inventory.length?`清晰帧外观参考（不代表每次的发力物体）${JSON.stringify(inventory)}。${context}`:context;
+  // Let the score use the scene narrative. Save per-object frame references for independent comparison.
+  const outline=context;
   const proposed:SoundEvent[][]=independent?await directSequence(frames,outline,brief,duration,outputDir,adaptive,originalDirector,signal):[];
   const completedWindows=proposed.length;
   // Bounded concurrency keeps the local gateway responsive and covers the entire clip.
