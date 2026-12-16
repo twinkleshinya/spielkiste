@@ -195,7 +195,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
   const overviewPrompt = () => `你是游戏视频声音导演，先理解完整视频 ${duration} 秒。${guardrails}
 返回JSON {"context":"中文简述角色、场景、武器材质与战斗节奏，角色只确认外形不猜游戏专名","focusRegions":[{"actor":"boss","x":0.1,"y":0.2,"width":0.5,"height":0.5,"reason":"需要放大复查的头口或武器动作"}],"events":[${eventShape}]}。focusRegions最多2个，坐标是原图归一化0..1，覆盖该角色在全片中的移动范围，排除字幕HUD；清晰近景可空数组。
-${independent?'请在context中按时间顺序写出全片动作设计提纲，逐次核对角色、武器、攻击方式、横竖预警亮线、冲刺、命中与受击、落地、起身与复位，指出各次力度、最强点和需要统一的声音标识。只写真实可见的动作，区分预警闪线与实际挥动。后续将按此核对完整的声音设计。':''}本轮events只给环境氛围${options.musicEnabled !== false ? "和背景音乐结构" : "，不要音乐"}，不要把具体动作列入events。
+${independent?'先从开头、收尾及清晰姿态辨别同一角色各侧不同物体。额外返回objects数组，每项含actor、side、object、shape（实体轮廓和颜色）、at（看清的绝对秒）。区分固定防具、披风、持物和光效。每次独立追踪实际运动的实体和另一侧是否留在身后，不把相似特效当成同一动作。请在context中按时间顺序简短写出全片动作设计提纲，逐次核对角色、武器、攻击方式、横竖预警亮线、冲刺、命中与受击、落地、起身与复位，指出各次力度、最强点和需要统一的声音标识。只写真实可见的动作，区分预警闪线与实际挥动。后续将按此核对完整的声音设计。':''}本轮events只给环境氛围${options.musicEnabled !== false ? "和背景音乐结构" : "，不要音乐"}，不要把具体动作列入events。
 ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到原声：给出进入enter、增强build、高潮climax、收束release、退出exit的实际区间，额外字段musicStage及intensity(0..1)，category=music、type=music_cue、query='music boss battle tension orchestral'等本地音乐文件名词；按画面节奏选择合理阶段，无需硬凑5种，区间连续、顺序明确、最多8段、不重叠。结束前安排淡出；不将每次攻击都切成一首新曲。` : ""}`;
   const checked=async(images:Scene[],prompt:string,span:Span,precision:number)=>{
     return adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>{
@@ -227,7 +227,10 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   const regionSchema=z.object({actor:z.string().max(100),x:z.number().min(0).max(1),y:z.number().min(0).max(1),width:z.number().min(.05).max(1),height:z.number().min(.05).max(1),reason:z.string().max(1000).optional()});
   const regions=(Array.isArray((overview as any)?.focusRegions)?(overview as any).focusRegions:[]).slice(0,2).flatMap((value:unknown)=>{const r=regionSchema.safeParse(value);return r.success&&r.data.x+r.data.width<=1.001&&r.data.y+r.data.height<=1.001?[r.data]:[];});
   const windows = adaptive?[]:temporalWindows(duration);
-  const proposed:SoundEvent[][]=independent?await directSequence(frames,context,brief,duration,outputDir,adaptive,originalDirector,signal):[];
+  const objects = z.array(z.object({actor:z.string().max(100),side:z.string().max(80),object:z.string().max(100),shape:z.string().max(200),at:z.number().min(0).max(duration)})).max(20).safeParse((overview as any)?.objects);
+  const inventory=objects.success?objects.data:[];
+  const outline=inventory.length?`清晰帧外观参考（不代表每次的发力物体）${JSON.stringify(inventory)}。${context}`:context;
+  const proposed:SoundEvent[][]=independent?await directSequence(frames,outline,brief,duration,outputDir,adaptive,originalDirector,signal):[];
   const completedWindows=proposed.length;
   // Bounded concurrency keeps the local gateway responsive and covers the entire clip.
   for (let i = 0; i < windows.length; i += 2) {
