@@ -4,7 +4,7 @@ import {CreativeFields,DescriptionConstraintsSchema,DescriptionReviewSchema,Styl
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 
 export const CategorySchema = z.enum(["foley", "impact", "whoosh", "ambience", "music", "other"]);
-export const AcousticSchema = z.object({ version: z.literal(1), fingerprint: z.string(), sampledStart: z.number(), sampledDuration: z.number(), energyEnd: z.number(), activeDuration: z.number(), centroid: z.number(), bands: z.array(z.number()), envelope: z.array(z.number()), label: z.string() });
+export const AcousticSchema = z.object({ version: z.literal(1), fingerprint: z.string(), attackTime:z.number().nonnegative().optional(),rms90Db:z.number().finite().optional(),sampledStart: z.number(), sampledDuration: z.number(), energyEnd: z.number(), activeDuration: z.number(), centroid: z.number(), bands: z.array(z.number()), envelope: z.array(z.number()), label: z.string() });
 export const AssetSchema = z.object({
   id: z.string(), path: z.string(), relativePath: z.string(), fileName: z.string(),
   size: z.number(), mtimeMs: z.number(), tags: z.array(z.string()),

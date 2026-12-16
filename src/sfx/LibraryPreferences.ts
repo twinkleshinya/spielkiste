@@ -45,7 +45,7 @@ export function additionalLibraryRoots(root:string,preferences:LibraryPreference
   return candidates.filter(p=>!candidates.some(other=>other!==p&&directoryContains(other,p)));
 }
 
-export type PreferenceContext=Partial<Pick<SoundEvent,"actor"|"category"|"type"|"description"|"query">>;
+export type PreferenceContext=Partial<Pick<SoundEvent,"actor"|"category"|"type"|"description"|"query"|"direction">>;
 const keywordText=(value:string)=>value.normalize("NFKC").trim().toLowerCase();
 export function normalizeKeywordPreferences(preferences:KeywordPreference[]=[]):KeywordPreference[] {
   const unique=new Map<string,KeywordPreference>();

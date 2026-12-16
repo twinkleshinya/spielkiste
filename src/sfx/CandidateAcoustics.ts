@@ -16,6 +16,16 @@ export function measureCandidateAcoustics(wav: Buffer, sampledStart = 0): AudioA
   const rms:number[]=[];
   for(let from=0;from<frames;from+=block) { let power=0; const end=Math.min(frames,from+block); for(let i=from;i<end;i++)power+=(wav.readInt16LE(data+i*2)/32768)**2; rms.push(Math.sqrt(power/(end-from))); }
   const peak=Math.max(1e-12,...rms), threshold=Math.max(.0007,peak*.025);
+  // First strong attack and loudest short passage, independent of padding and long tails.
+  const attackTime=sampledStart+Math.max(0,rms.findIndex(r=>r>=peak*.55))*block/rate;
+  const count=Math.min(frames,Math.round(rate*.09));
+  let energy=0,maximum=0;
+  for(let i=0;i<frames;i++){
+    energy+=(wav.readInt16LE(data+i*2)/32768)**2;
+    if(i>=count)energy-=(wav.readInt16LE(data+(i-count)*2)/32768)**2;
+    maximum=Math.max(maximum,energy);
+  }
+  const rms90Db=10*Math.log10(Math.max(1e-12,maximum/Math.max(1,count)));
   const active=rms.map((r,i)=>r>threshold?i:-1).filter(i=>i>=0);
   const energyEnd=sampledStart+Math.min(frames/rate,((active.at(-1)??0)+1)*block/rate);
   const activeDuration=active.length*block/rate;
@@ -36,5 +46,5 @@ export function measureCandidateAcoustics(wav: Buffer, sampledStart = 0): AudioA
   const centroid=bands.reduce((sum,v,i)=>sum+v*freqs[i],0);
   const ratio=activeDuration/Math.max(.02,frames/rate);
   const label=`${centroid<650?"低频厚重":centroid<1900?"中频粗粝":"高频明亮"} · ${ratio<.3?"短促瞬态":ratio<.75?"起伏脉冲":"连续声体"} · 有效约 ${activeDuration.toFixed(1)} 秒`;
-  return {version:1,fingerprint:createHash("sha256").update(wav.subarray(data,data+size)).digest("hex"),sampledStart,sampledDuration:frames/rate,energyEnd,activeDuration,centroid:Math.round(centroid),bands,envelope,label};
+  return {version:1,attackTime,rms90Db,fingerprint:createHash("sha256").update(wav.subarray(data,data+size)).digest("hex"),sampledStart,sampledDuration:frames/rate,energyEnd,activeDuration,centroid:Math.round(centroid),bands,envelope,label};
 }

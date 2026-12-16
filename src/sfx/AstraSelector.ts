@@ -1,3 +1,4 @@
+import {palette} from './DirectedIntent.js';
 import {modelAnswerText,parseModelObject} from "./ModelAnswer.js";
 import path from 'node:path';
 import {z} from 'zod';
@@ -32,6 +33,8 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
   const report=await selectLocalAudio(events,index,options);
   if(projectProcessingPolicy(index).privateProject) return report;
   const assets=new Map(index.assets.map(a=>[a.id,a]));
+  const motifs=new Map<string,number>(),numbers=new Map<string,number>();
+  const code=(map:Map<string,number>,key:string)=>{if(!map.has(key))map.set(key,map.size);return map.get(key)!;};
   const tasks=events.filter(e=>!e.locked).flatMap(event=>(event.layers||[]).flatMap(layer=>{
     delete layer.astraMix;
     const decision=report.decisions.find(d=>d.taskId===`${event.id}:${layer.id}`);
@@ -39,19 +42,22 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
     const intent=['charge','warning','telegraph','roar','dodge','block','parry','slam','swing','attack','hit','breath','footstep','cast','release','ui'].filter(term=>event.type.toLowerCase().includes(term));
     const choices=layer.candidates.map(({assetId},i)=>{
       const a=assets.get(assetId)!, m=a.acoustics;
-      return [i,a.duration,a.onset,a.rmsDb,a.peakDb,m?.centroid,m?.bands.slice(0,10),m?.envelope.slice(0,12),a.pitchSweep];
+      return [i,a.duration,a.onset,a.rmsDb,a.peakDb,m?.centroid,m?.bands.slice(0,10),m?.envelope.slice(0,12),a.pitchSweep,code(numbers,m?.fingerprint||a.id),m?.attackTime,m?.rms90Db];
     });
-    return [{event,layer,decision,features:{intent,role:layer.role,at:event.start,end:event.end,priority:event.importance,distance:event.distance?.range,choices}}];
+    return [{event,layer,decision,features:{intent,...(event.direction?{kind:event.direction.kind,material:palette(event),db:event.direction.db,
+      motif:event.direction.motif?code(motifs,event.direction.motif):undefined}:{}),role:layer.role,at:event.start,end:event.end,priority:event.importance,distance:event.distance?.range,choices}}];
   }));
   if(!tasks.length)return report;
   report.warnings=[];report.model=ASTRA_MODEL;report.processing='gateway';
   report.ruleRetainedLayers=report.selectedLayers-tasks.length;
   report.selectedLayers=0;
+  const motifsUsed=new Map<string,string>();
+  const recent=new Map<string,number>();
   for(let i=0,limit=24,attempt=0;i<tasks.length;){
     options.signal?.throwIfAborted();
     const batch=tasks.slice(i,i+limit);
     options.progress?.(`Astra 根据匿名声学特征选材和安排主次 ${i+1}–${i+batch.length}/${tasks.length}`);
-    const prompt=`为游戏视频选择关键声音，按动作弧线安排动态。每项候选已按本机语义匹配排序，数组依次是编号、时长秒、起音秒、RMS、峰值、频谱重心、频带、包络、是否滑音。按特征判断，未提供原音。优先清晰主击、格挡、闪避和反击，持续蓄力连贯，细节退后。距离另由本机处理。每个task选其choices中的一个编号pick。trimDb为相对本地目标的额外衰减，主击0，次要0到-9。只返回JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}。\n`+JSON.stringify(batch.map(({features},task)=>({task,...features})));
+    const prompt=`为游戏视频选择关键声音，按动作弧线安排动态。每项候选已按本机语义匹配排序，数组依次是编号、时长秒、起音秒、RMS、峰值、频谱重心、频带、包络、是否滑音、同录音匿名序号、强起秒、短时RMS。按全片独立声音设计方案选材。kind为声音层用途，material为意图，db为已安排的相对最强声的响度，勿重复扣减。相同motif统一提示音；对比前后力度与频段，攻击主体和受击互补，落地与收势克制。连续命中、不同材质与强弱尽量选不同录音，终击最有重量。按特征判断，未提供原音。优先清晰主击、格挡、闪避和反击，持续蓄力连贯，细节退后。距离另由本机处理。每个task选其choices中的一个编号pick。trimDb为相对本地目标的额外衰减，主击0，次要0到-9。只返回JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}。\n`+JSON.stringify(batch.map(({features},task)=>({task,...features})));
     let result;
     try{result=answer.safeParse(await ask(prompt,effort,options.signal));}
     catch(error){
@@ -68,14 +74,31 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
     i+=batch.length;attempt=0;
     options.signal?.throwIfAborted();
     const picks=result.success?result.data.picks:[];
-    batch.forEach(({layer,decision},task)=>{
+    batch.forEach(({event,layer,decision},task)=>{
       const matches=picks.filter(p=>p.task===task);
       const pick=matches[0];
-      const candidate=matches.length===1?layer.candidates[pick.pick]:undefined;
+      let candidate=matches.length===1?layer.candidates[pick.pick]:undefined;
       if(!candidate){report.fallbackLayers++;decision.basis='fallback';return;}
+      let note='';
+      const direction=event.direction;
+      if(direction){
+        const key=(id:string)=>assets.get(id)?.acoustics?.fingerprint||id;
+        if(direction.motif){
+          const prior=motifsUsed.get(direction.motif);
+          const same=layer.candidates.find(c=>c.assetId===prior);
+          if(same&&candidate!==same){candidate=same;note='本地沿用同组预警音色。';}
+          motifsUsed.set(direction.motif,candidate.assetId);
+        }else if(['strike','receive','land'].includes(direction.kind)){
+          const used=(id:string)=>event.start-(recent.get(key(id))??-Infinity)<6;
+          const best=layer.candidates[0].score;
+          const alternative=layer.candidates.find(c=>!used(c.assetId)&&c.score>=best*.78);
+          if(used(candidate.assetId)&&alternative){candidate=alternative;note='本地改用同级候选，避免连续重复。';}
+          recent.set(key(candidate.assetId),event.start);
+        }
+      }
       layer.astraMix={assetId:candidate.assetId,trimDb:pick.trimDb};
-      const reason=`Astra 匿名声学特征选材，额外增益 ${pick.trimDb} dB。${candidate.reason}`;
-      layer.candidates=[{...candidate,reason},...layer.candidates.filter(c=>c!==candidate)];
+      const reason=`Astra 匿名声学特征选材，额外增益 ${pick.trimDb} dB。${note}${candidate.reason}`;
+      layer.candidates=[{...candidate,reason},...layer.candidates.filter(c=>c.assetId!==candidate!.assetId)];
       Object.assign(decision,{assetId:candidate.assetId,reason,basis:'anonymous-features'});
       report.selectedLayers++;
     });

@@ -1,3 +1,4 @@
+import {intentRanker} from './DirectedIntent.js';
 import { projectRecipeSearchAdjustment } from "./ProjectStyleRecipe.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -152,6 +153,7 @@ export class AudioLibraryIndexer {
     const preferredPath=pathPreferenceResolver(index.libraryPreferences);
     const preferredKeyword=keywordPreferenceResolver(index.keywordPreferences,context);
     const profiles=[...(index.styleProfile?[{profile:index.styleProfile}]:[]),...referenceStylesFor(context,index.referenceStyles)];
+    const directed=intentRanker(context||{});
     const words = rawWords(query);
     const expanded = tokens(query);
     const queryText = query.toLowerCase();
@@ -206,7 +208,9 @@ export class AudioLibraryIndexer {
       const matches=profiles.map(p=>({...p,hits:[...new Set(p.profile.searchTerms.flatMap(term=>term.normalize('NFKC').toLowerCase().split(/[_\s/、,，]+/u)).filter(term=>term.length>1))].filter(term=>contains(text,term))}));
       const styleHits=[...new Set(matches.flatMap(p=>p.hits))];
       const styleBonus=relevance>0?Math.min(1.5,Math.max(0,...matches.map(p=>relevance*.12*p.hits.length))):0;
-      const finalScore=Math.max(.005, relevance+preferenceBonus+styleBonus+recipeAdj.bonus-recipeAdj.penalty);
+      const intentBonus=directed?.(filename)??0;
+      if(!Number.isFinite(intentBonus))continue;
+      const finalScore=Math.max(.005, intentBonus+relevance+preferenceBonus+styleBonus+recipeAdj.bonus-recipeAdj.penalty);
       const rank={asset,score:finalScore};
       if(finalScore<=0||results.length>=limit&&compare(rank as Result,results.at(-1)!)>=0)continue;
       const result={...rank,reason: `${recipeAdj.reasons.length?`${recipeAdj.reasons.join("、")}；`:""}${styleHits.length?`风格参考：${styleHits.join("、")}；`:""}名称/同义词：${hits.join("、") || matchedGroups.map(g => g[0]).join("、") || pathHits.join("、") || weakHits.join("、")}；${stagePenalty || uiPenalty ? "名称意图不完全一致，需听取判断" : "按声音意图优先排序"}${preference?`；路径优先 ×${preference.weight}：${preference.path}（相关性优先）`:""}${keyword?`；关键词优先 ×${keyword.weight}：${keyword.keyword}（${keyword.scope}，相关性优先）`:""}`};

@@ -13,7 +13,7 @@ import { isIncidentalDebris } from './SoundFocus.js';
 /** Populate semantic candidates for every event while keeping ambience as its own layer. */
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
-  if (isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {
+  if (!event.direction && isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {
     event.query = `${event.query || event.description} body hit impact`;
   }
   // A static idle pose with no visible motion is context only. Clear breathing,
@@ -24,7 +24,7 @@ export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex)
   if (/(呼吸|喘息|breath|breathing|chest.*(?:rise|fall))/i.test(idleText)) {
     event.query = `breathing body idle ${event.query || event.description || ""}`;
   }
-  if (isNonContactBodyMovement(event)) {
+  if (!event.direction && isNonContactBodyMovement(event)) {
     event.query = `restrained body movement whoosh ${event.query || event.description || ""}`;
   }
   if (event.evidence?.startsWith("密集帧未确认接触") && (event.category === "impact" || event.phase === "contact")) { event.layers = []; event.candidates = []; return event; }
@@ -43,6 +43,7 @@ export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex)
     if (ui && /charge.*(?:tier|level)|(?:tier|level).*charge/.test(event.type)) layer.query = "ui skilllevel countup";
     if (event.actor === "player" && /charge/.test(event.type) && !ui) layer.query = `gsword charge ${layer.query}`;
     if (event.actor === "player" && /jump|sword|slash|swing/.test(event.type) && layer.role !== "texture" && layer.role !== "tail") layer.query = `gsword ${layer.query}`;
+    if(event.direction)layer.query=event.direction.kind==='warning'?`ui warning ${event.query}`:event.query;
     const explicitKeyword=keywordPreferencesFor(event,index.keywordPreferences).length>0;
     layer.query=preferredSearchQuery(layer.query,event,index.keywordPreferences);
     if (/chest.?pound|chest.?beat/.test(event.type) && event.actor === "boss" && layer.role === "impact") layer.query = "chestpound";

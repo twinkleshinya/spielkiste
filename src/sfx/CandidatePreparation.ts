@@ -2,6 +2,7 @@ import { projectRecipeSearchAdjustment } from "./ProjectStyleRecipe.js";
 import type { AudioAsset, AudioLibraryIndex, CandidateSchema, SoundEvent } from "./models.js";
 import type { z } from "zod";
 import { AudioLibraryIndexer } from "./AudioLibraryIndexer.js";
+import {inspectAudioCandidate} from './PrepareCandidates.js';
 import { AudioCandidateClips } from "./AudioCandidateClips.js";
 import { diverseCandidates } from "./CandidateDiversity.js";
 import { assetNameAdvice } from "./AssetIntent.js";
@@ -30,7 +31,8 @@ export async function measureDiverseShortlist<T extends {asset:AudioAsset;score:
 export async function measureShortlist(asset: AudioAsset, outputDir: string, signal?: AbortSignal) {
   if (!asset.usable) return;
   if (asset.acoustics) return;
-  const file=path.resolve(outputDir,"..","..","candidate-acoustic-cache",createHash("sha256").update(JSON.stringify([1,asset.path,asset.size,asset.mtimeMs])).digest("hex")+".json");
+  if(!await inspectAudioCandidate(asset,signal))return;
+  const file=path.resolve(outputDir,"..","..","candidate-acoustic-cache",createHash("sha256").update(JSON.stringify([2,asset.path,asset.size,asset.mtimeMs])).digest("hex")+".json");
   try { asset.acoustics=JSON.parse(await fs.readFile(file,"utf8")); return; } catch { /* first measurement */ }
   const copy=structuredClone(asset);
   try { await clips.sample(copy,false,outputDir,signal); } catch(error) {
