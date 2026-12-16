@@ -6,17 +6,17 @@ import {isAstra} from './WorkflowPolicy.js';
 import {runFfmpeg} from './FfmpegBinaries.js';
 
 // The stamped frames carry absolute timestamps. Group them in reading order for Astra.
-async function contactSheets(buffers:Buffer[],signal?:AbortSignal){
+async function contactSheets(buffers:Buffer[],signal?:AbortSignal,detail=false){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-frames-'));
   try{
     const files:string[]=[];
-    const dense=buffers.length>48;
-    const size=dense?24:16;
+    const dense=!detail&&buffers.length>48;
+    const size=detail?9:dense?24:16;
     for(let start=0;start<buffers.length;start+=size){
-      const batch=buffers.slice(start,start+size), cols=dense?6:buffers.length<=4?2:4;
+      const batch=buffers.slice(start,start+size), cols=detail?3:dense?6:buffers.length<=4?2:4;
       const file=path.join(dir,`sheet-${start}.jpg`);
       await Promise.all(batch.map((buffer,i)=>fs.writeFile(path.join(dir,`${start+i}.jpg`),buffer)));
-      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${dense?288:384}:${dense?320:384}:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v',dense?'6':'3',file],{cancelSignal:signal});
+      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${detail?544:dense?288:384}:${detail?576:dense?320:384}:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v',dense?'6':'3',file],{cancelSignal:signal});
       files.push(file);
     }
     return await Promise.all(files.map(file=>fs.readFile(file)));
@@ -88,8 +88,9 @@ ${CONTACT_ANALYSIS_PROMPT}`;
   private async requestFrames(config:CcSwitchConfig,scenes:Scene[],prompt:string,signal?:AbortSignal,adaptive=false){
     const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
     const tiled=isAstra(config.model)&&buffers.length>1;
-    const media=tiled?await contactSheets(buffers,signal):buffers;
-    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${buffers.length>48?24:16}帧，${buffers.length>48?6:buffers.length<=4?2:4}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
+    const detail=tiled&&prompt.startsWith('独立逐击复核');
+    const media=tiled?await contactSheets(buffers,signal,detail):buffers;
+    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${detail?9:buffers.length>48?24:16}帧，${detail?3:buffers.length>48?6:buffers.length<=4?2:4}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
