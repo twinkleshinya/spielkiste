@@ -83,7 +83,7 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
       const keep=group.filter((e,i)=>{
         if(!replace.includes(i))return true;
         const match=additions.findIndex((a,j)=>!used.has(j)&&e.actor===a.actor&&Math.abs(e.start-a.start)<(a.direction?.kind===e.direction?.kind&&['recover','prepare'].includes(a.direction!.kind) ? .75 : .4)&&
-          (a.direction?.kind===e.direction?.kind||!['strike','receive','warning','voice','land'].includes(e.direction?.kind||'')));
+          (a.direction?.kind===e.direction?.kind||['swing','rush'].includes(e.direction?.kind||'')&&['swing','rush'].includes(a.direction?.kind||'')));
         if(match<0)return true;
         used.add(match);return false;
       });
@@ -99,13 +99,13 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
 export function linkDirectedReactions(actions:SoundEvent[]){
   const used=new Set<string>();
   for(const reaction of actions.filter(e=>e.direction?.kind==='receive')){
-    const parent=actions.filter(e=>e.direction?.kind==='strike'&&e.actor!==reaction.actor&&(!e.targetActor||e.targetActor===reaction.actor)&&!used.has(e.id)&&Math.abs(e.start-reaction.start)<.2)
+    const parent=actions.filter(e=>e.direction?.kind==='strike'&&e.actor!==reaction.actor&&e.contactOutcome!=='miss'&&(!e.targetActor||e.targetActor===reaction.actor)&&!used.has(e.id)&&Math.abs(e.start-reaction.start)<.2)
       .sort((a,b)=>Math.abs(a.start-reaction.start)-Math.abs(b.start-reaction.start))[0];
     if(!parent)continue;
     used.add(parent.id);
     parent.targetActor=reaction.actor;
     parent.contactTime=parent.start;
-    parent.contactOutcome??='hit';
+    parent.contactOutcome??='uncertain';
     parent.contactEvidence??=reaction.evidence;
     reaction.sourceAttackEventId=parent.id;
   }

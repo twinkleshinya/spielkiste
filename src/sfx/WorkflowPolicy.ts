@@ -27,7 +27,7 @@ export const SFX_WORKFLOW = {
 } as const;
 
 export const WORKFLOW_STAGES = [
-  {id:"timing",name:"画面点位",detail:"全片编排、查漏与接触复核，先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
+  {id:"timing",name:"画面点位",detail:"全片编排、查漏与接触复核，Astra 逐击核对发力物体及受击后落地，先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
   {id:"retrieval",name:"本地名称与声音意图匹配",detail:"动作阶段只作参考，素材只来自指定目录"},
   {id:"diversity",name:"有差异的备选",detail:"合并编号变体和声学相近录音，不凑满数量"},
   {id:"selection",name:"关键选材",detail:"Astra 根据匿名声学特征选材，私有素材按项目策略在本机匹配"},
