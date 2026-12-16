@@ -10,4 +10,12 @@ export function gatewayErrorInfo(body:unknown,status:number){
  if(status>=500)return {code:'upstream_unavailable',reason:'模型网关暂时不可用，请稍后点击继续重试'};
  return {code:code||`http_${status}`,reason:status===400?'网关拒绝了请求内容或参数；可查看错误代码后重试':'模型网关请求失败，请测试 AI 连接'};
 }
-export function modelGatewayError(label:string,body:unknown,status:number){const info=gatewayErrorInfo(body,status);return new Error(`${label}请求失败（HTTP ${status}；${info.code}）：${info.reason}。`);}
+export class GatewayFailure extends Error {
+  constructor(message:string,readonly status:number,readonly code:string,readonly retryAfterMs?:number){super(message);}
+}
+export function modelGatewayError(label:string,body:unknown,status:number,headers?:Headers){
+  const info=gatewayErrorInfo(body,status);
+  const hint=headers?.get('retry-after')?.trim();
+  const ms=hint ? (/^\d+$/.test(hint)?Number(hint)*1000:Date.parse(hint)-Date.now()) : NaN;
+  return new GatewayFailure(`${label}请求失败（HTTP ${status}；${info.code}）：${info.reason}。`,status,info.code,Number.isFinite(ms)?Math.max(0,ms):undefined);
+}

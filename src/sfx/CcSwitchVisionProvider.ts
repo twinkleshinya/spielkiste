@@ -46,7 +46,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const config = await readConfig(undefined,this.model,this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > (isAstra(config.model)?600:48)) throw new Error("分析帧数无效，请分段处理。");
-    const text = await this.requestFrames(config,available,prompt,signal);
+    const text = await this.requestFrames(config,available,prompt,signal,isAstra(config.model));
     return parseModelObject(text);
   }
 
@@ -85,7 +85,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     return parsed.events;
   }
 
-  private async requestFrames(config:CcSwitchConfig,scenes:Scene[],prompt:string,signal?:AbortSignal){
+  private async requestFrames(config:CcSwitchConfig,scenes:Scene[],prompt:string,signal?:AbortSignal,adaptive=false){
     const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
     const tiled=isAstra(config.model)&&buffers.length>1;
     const media=tiled?await contactSheets(buffers,signal):buffers;
@@ -93,7 +93,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
-    return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels),frames);
+    return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels,adaptive):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels,adaptive),frames);
   }
 
   private headers(config: CcSwitchConfig): Record<string, string> {
@@ -102,21 +102,21 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     return headers;
   }
 
-  private async responses(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[]): Promise<string> {
+  private async responses(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST", headers: this.headers(config), signal,
       body: JSON.stringify({ model: config.model, reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
-    }, "video-timing", config.model);
-    if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status);
+    }, "video-timing", config.model, adaptive);
+    if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
   }
 
-  private async chatCompletions(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[]): Promise<string> {
+  private async chatCompletions(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST", headers: this.headers(config), signal,
       body: JSON.stringify({ model: config.model, reasoning_effort: config.reasoningEffort || "high", temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "image_url", image_url: { url: image_url } }] : [{ type: "image_url", image_url: { url: image_url } }])] }] })
-    }, "video-timing", config.model);
-    if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status);
+    }, "video-timing", config.model, adaptive);
+    if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
   }
 }

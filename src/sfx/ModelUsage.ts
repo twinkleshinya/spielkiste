@@ -24,7 +24,7 @@ export async function generationFetch(url: string | URL, init: RequestInit = {})
 }
 
 /** Only usage counters, request identifiers and timings are persisted. */
-export async function modelJson(url: string, init: RequestInit, phase: string, model: string): Promise<{ response: Response; body: any }> {
+export async function modelJson(url: string, init: RequestInit, phase: string, model: string, adaptive = false): Promise<{ response: Response; body: any }> {
   // A slow failure has already occupied the gateway for minutes. Never impose a
   // deadline on a running generation, and retry only quick transient failures.
   const started=Date.now();
@@ -32,7 +32,7 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
     await taskCheckpoint();
     const finish=trackModelRequest(attempt>0);
     const result=await modelAttempt(url,init,phase,model).finally(finish);
-    if(!isAstra(model)||attempt>=1||Date.now()-started>=30_000||result.response.headers.has("retry-after")||![502,503,504].includes(result.response.status))return result;
+    if(adaptive||!isAstra(model)||attempt>=1||Date.now()-started>=30_000||result.response.headers.has("retry-after")||![502,503,504].includes(result.response.status))return result;
     if(gatewayErrorInfo(result.body,result.response.status).code==='upstream_overloaded')return result;
     await delay(1500,undefined,{signal:taskSignal(init.signal||undefined)});
   }
