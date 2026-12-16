@@ -59,7 +59,7 @@ export async function testIndependentScore(){
     assert.equal(verifiedLanding(images,{index:0,air:2,ground:images[contact+5].start,proof:'落地'}),images[contact+5].start);
     assert.ok(needsSourceCheck(hit,{...check,object:'落雷',impactQuery:'lightning impact'}));
     assert.ok(!needsSourceCheck(hit,check));
-    const sample=images.slice(0,10);
+    const sample=images.slice(8,18);
     const rgb=Buffer.alloc(144*100*3*10);
     const expected=sample[5].start;
     assert.equal(landingMotion(rgb,sample,expected),undefined);
