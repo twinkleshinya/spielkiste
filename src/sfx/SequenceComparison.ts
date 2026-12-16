@@ -23,9 +23,10 @@ export function needsSourceCheck(hit:SoundEvent,item:z.infer<typeof identity>,kn
   const effect=/lightning|thunder|magic|spell|energy|雷击|雷电|落雷|法术|能量/i;
   const earlier=hit.query+' '+hit.description;
   const later=item.object+' '+item.impactQuery;
-  const types=[/axe|斧/i,/sword|剑/i,/shield|盾/i,/hammer|锤/i,/spear|矛/i,/bow|弓/i];
+  const shield=/shield|盾/i;
+  const types=[/axe|斧/i,/sword|剑/i,shield,/hammer|锤/i,/spear|矛/i,/bow|弓/i];
   const held=types.filter(t=>known.some(name=>t.test(name)));
-  const unexpected=held.length>0&&types.some(t=>t.test(later)&&!held.includes(t));
+  const unexpected=held.some(t=>t.test(earlier)||t!==shield)&&types.some(t=>t.test(later)&&!held.includes(t));
   return item.confident&&(unexpected||physical.test(earlier)&&effect.test(later)&&!physical.test(later)||effect.test(earlier)&&!physical.test(earlier)&&physical.test(later));
 }
 export function reversedActor(hit:SoundEvent,item:z.infer<typeof identity>){
