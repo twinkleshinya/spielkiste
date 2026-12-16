@@ -3,7 +3,7 @@ export const ASTRA_MODEL = "gpt-6.3-astra";
 export const isAstra = (model?:string) => model === ASTRA_MODEL;
 export const isSupportedModel = (model:string) => isAstra(model) || /^gemini(?:-|$)/i.test(model);
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.1.2", name: "D版关键点位音效流程", model: ASTRA_MODEL,
+  id: "reference-v6", version: "1.2.0", name: "D版关键点位音效流程", model: ASTRA_MODEL,
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain

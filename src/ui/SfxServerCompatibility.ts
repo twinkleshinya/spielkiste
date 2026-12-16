@@ -1,6 +1,7 @@
 export const SFX_API_VERSION = "2026-12-01";
 
 export const SFX_REQUIRED_CAPABILITIES = [
+  "astra-independent-score",
   "astra-adaptive-analysis",
   "astra-request-progress",
   "generation-model-check",
