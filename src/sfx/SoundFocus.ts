@@ -29,7 +29,7 @@ function sameDirectorCluster(a: SoundEvent, b: SoundEvent) {
   if (isDirectorKey(a) || isDirectorKey(b)) return false;
   const gap = Math.max(0, b.start - a.end);
   return gap <= SFX_WORKFLOW.director.mergeWindowSeconds
-    && (a.importance === 'detail' || b.importance === 'detail' || DIRECTOR_DETAIL.test(`${a.type} ${a.description}`));
+    && (DIRECTOR_DETAIL.test(`${a.type} ${a.description} ${a.query}`) || DIRECTOR_DETAIL.test(`${b.type} ${b.description} ${b.query}`));
 }
 
 /**
