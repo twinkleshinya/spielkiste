@@ -1,3 +1,4 @@
+import {balanceContacts,clipFilters,independentMix,measureEditedClips,readContacts} from './IndependentMix.js';
 import path from "node:path";
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -39,7 +40,10 @@ export class SfxRenderer {
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
-    const planned = run.autoMix ? planAutoMix(run,{preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
+    const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&!preserveSourceEdits;
+    if(verify)await fs.mkdir(outputDir,{recursive:true});
+    const measuredClips=verify?await measureEditedClips(run,outputDir):undefined;
+    const planned = run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
     if (planned) { run.placements = planned.placements; run.mixReport = planned.report; }
     for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
       const a=run.assets.find(a=>a.id===p.assetId);
@@ -56,6 +60,7 @@ export class SfxRenderer {
     await fs.mkdir(temp);
     const audio = path.join(outputDir, "preview.wav"); const video = path.join(outputDir, "preview.mp4");
     try {
+      const mixTracks=async()=>{
       // Render tracks separately to bound command length and open decoder count for large timelines.
       const tracks: string[] = [];
       const base = path.join(temp, "base.wav");
@@ -66,7 +71,6 @@ export class SfxRenderer {
         const batch = active.slice(i, i + 16); const args: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
         for (const p of batch) args.push(...(p.loop ? ["-stream_loop", "-1"] : []), "-ss", String(p.sourceOffset), "-t", String(p.duration), "-i", run.assets.find(a => a.id === p.assetId)!.path);
         const filters = batch.map((p, j) => {
-          const fades = [p.fadeIn > 0 ? `afade=t=in:st=0:d=${p.fadeIn}` : "", p.fadeOut > 0 ? `afade=t=out:st=${Math.max(0, p.duration - p.fadeOut)}:d=${p.fadeOut}` : ""].filter(Boolean);
           // Short smooth dips keep warnings and contacts readable over a music bed.
           const duckEvents = p.category === "music" ? run.events.filter(e => !e.muted && e.category !== "music" && e.category !== "ambience" && (e.category === "impact" || /warning|预警|charge_release/.test(e.type)) && e.start >= p.start && e.start < p.start + p.duration).slice(0, 60) : [];
           const event = run.events.find(e => e.id === p.eventId);
@@ -86,7 +90,7 @@ export class SfxRenderer {
             ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
             : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
             : "";
-          const highPass=kind&&run.autoMix?`highpass=f=${kind==='warning'?200:kind==='strike'?32:kind==='receive'||kind==='land'?65:kind==='swing'||kind==='rush'?45:35}`:'';
+          const {highPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
           return `[${j}:a:0]${[`aresample=${rate}`,highPass, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
         });
         // Mixed short inputs can lose continuous timestamps; bound padding and trimming by samples.
@@ -107,12 +111,26 @@ export class SfxRenderer {
         }
         layer = next; generation++;
       }
+      return layer[0];
+      };
+      let raw=await mixTracks();
+      const contacts=verify?await readContacts(run,temp,raw):[];
+      const changes=balanceContacts(contacts);
+      if(changes.length){
+        for(const c of changes){
+          for(const p of active){
+            const e=run.events.find(e=>e.id===p.eventId);
+            if(!p.locked&&!e?.locked&&(p.eventId===c.id||e?.sourceAttackEventId===c.id))p.gainDb=round(Math.max(-60,p.gainDb+c.adjustmentDb));
+          }
+        }
+        raw=await mixTracks();
+      }
       const tempAudio = path.join(temp, "preview.wav"); const tempVideo = path.join(temp, "preview.mp4");
       let master = "alimiter=limit=0.95:level=0:latency=1";
       const targetTp=run.mixReport?.truePeakDb??SFX_WORKFLOW.mix.truePeakDb;
       const loudness=`I=${run.mixReport?.targetLufs??SFX_WORKFLOW.mix.targetLufs}:TP=${targetTp}:LRA=${SFX_WORKFLOW.mix.loudnessRange}`;
       if (planned) {
-        const measured = await runFfmpeg(["-hide_banner", "-i", layer[0], "-af", `loudnorm=${loudness}:print_format=json`, "-f", "null", "-"], { });
+        const measured = await runFfmpeg(["-hide_banner", "-i", raw, "-af", `loudnorm=${loudness}:print_format=json`, "-f", "null", "-"], { });
         const match = measured.stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
         const levels = match ? JSON.parse(match[0]) as Record<string, string> : undefined;
         const finite = levels && ["input_i", "input_tp", "input_lra", "input_thresh", "target_offset"].every(k => Number.isFinite(Number(levels[k])));
@@ -128,13 +146,19 @@ export class SfxRenderer {
           }
         }else if(run.mixReport)run.mixReport.mastering="peak-only";
       }
-      await runFfmpeg( ["-hide_banner", "-loglevel", "error", "-y", "-i", layer[0], "-af", master, "-t", String(run.duration), "-ar", rate, "-ac", channels, "-c:a", output.audioCodec, tempAudio], { });
+      await runFfmpeg( ["-hide_banner", "-loglevel", "error", "-y", "-i", raw, "-af", master, "-t", String(run.duration), "-ar", rate, "-ac", channels, "-c:a", output.audioCodec, tempAudio], { });
       if (run.mixReport && planned) {
         const measured = await runFfmpeg(["-hide_banner", "-i", tempAudio, "-af", `loudnorm=${loudness}:print_format=json`, "-f", "null", "-"], { });
         const match = measured.stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
         const levels = match ? JSON.parse(match[0]) as Record<string, string> : {};
         run.mixReport.measuredLufs = Number.isFinite(Number(levels.input_i)) ? Number(levels.input_i) : null;
         run.mixReport.measuredTruePeakDb = Number.isFinite(Number(levels.input_tp)) ? Number(levels.input_tp) : null;
+        if(contacts.length){
+          const final=await readContacts(run,temp,tempAudio);
+          const unresolved=balanceContacts(final).length;
+          run.mixReport.scoreReview={passes:changes.length?2:1,unresolved,contacts:contacts.map((c,i)=>({at:c.at,targetDb:c.targetDb,beforeDb:c.beforeDb,afterDb:final[i].afterDb,adjustmentDb:c.adjustmentDb}))};
+          if(unresolved)run.warnings.push(`成片复测仍有 ${unresolved} 处主击强弱与设计不一致，请试听。`);
+        }
         await writeJson(path.join(outputDir, "mix-report.json"), run.mixReport);
       }
       let copiedVideo=false;
