@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import {analyzeTemporal,type FrameDirector} from '../src/sfx/TemporalAnalysis.js';
 import {modelGatewayError} from '../src/sfx/ModelGatewayError.js';
-import {ASTRA_MODEL} from '../src/sfx/WorkflowPolicy.js';
+import {ASTRA_MODEL,SFX_WORKFLOW} from '../src/sfx/WorkflowPolicy.js';
 import {parseModelObject} from '../src/sfx/ModelAnswer.js';
 import {modelJson} from '../src/sfx/ModelUsage.js';
 import {TaskControl} from '../src/sfx/TaskControl.js';
@@ -57,7 +57,7 @@ export async function testAdaptiveAnalysis(){
       if(images[0].start===0)startCalls++;
       if(images[0].start>2&&!broken){broken=true;return {cues:[{...impact,at:.2,end:.4}]};}
       return {cues:images[0].start<2.86?[impact]:[]};
-    },10);
+    },SFX_WORKFLOW.timing.astraWindowSeconds+2);
     assert.equal(startCalls,1);assert.ok(broken);assert.equal(split.report.windows,3);
     assert.equal(split.events.length,1,'overlapping observations must not add impacts');
     let callsMade=0;
