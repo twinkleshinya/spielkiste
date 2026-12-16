@@ -3,7 +3,7 @@ export function modelAnswerText(body:any):string {
   if(body?.status==='incomplete')throw new Error('模型回复被截断，未使用不完整的分析结果。');
   const parts=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(part=>parts(part)).join(''):typeof value?.text==='string'?value.text:typeof value?.output_text==='string'?value.output_text:'';
   const messages=Array.isArray(body?.output)?body.output.filter((item:any)=>item && (!item.type||item.type==='message')&&(!item.role||item.role==='assistant')&&item.phase!=='commentary'):[];
-  const final=messages.findLast((item:any)=>item.phase==='final_answer')??messages.at(-1);
+  const final=messages.filter((item:any)=>item.phase==='final_answer').at(-1)??messages.at(-1);
   const text=parts(final?.content).trim()||parts(body?.output_text).trim()||parts(body?.choices?.[0]?.message?.content).trim()||parts(body?.output).trim();
   if(!text)throw new Error('模型未返回可解析的分析结果。');
   return text;

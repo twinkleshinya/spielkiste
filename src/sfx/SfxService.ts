@@ -150,7 +150,7 @@ export class SfxService {
       position:[...this.queued.keys()].indexOf(id)+1,total:this.queued.size,
       activeTasks:[...this.active.values()].map(active=>({runId:active.id,name:active.name,status:active.status,progress:active.progress}))
     }:undefined;
-    const progress=queue?`排队 ${queue.position}/${queue.total} · ${queue.activeTasks.length?queue.activeTasks.map(active=>`等待“${active.name}”：${active.status==='paused'?'已停止，需在该项目点击继续':active.progress}`).join('；'):'正在结束前一任务并释放资源'}；完成后自动开始`:finishing?"正在保存项目版本与生成记录…":run.progress;
+    const progress=queue?`排队 ${queue.position}/${queue.total} · ${queue.activeTasks.length?queue.activeTasks.map(active=>`等待“${active.name}”：${active.status==='paused'?'已停止，需在该项目点击继续':active.progress}`).join('；'):'正在结束前一任务并释放资源'}；完成后自动开始`:finishing?"正在保存项目版本与生成记录…":run.progress+(this.controls.get(id)?.requestProgress()||'');
     return { id: run.id, status: finishing ? "analyzing" : run.status, progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:Boolean(queue),queue,generation:{limit:SfxService.MAX_ACTIVE_GENERATIONS,active:this.generationSlots,queued:this.queued.size},canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
   }
   async readPlayback(id:string) {

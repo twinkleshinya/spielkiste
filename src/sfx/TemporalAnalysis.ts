@@ -181,7 +181,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   if (!frames.length) throw new Error("未能抽取有效画面");
   const overviewFrames = whole?frames.slice(0,600):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) { if(whole)overviewFrames.pop(); overviewFrames.push(frames.at(-1)!); }
-  progress(options.musicEnabled === false
+  progress(whole?`AI 1/4：全片动作与声音点位分析（${overviewFrames.length} 帧）`:options.musicEnabled === false
     ? "AI 1/4：理解完整视频、角色和声音事件"
     : "AI 1/4：理解完整视频、角色和背景音乐结构");
   const descriptionConstraints=await extractDescriptionConstraints(originalDirector,overviewFrames,options,signal);

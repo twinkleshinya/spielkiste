@@ -5,7 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { writeJson } from "./SfxRunStore.js";
-import {taskCheckpoint,taskSignal} from './TaskControl.js';
+import {taskCheckpoint,taskSignal,trackModelRequest} from './TaskControl.js';
 import {gatewayErrorInfo} from './ModelGatewayError.js';
 import {enforceDataBoundary} from './DataBoundary.js';
 
@@ -25,10 +25,15 @@ export async function generationFetch(url: string | URL, init: RequestInit = {})
 
 /** Only usage counters, request identifiers and timings are persisted. */
 export async function modelJson(url: string, init: RequestInit, phase: string, model: string): Promise<{ response: Response; body: any }> {
+  // A slow failure has already occupied the gateway for minutes. Never impose a
+  // deadline on a running generation, and retry only quick transient failures.
+  const started=Date.now();
   for(let attempt=0;;attempt++){
-    const result=await modelAttempt(url,init,phase,model);
-    if(!isAstra(model)||attempt>=2||![502,503,504].includes(result.response.status))return result;
-    await delay(1500*(attempt+1),undefined,{signal:taskSignal(init.signal||undefined)});
+    await taskCheckpoint();
+    const finish=trackModelRequest(attempt>0);
+    const result=await modelAttempt(url,init,phase,model).finally(finish);
+    if(!isAstra(model)||attempt>=1||Date.now()-started>=30_000||result.response.headers.has("retry-after")||![502,503,504].includes(result.response.status))return result;
+    await delay(1500,undefined,{signal:taskSignal(init.signal||undefined)});
   }
 }
 async function modelAttempt(url:string,init:RequestInit,phase:string,model:string){
