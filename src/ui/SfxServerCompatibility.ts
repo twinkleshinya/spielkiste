@@ -2,6 +2,7 @@ export const SFX_API_VERSION = "2026-12-01";
 
 export const SFX_REQUIRED_CAPABILITIES = [
   "astra-request-progress",
+  "generation-model-check",
   "project-name-from-video",
   "lightweight-preview-playback",
   "lightweight-candidate-audition",

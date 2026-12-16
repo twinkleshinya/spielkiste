@@ -105,7 +105,11 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   render: z.object({ video: z.string(), audio: z.string(), revision: z.number() }).optional()
 });
 export type SfxRun = z.infer<typeof RunSchema>;
+export const ExpectedAiSchema = z.object({
+  model: z.string().trim().min(1).max(200), reasoningEffort: z.enum(["high", "xhigh"])
+}).optional();
 export const CreateRunSchema = z.object({...CreativeFields,
+  expectedAi: ExpectedAiSchema,
   ...ExclusionFields,
   videoPath: z.string().trim().min(1), libraryPath: z.string().trim().min(1), libraryPaths:z.array(z.string().trim().min(1).max(2000)).max(14).optional(),libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),
   projectId: z.string().uuid().optional(),

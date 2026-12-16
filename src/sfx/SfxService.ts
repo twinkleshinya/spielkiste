@@ -10,7 +10,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
-import { CreateRunSchema, EventSchema, ExclusionFields, KeywordPreferencesSchema, PlacementSchema, SfxError, SfxRun, round, validateTimeline,type KeywordPreference } from "./models.js";
+import { CreateRunSchema, ExpectedAiSchema, EventSchema, ExclusionFields, KeywordPreferencesSchema, PlacementSchema, SfxError, SfxRun, round, validateTimeline,type KeywordPreference } from "./models.js";
 import {AudioLibraryCache} from "./AudioLibraryCache.js";
 import { SfxRunStore, exportTimeline, writeJson } from "./SfxRunStore.js";
 import { AudioLibraryIndexer } from "./AudioLibraryIndexer.js";
@@ -62,6 +62,11 @@ const interruptedStatus=(run:{status:string;progress:string})=>['analyzing','ren
 const EditSchema = z.object({ revision: z.number().int().nonnegative(), events: z.array(EventSchema).max(1000), placements: z.array(PlacementSchema).max(1000), originalGainDb: z.number().finite().min(-60).max(6), originalMuted:z.boolean().optional(), audioOutputMode:z.enum(["all","sfx","music"]).optional(), musicEnabled: z.boolean().optional(),keywordPreferences:KeywordPreferencesSchema.optional(),...ExclusionFields });
 const QuickEditSchema = z.object({revision:z.number().int().nonnegative(),target:z.enum(["event","placement"]),targetId:z.string().min(1),action:z.enum(["mute","unmute","delete"])});
 const ReaperExportSchema = z.object({ templatePath: z.string().trim().min(1).optional(), outputPath: z.string().trim().min(1).optional(), channelMode: z.enum(["preserve", "mono", "stereo"]).default("preserve"),audioFormat:z.enum(["preserve","wav16","wav24","wav32f","wav64f"]).default("preserve"),sampleRate:z.union([z.literal(0),z.literal(44100),z.literal(48000),z.literal(88200),z.literal(96000),z.literal(192000)]).default(0),dither:z.enum(["auto","on","off"]).default("auto"),noiseShaping:z.boolean().default(false) });
+function checkExpectedAi(expected: z.infer<typeof ExpectedAiSchema>, active: {model: string; reasoningEffort?: AiReasoningEffort}) {
+  if (expected && (expected.model !== active.model || expected.reasoningEffort !== (active.reasoningEffort || "high"))) {
+    throw new SfxError(`AI 设置已变化，页面选择 ${expected.model} / ${expected.reasoningEffort}，当前配置 ${active.model} / ${active.reasoningEffort || "high"}。已停止提交，请打开 AI 连接确认后再生成。`, 409);
+  }
+}
 async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): Promise<{ model: string; reasoningEffort?: AiReasoningEffort } | undefined> {
   if (parsed.analysisMode !== "auto") return undefined;
 
@@ -71,11 +76,16 @@ async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): 
   // for the standard workflow.
   const directGemini = process.env.SFX_USE_GEMINI === "1" && Boolean(process.env.GEMINI_API_KEY?.trim());
   const requiresCcSwitch = parsed.workflowPreset === "reference-v6" || !directGemini;
-  if (!requiresCcSwitch) return {model:process.env.SFX_GEMINI_MODEL?.trim() || "gemini-2.5-flash"};
+  if (!requiresCcSwitch) {
+    const direct = {model:process.env.SFX_GEMINI_MODEL?.trim() || "gemini-2.5-flash"};
+    checkExpectedAi(parsed.expectedAi, direct);
+    return direct;
+  }
 
   const service = new AiConfigService();
   const snapshot = await service.snapshot();
   if (!snapshot.ready) throw new SfxError(`AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
+  checkExpectedAi(parsed.expectedAi, snapshot);
   return { model: snapshot.model, reasoningEffort: snapshot.reasoningEffort || "high" };
 }
 
@@ -151,7 +161,7 @@ export class SfxService {
       activeTasks:[...this.active.values()].map(active=>({runId:active.id,name:active.name,status:active.status,progress:active.progress}))
     }:undefined;
     const progress=queue?`排队 ${queue.position}/${queue.total} · ${queue.activeTasks.length?queue.activeTasks.map(active=>`等待“${active.name}”：${active.status==='paused'?'已停止，需在该项目点击继续':active.progress}`).join('；'):'正在结束前一任务并释放资源'}；完成后自动开始`:finishing?"正在保存项目版本与生成记录…":run.progress+(this.controls.get(id)?.requestProgress()||'');
-    return { id: run.id, status: finishing ? "analyzing" : run.status, progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:Boolean(queue),queue,generation:{limit:SfxService.MAX_ACTIVE_GENERATIONS,active:this.generationSlots,queued:this.queued.size},canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
+    return { id: run.id, requestedModel:run.workflow?.requestedModel, status: finishing ? "analyzing" : run.status, progress, error: run.error, revision: run.revision,taskControl:run.taskControl,queued:Boolean(queue),queue,generation:{limit:SfxService.MAX_ACTIVE_GENERATIONS,active:this.generationSlots,queued:this.queued.size},canResume:this.controls.has(id)||['failed','paused'].includes(run.status) };
   }
   async readPlayback(id:string) {
     const run=this.failedWrites.get(id)||this.active.get(id)||this.queued.get(id)?.run;
@@ -273,6 +283,10 @@ export class SfxService {
           try {const config=await new AiConfigService().resolve();selectedModel=config.model;selectedEffort=config.reasoningEffort || "high";}catch { /* accepted previews remain accessible offline */ }
         }
         const existingModel=existing.analysisReport?.model||existing.workflow?.requestedModel;
+        if (parsed.expectedAi) {
+          if (selectedModel) checkExpectedAi(parsed.expectedAi, {model:selectedModel,reasoningEffort:selectedEffort});
+          else { selectedModel=parsed.expectedAi.model; selectedEffort=parsed.expectedAi.reasoningEffort; }
+        }
         if(!selectedModel||(selectedModel===existingModel && selectedEffort===(existing.workflow?.reasoningEffort || "high"))) {
           await preserved.verify(record,existing);return {runId:existing.id,reused:true};
         }
@@ -281,6 +295,8 @@ export class SfxService {
     // Fail before creating a run or scanning a large library. A preserved
     // accepted version above remains usable without a live model connection.
     const requestedModel = await assertAutomaticAiReady(parsed);
+    // A stale-window guard belongs to this submission, not future retries or exported projects.
+    delete parsed.expectedAi;
     const direction=await this.checkStyleDirection(parsed,requestedModel);
     const run = await this.store.createRun({ ...parsed, videoPath: video, libraryPath: library, libraryPaths: libraries });
     Object.assign(run,{styleProfile:direction.styleProfile,referenceStyles:direction.referenceStyles,styleCompatibility:direction.styleCompatibility});
@@ -410,6 +426,7 @@ export class SfxService {
     if (!["ready","failed"].includes(source.status)) throw new SfxError("请等待当前项目完成后再重新分析", 409);
     const input = z.object({
       mode: z.enum(["visual", "brief"]),
+      expectedAi: ExpectedAiSchema,
       videoPath: z.string().trim().min(1).optional(),
       libraryPath: z.string().trim().min(1).optional(),
       libraryPaths: z.array(z.string().trim().min(1).max(2000)).max(14).optional(),
@@ -431,6 +448,7 @@ export class SfxService {
       projectId: source.projectId || this.projects.deriveProjectId(source),
       parentRunId: source.id,
       reanalysisMode: input.mode,
+      expectedAi: input.expectedAi,
       name: `${cleanName} · 重新分析`,
       videoPath: input.videoPath ?? source.videoPath,
       libraryPath: input.libraryPath ?? source.libraryPath,
