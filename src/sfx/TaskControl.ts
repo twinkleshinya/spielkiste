@@ -17,6 +17,7 @@ export class TaskControl {
   const seconds=Math.max(0,Math.floor((Date.now()-oldest.started)/1000));
   return ` · ${oldest.retry?'网关重试中':'等待模型返回'} ${Math.floor(seconds/60)}分${seconds%60}秒${this.requests.size>1?`（${this.requests.size} 个请求）`:''}`;
  }
+ private pauseGate?:Promise<void>;
  private wake?:()=>void;
  private stateWrite=Promise.resolve();
  private resuming?:Promise<void>;
@@ -39,10 +40,13 @@ export class TaskControl {
   while(this.paused){
    if(this.resuming){await this.resuming;this.controller.signal.throwIfAborted();continue;}
    // Install the waiter before yielding to disk I/O, so resume cannot be lost.
-   const wake=new Promise<void>(resolve=>{this.wake=resolve;});this.waiting=true;
-   await this.saveState('paused');
-   if(this.paused&&!this.controller.signal.aborted)await wake;
-   this.waiting=false;this.wake=undefined;this.controller.signal.throwIfAborted();
+   if(!this.pauseGate){
+    const wake=new Promise<void>(resolve=>{this.wake=resolve;});this.waiting=true;
+    this.pauseGate=this.saveState('paused').then(()=>wake).finally(()=>{
+     this.waiting=false;this.wake=undefined;this.pauseGate=undefined;
+    });
+   }
+   await this.pauseGate;this.controller.signal.throwIfAborted();
   }
  }
  run<T>(work:()=>Promise<T>){return context.run(this,work);}

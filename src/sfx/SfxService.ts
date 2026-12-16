@@ -1022,7 +1022,12 @@ export class SfxService {
       if(state==='pausing') stage=run.progress;
       if(state==='paused'){previousStatus=run.status;stage=run.progress;wasPaused=true;}
       run.taskControl={state,stage,operation,updatedAt:new Date().toISOString()};
-      if(state==='paused'){run.status='paused';run.progress=`已停止，点击继续 · ${stage}`;}
+      if(state==='paused'){
+        // Publish 'paused' only after the recoverable timeline is on disk.
+        const paused={...run,status:'paused' as const,progress:`已停止，点击继续 · ${stage}`};
+        await this.store.save(paused);
+        run.status=paused.status;run.progress=paused.progress;return;
+      }
       if(state==='running'&&wasPaused){run.status=previousStatus;run.progress=stage;wasPaused=false;}
       await this.store.save(run);
     });

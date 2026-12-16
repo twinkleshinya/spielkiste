@@ -31,7 +31,7 @@ export async function testTaskResumeWaitsForPauseSave(){
   if(state==='running'&&savingPause)overlappingWrites=true;
  });
  await control.pause();
- const work=control.run(async()=>{await taskCheckpoint();completed=true;});
+ const work=control.run(async()=>{await Promise.all([taskCheckpoint(),taskCheckpoint()]);completed=true;});
  await saving;
  const resume=control.resume();
  try{
