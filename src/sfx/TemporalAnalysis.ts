@@ -9,7 +9,7 @@ import { writeJson } from "./SfxRunStore.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { trustedDistance } from "./MixPerspective.js";
 import { CONTACT_ANALYSIS_PROMPT, hitTime, isAttackEvent, isTargetReactionEvent, normalizeContactEvents } from "./ContactOutcome.js";
-import { SOUND_FOCUS_PROMPT, consolidateIncidentalDebris } from './SoundFocus.js';
+import { SOUND_FOCUS_PROMPT, consolidateIncidentalDebris, applyDirectorFocus } from './SoundFocus.js';
 
 export interface FrameDirector {
   readonly model?:string;
@@ -324,11 +324,14 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     await writeJson(path.join(outputDir,'description-review.json'),descriptionReview);
   }
   events = pruneUnsupportedBossAftermath(events);
+  const directorFocus = applyDirectorFocus(events);
+  events = directorFocus.events;
+  if (directorFocus.merged || directorFocus.pruned) warnings.push(`D版主线优先：合并 ${directorFocus.merged} 个连续细节，收束 ${directorFocus.pruned} 个重复低价值点位；关键动作、描述必需项和真实命中保持。`);
   const focus = consolidateIncidentalDebris(events);
   events = focus.events;
   if (focus.consolidated) warnings.push(`主线优先：合并 ${focus.consolidated} 个同次散落的细碎碎石点位；保留独立关键动作、画面主体及明确要求的细节。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, workflow: "overview-window-focus-audit-dense-contact-target-hit-v5", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: windows.length, refinedContacts, timingNote: `动作按5 FPS、全景宽${SFX_WORKFLOW.timing.frameWidth}px分析，完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核，确认角色命中后单列目标受击；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, workflow: "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: windows.length, refinedContacts, timingNote: `D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events });
   return { events, scenes: overviewFrames, warnings, report };
 }
