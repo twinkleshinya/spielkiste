@@ -1,3 +1,4 @@
+import {mock} from 'node:test';
 import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import os from 'node:os';
@@ -39,6 +40,14 @@ export async function testAdaptiveAnalysis(){
       await assert.rejects(modelJson('http://localhost',{},'video-timing',ASTRA_MODEL,true),/网关未确认/);
       globalThis.fetch=async()=>new Response('data: [DONE]\n\n',{headers:{'content-type':'text/event-stream'}});
       await assert.rejects(modelJson('http://localhost',{},'video-timing',ASTRA_MODEL,true),/中断/);
+      mock.timers.enable({apis:['setTimeout']});
+      try{
+        globalThis.fetch=async(_url,init)=>new Promise((_resolve,reject)=>{
+          init!.signal!.addEventListener('abort',()=>reject(init!.signal!.reason),{once:true});
+          mock.timers.tick(9*60_000);
+        });
+        await assert.rejects(modelJson('http://localhost',{},'video-timing',ASTRA_MODEL,true),/没有返回进度/);
+      }finally{mock.timers.reset();}
     }finally{globalThis.fetch=original;}
     let startCalls=0,broken=false;
     const split=await test(async(images,prompt)=>{
