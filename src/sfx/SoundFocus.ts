@@ -6,6 +6,64 @@ export const SOUND_FOCUS_PROMPT = '先保证预警、持续蓄力、出手/释�
 const DEBRIS = /debris|rubble|pebbles?|(?:rock|stone)[_\s-]*(?:chips?|fragments?|scatter)|碎石|碎屑|碎片|石屑|石子|飞溅/iu;
 const MAIN_ACTION = /ground.?slam|fist.?slam|sword.?hit|weapon.?hit|target.?hit|hit.?reaction|explosion|blast|捶地|砸地|命中|重击|踩踏|爆炸/iu;
 
+
+
+const DIRECTOR_KEY = /charge|charging|warning|telegraph|release|cast|attack|strike|slash|hit|impact|slam|smash|land|roar|growl|grunt|vocal|咆哮|吼叫|蓄力|预警|释放|施法|攻击|挥击|命中|受击|捶胸|捶地|砸地|落地/iu;
+const DIRECTOR_DETAIL = /footstep|step|walk|run|debris|rubble|pebble|cloth|breath|idle|recover|aftermath|碎石|碎屑|脚步|走路|奔跑|布料|呼吸|待机|收势|恢复|余波/iu;
+
+function isDirectorKey(event: SoundEvent) {
+  if (event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length) return true;
+  if (event.category === 'music' || event.category === 'ambience') return true;
+  if (event.importance === 'key' || isTargetReactionLike(event)) return true;
+  const text = `${event.type} ${event.phase} ${event.description} ${event.query}`;
+  if (DIRECTOR_KEY.test(text)) return true;
+  // A confirmed contact is always kept even when the model under-ranked it.
+  if (event.contactOutcome === 'hit' && event.contactTime !== undefined) return true;
+  return false;
+}
+function isTargetReactionLike(event: SoundEvent) {
+  return Boolean(event.targetActor && event.sourceAttackEventId) || /hit.?reaction|受击|target.?hit/iu.test(`${event.type} ${event.description}`);
+}
+function sameDirectorCluster(a: SoundEvent, b: SoundEvent) {
+  if (a.actor !== b.actor || a.category !== b.category) return false;
+  if (isDirectorKey(a) || isDirectorKey(b)) return false;
+  const gap = Math.max(0, b.start - a.end);
+  return gap <= SFX_WORKFLOW.director.mergeWindowSeconds
+    && (a.importance === 'detail' || b.importance === 'detail' || DIRECTOR_DETAIL.test(`${a.type} ${a.description}`));
+}
+
+/**
+ * D版导演取舍。识别仍负责覆盖画面，贴片规划前把同一连续动作中的低价值
+ * 细节合并成声音弧线，并给关键动作留出清晰的前景。描述必需项、锁定项、
+ * 真实命中和发声动作永远不会被这个步骤删掉。
+ */
+export function applyDirectorFocus(events: SoundEvent[]) {
+  const sorted = [...events].sort((a, b) => a.start - b.start);
+  const kept: SoundEvent[] = [];
+  let merged = 0;
+  let pruned = 0;
+  for (const event of sorted) {
+    if (isDirectorKey(event)) { kept.push(event); continue; }
+    const previous = kept.at(-1);
+    if (previous && sameDirectorCluster(previous, event)) {
+      previous.end = Math.max(previous.end, event.end);
+      previous.confidence = Math.max(previous.confidence, event.confidence);
+      previous.evidence = [previous.evidence, event.evidence].filter(Boolean).join('；').slice(0, 2000) || previous.evidence;
+      merged++;
+      continue;
+    }
+    // D版只保留有独立听觉意义的支持动作。普通脚步、碎屑和重复收势
+    // 继续作为低权重候选参与混音，但不把同一段拆成许多贴片点。
+    if (event.importance === 'detail' && DIRECTOR_DETAIL.test(`${event.type} ${event.description} ${event.query}`)) {
+      const recentSameActor = kept.filter(item => item.actor === event.actor && event.start - item.start < 1.2 && !isDirectorKey(item));
+      const maxDetails = SFX_WORKFLOW.director.maxDetailEventsPerActor;
+      if (recentSameActor.length >= maxDetails) { pruned++; continue; }
+    }
+    kept.push(event);
+  }
+  return { events: kept.sort((a, b) => a.start - b.start), merged, pruned };
+}
+
 export function isIncidentalDebris(event: SoundEvent | undefined) {
   if (!event || event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length
     || ['music', 'ambience'].includes(event.category) || /^(?:ui|hud)$/i.test(event.actor || '')) return false;
