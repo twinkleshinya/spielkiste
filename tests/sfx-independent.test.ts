@@ -57,6 +57,7 @@ export async function testIndependentScore(){
     assert.deepEqual(result.filter(e=>e.start>1.5).map(e=>e.query),['shield rush','shield impact','flesh blunt hit','bodyfall ground impact']);
     assert.equal(verifiedLanding(images,{index:0,air:2,ground:3.5,proof:'越界'}),undefined);
     assert.equal(verifiedLanding(images,{index:0,air:2,ground:images[contact+5].start,proof:'落地'}),images[contact+5].start);
+    assert.equal(reconcileObject(result,hit,{...check,action:'玩家向上挥动长剑'}),false);
     assert.ok(needsSourceCheck(hit,{...check,object:'落雷',impactQuery:'lightning impact'}));
     assert.ok(!needsSourceCheck(hit,check));
     const sample=images.slice(8,18);
