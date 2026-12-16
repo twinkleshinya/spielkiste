@@ -60,6 +60,8 @@ export async function testIndependentScore(){
     assert.equal(reconcileObject(result,hit,{...check,action:'玩家向上挥动长剑'}),false);
     assert.ok(needsSourceCheck(hit,{...check,object:'落雷',impactQuery:'lightning impact'}));
     assert.ok(!needsSourceCheck(hit,check));
+    assert.ok(needsSourceCheck(hit,{...check,object:'长剑',impactQuery:'sword impact'},['战斧','圆盾']));
+    assert.ok(!needsSourceCheck(hit,{...check,object:'长剑',impactQuery:'sword impact'},['长剑','圆盾']));
     const sample=images.slice(8,18);
     const rgb=Buffer.alloc(144*100*3*10);
     const expected=sample[5].start;
