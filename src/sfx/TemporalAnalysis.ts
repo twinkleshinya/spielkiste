@@ -1,3 +1,4 @@
+import {compareStrikes} from './SequenceComparison.js';
 import {strikeQuestion,strikeView,applyStrike,readStrike} from './StrikeReview.js';
 import {refineWarnings} from './WarningTiming.js';
 import {directSequence,auditSequence,linkDirectedReactions} from './AstraDirector.js';
@@ -373,6 +374,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       signal?.throwIfAborted(); if(adaptive&&!recovery(result.reason))throw result.reason; warnings.push(`局部接触复核失败，保留初次点位待复核：${String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 200)}`);
     }
   }
+  if(independent)await compareStrikes(actions,{frames,inventory,regions,media,video,duration,outputDir,adaptive,director:originalDirector,warnings,signal});
   signal?.throwIfAborted(); progress(options.musicEnabled === false
     ? "AI 4/4：合并跨段事件与画面证据"
     : "AI 4/4：合并跨段事件、整理音乐点位与画面证据");
