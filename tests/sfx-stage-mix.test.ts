@@ -366,8 +366,8 @@ export async function testGeminiTimingRequired() {
     const service = new SfxService(path.join(root, "output"));
     await assert.rejects(
       service.create({ videoPath: video, libraryPath: root, analysisMode: "auto" }),
-      (error: unknown) => error instanceof Error && (error as { status?: number }).status === 503 && /Gemini AI/.test(error.message),
-      "automatic generation must fail before creating a long-running scan when Gemini is unavailable"
+      (error: unknown) => error instanceof Error && (error as { status?: number }).status === 503 && /AI 连接未就绪/.test(error.message),
+      "automatic generation must fail before creating a long-running scan when AI is unavailable"
     );
     assert.equal((await service.store.list()).length, 0, "preflight failure must not leave a partial run");
     const config = path.join(root, "gateway.toml");
