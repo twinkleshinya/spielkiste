@@ -64,3 +64,50 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
   for(let start=0;start<duration;start+=8)await read(start,Math.min(duration,start+8));
   return groups;
 }
+
+/** Audit the sequence together, using absolute times. Only explicit, evidenced corrections can modify a cue. */
+export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration:number,brief:string,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
+  const result:SoundEvent[]=[];
+  for(let start=0;start<duration;start+=8){
+    const end=Math.min(duration,start+8);
+    const group=actions.filter(e=>e.start>=start&&e.start<end);
+    const source=frames.filter(f=>f.start>=start-.35&&f.start<end+.35);
+    const selected=spreadFrames(source,64);
+    const list=group.map((e,id)=>[id,e.start,e.actor,e.direction?.kind,e.description,e.query,e.direction?.db]);
+    const question=`${prompt}\n全片编排查漏。左手与右手可能持不同物体。先单独观察画面中盾牌/披风轮廓、角色接近速度、目标倒飞与身体触地、每次亮线和伤害首次出现、最终复位。再对照草稿，修正遗漏和误判，分别检查每个角色每次动作。画面为准，不要为了增加数量重复音效。只输出补充或纠正项，正确点位不复述。JSON {"cues":[按上面格式],"replace":[被纠正的旧编号数字]}。只有同一角色同一时间的纠正有可见依据时才可替换。时间范围[${start},${end})，全长${duration}秒。草稿[编号,秒,角色,用途,意图,检索词,强弱]：${JSON.stringify(list)}。${brief}`;
+    const reviewed=await adaptive.run(`2/4 全片编排查漏 ${start}–${end} 秒`,selected,async images=>adaptive.verified(images,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(images,question,signal),raw=>{
+      const additions=directedEvents(raw,start,end,duration,(end-start)/images.length);
+      const {replace}=z.object({replace:z.array(z.number().int().nonnegative()).default([])}).parse(raw);
+      const used=new Set<number>();
+      const keep=group.filter((e,i)=>{
+        if(!replace.includes(i))return true;
+        const match=additions.findIndex((a,j)=>!used.has(j)&&e.actor===a.actor&&Math.abs(e.start-a.start)<.4&&
+          (a.direction?.kind===e.direction?.kind||!['strike','receive','warning','voice','land'].includes(e.direction?.kind||'')));
+        if(match<0)return true;
+        used.add(match);return false;
+      });
+      const novel=additions.filter(a=>!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
+      return {raw,events:[...keep,...novel]};
+    }),{preserveDensity:true});
+    await writeJson(path.join(outputDir,`analysis-audit-${start}.json`),{list,result:reviewed.raw});
+    result.push(...reviewed.events);
+  }
+  return result.sort((a,b)=>a.start-b.start);
+}
+
+export function linkDirectedReactions(actions:SoundEvent[]){
+  const used=new Set<string>();
+  for(const reaction of actions.filter(e=>e.direction?.kind==='receive')){
+    const parent=actions.filter(e=>e.direction?.kind==='strike'&&e.actor!==reaction.actor&&(!e.targetActor||e.targetActor===reaction.actor)&&!used.has(e.id)&&Math.abs(e.start-reaction.start)<.2)
+      .sort((a,b)=>Math.abs(a.start-reaction.start)-Math.abs(b.start-reaction.start))[0];
+    if(!parent)continue;
+    used.add(parent.id);
+    parent.targetActor=reaction.actor;
+    parent.contactTime=parent.start;
+    parent.contactOutcome??='hit';
+    parent.contactEvidence??=reaction.evidence;
+    reaction.sourceAttackEventId=parent.id;
+  }
+  // An orphan receiving layer must not survive a disproved or missing attack.
+  return actions.filter(e=>e.direction?.kind!=='receive'||e.sourceAttackEventId);
+}
