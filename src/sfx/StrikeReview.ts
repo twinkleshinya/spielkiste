@@ -36,3 +36,49 @@ export function readStrike(raw:unknown,images:Scene[],actor:string,anchor:number
   }
   return t;
 }
+
+/** Correct only the associated movement, impact and reaction. Preserve the score's dynamics and perspective. */
+export function applyStrike(actions:SoundEvent[],event:SoundEvent,t:StrikeTrace,images:Scene[],duration:number,previous:number,next:number){
+  const original=event.start;
+  const proof=`${t.active}，${t.path}，${t.passive}。${t.feedback}`;
+  event.evidence=event.contactEvidence=proof;
+  event.confidence=Math.min(event.confidence,t.confidence);
+  if(t.outcome==='miss'||t.outcome==='uncertain'){
+    event.contactOutcome=t.outcome;
+    return;
+  }
+  const at=images[t.contact!].start;
+  const target=t.outcome==='hit'?t.target!:undefined;
+  const shift=(e:SoundEvent,time:number)=>{
+    e.end=round(Math.min(duration,time+e.end-e.start));e.start=round(time);
+    e.timingPrecision=1/30;
+  };
+  shift(event,at);
+  event.contactTime=at;event.contactOutcome=target?'hit':undefined;event.targetActor=target;
+  event.query=t.identified?t.impactQuery:'heavy impact';event.description=t.identified?t.impactSound:'撞击（发力物体待核对）';
+  const reaction=actions.find(e=>e.sourceAttackEventId===event.id);
+  if(reaction&&target){
+    reaction.actor=target;reaction.evidence=proof;reaction.contactEvidence=t.feedback;
+    reaction.query=t.identified&&t.receiveQuery?t.receiveQuery:'flesh body hit';
+    reaction.description=t.identified&&t.receiveSound?t.receiveSound:'目标受击';
+  }
+  if(t.motion){
+    const movement=images[t.motion.frame].start;
+    const prior=actions.filter(e=>e.actor===event.actor&&['swing','rush'].includes(e.direction?.kind||'')&&e.start>previous&&e.start<=original+.05&&Math.abs(e.start-movement)<.38)
+      .sort((a,b)=>Math.abs(a.start-movement)-Math.abs(b.start-movement))[0];
+    if(prior?.direction&&movement>previous&&movement<at){
+      shift(prior,movement);prior.direction.kind=t.motion.kind;prior.type=t.motion.kind==='rush'?'rush':'weapon_swing';
+      prior.evidence=t.path;prior.query=t.identified?t.motion.query:'movement whoosh';prior.description=t.identified?t.motion.sound:'快速动作破空';
+    }
+  }
+  if(target&&t.landing){
+    const ground=images[t.landing.ground].start;
+    const old=actions.filter(e=>e.actor===target&&e.direction?.kind==='land'&&e.start>at&&e.start<next&&Math.abs(e.start-ground)<.65)
+      .sort((a,b)=>Math.abs(a.start-ground)-Math.abs(b.start-ground))[0];
+    if(old){shift(old,ground);old.evidence=t.landing.proof;}
+    else if(ground<next){
+      const [fall]=directedEvents({cues:[{kind:'land',actor:target,at:ground,end:Math.min(duration,ground+.3),sound:'受击后身体落地',query:'bodyfall ground impact',proof:t.landing.proof,db:-14,range:reaction?.distance?.range||event.targetDistance?.range||'unknown'}]},0,duration,duration,1/30);
+      actions.push(fall);
+    }
+  }
+}

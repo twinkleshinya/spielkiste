@@ -1,3 +1,4 @@
+import {strikeQuestion,strikeView,applyStrike,readStrike} from './StrikeReview.js';
 import {refineWarnings} from './WarningTiming.js';
 import {directSequence,auditSequence,linkDirectedReactions} from './AstraDirector.js';
 import {AdaptiveAnalysis,recovery,spreadFrames,TimingAnswerError,type Span} from './AdaptiveAnalysis.js';
@@ -302,6 +303,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       else actions = mergeWindowEvents([actions.filter(e => !result.value.replacements.includes(e.id)), result.value.events]);
     }
   }
+  const strikes=actions.filter(e=>e.direction?.kind==='strike');
+  const anchors=strikes.map(e=>e.start);
   const contacts = actions.filter(e => !adaptive||(!isTargetReactionEvent(e)&&e.direction?.kind!=='swing'&&e.importance!=='detail'&&options.audioOutputMode!=='music')).filter(e => e.category === "impact" || e.phase === "contact" || e.contactOutcome !== undefined
     || isAttackEvent(e) && !["preparation", "sustain"].includes(e.phase || ""));
   let refinedContacts = 0;
@@ -309,6 +312,24 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   for (let i = 0; i < contacts.length; i += parallel) {
     const results = await Promise.allSettled(contacts.slice(i, i + parallel).map(async (event, j) => {
       signal?.throwIfAborted(); progress(`AI 3/4：接触点复核 ${i + j + 1}/${contacts.length}（约 ${event.start} 秒）`);
+      if(independent&&event.direction?.kind==='strike'){
+        const index=strikes.indexOf(event),anchor=anchors[index];
+        const previous=anchors.slice(0,index).filter((_,k)=>strikes[k].actor===event.actor).at(-1)??-1;
+        const next=anchors.find((_,k)=>k>index&&strikes[k].actor===event.actor)??duration;
+        const lo=previous<0?0:(previous+anchor)/2,hi=next===duration?duration:(anchor+next)/2;
+        const start=Math.max(0,anchor-.85),end=Math.min(duration,anchor+1.15);
+        const images=strikeView(await media.sampleFrames!(video,start,end,SFX_WORKFLOW.timing.contactFps,path.join(outputDir,'frames',`contact-${i+1}`),signal,768),anchor);
+        const actor=event.actor!;
+        const trace=await adaptive.run(`3/4 逐击核对发力物体与受击 ${index+1}/${strikes.length}`,images,async batch=>{
+          const question=strikeQuestion(actor,anchor,batch);
+          return adaptive.verified(batch,SFX_WORKFLOW.version+brief+question,()=>originalDirector.analyzeFrames(batch,question,signal),raw=>readStrike(raw,batch,actor,anchor,lo,hi));
+        },{preserveDensity:true});
+        await writeJson(path.join(outputDir,`analysis-contact-${i+1}.json`),{eventId:event.id,originalStart:anchor,originalQuery:event.query,times:images.map(f=>f.start),review:trace});
+        applyStrike(actions,event,trace,images,duration,previous,next);
+        if(!trace.identified||trace.confidence<.7)warnings.push(`${event.start} 秒发力物体或接触依据不清晰，请复核。`);
+        if(trace.outcome==='hit'||trace.outcome==='environment')refinedContacts++;
+        return;
+      }
       const attackOutcome = isAttackEvent(event) && event.phase !== "contact";
       const nextReaction=adaptive&&attackOutcome&&event.contactOutcome==='uncertain'?actions.find(e=>isTargetReactionEvent(e)&&e.actor===event.targetActor&&e.start>=event.end-.1&&e.start<=event.end+.3):undefined;
       const contactAnchor = hitTime(event) ?? nextReaction?.start ?? (attackOutcome ? (event.start + event.end) / 2 : event.start);
@@ -385,7 +406,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   if (focus.consolidated) warnings.push(`主线优先：合并 ${focus.consolidated} 个同次散落的细碎碎石点位；保留独立关键动作、画面主体及明确要求的细节。`);
   if(adaptive&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, workflow: adaptive?"astra-independent-v1":"d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`Astra 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, workflow: adaptive?"astra-independent-v2":"d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`Astra 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events });
   return { events, scenes: overviewFrames, warnings, report };
 }
