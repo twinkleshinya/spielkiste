@@ -28,7 +28,7 @@ export class MediaTools implements MediaSource {
     for(const file of await fs.readdir(outputDir))if(/^(?:raw-\d+|stamp-\d+)\.jpg$/.test(file))await fs.unlink(path.join(outputDir,file));
     if(region&&(![region.x,region.y,region.width,region.height].every(Number.isFinite)||region.x<0||region.y<0||region.width<=0||region.height<=0||region.x+region.width>1.001||region.y+region.height>1.001))throw new Error('无效局部画面区域');
     const crop=region?`crop=iw*${region.width}:ih*${region.height}:iw*${region.x}:ih*${region.y},`:'';
-    const decoded=await runFfmpeg(["-hide_banner", "-loglevel", "info", "-y", "-ss", String(start), "-i", file, "-an", "-vf", `trim=duration=${end-start},select='isnan(prev_selected_t)+gt(floor((t+0.000001)*${fps}),floor((prev_selected_t+0.000001)*${fps}))',${crop}scale=${width}:-2,showinfo`,"-fps_mode","vfr", path.join(outputDir, "raw-%05d.jpg")], { cancelSignal: signal,maxBuffer:32*1024*1024 });
+    const decoded=await runFfmpeg(["-hide_banner", "-loglevel", "info", "-y", "-ss", String(start), "-i", file, "-an", "-vf", `trim=duration=${end-start},select='isnan(prev_selected_t)+gt(floor((t+0.000001)*${fps}),floor((prev_selected_t+0.000001)*${fps}))',${crop}scale=${width}:-2,showinfo`,"-fps_mode","vfr", "-threads:v", "1", "-q:v", "3", path.join(outputDir, "raw-%05d.jpg")], { cancelSignal: signal,maxBuffer:32*1024*1024 });
     const files = (await fs.readdir(outputDir)).filter(f => /^raw-\d+\.jpg$/.test(f)).sort();
     const times=frameTimesFromLog(decoded.stderr,start,files.length);
     const frames = files.map((file, i) => ({ start: times[i], end: round(Math.min(end,times[i+1]??times[i]+1/fps)), thumbnail: path.join(outputDir, `stamp-${String(i).padStart(5, "0")}.jpg`) }));
