@@ -1,3 +1,4 @@
+import {modelAnswerText,parseModelObject} from "./ModelAnswer.js";
 import path from 'node:path';
 import {z} from 'zod';
 import {withOutboundData} from './DataBoundary.js';
@@ -20,8 +21,7 @@ async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?:AbortS
   const payload={model:ASTRA_MODEL,temperature:.1,...(responses?{input:[{role:'user',content:prompt}],reasoning:{effort}}:{messages:[{role:'user',content:prompt}],reasoning_effort:effort})};
   const {response,body}=await withOutboundData('anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,signal,body:JSON.stringify(payload)},'anonymous-selection',ASTRA_MODEL));
   if(!response.ok)throw new Error(`Astra 选材失败（HTTP ${response.status}）`);
-  const raw=body.output_text??body.choices?.[0]?.message?.content??body.output?.flatMap((item:any)=>item.content??[]).map((item:any)=>item.text).join('');
-  return JSON.parse(raw.trim().replace(/^```(?:json)?\s*/i,'').replace(/\s*```$/,''));
+  return parseModelObject(modelAnswerText(body));
 }
 
 /** Only send a closed set of sound roles, timings and numerical measurements. */

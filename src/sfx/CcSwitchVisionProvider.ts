@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
+import {parseModelObject, modelAnswerText} from "./ModelAnswer.js";
 import {isAstra} from './WorkflowPolicy.js';
 import {runFfmpeg} from './FfmpegBinaries.js';
 
@@ -9,12 +10,13 @@ async function contactSheets(buffers:Buffer[],signal?:AbortSignal){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-frames-'));
   try{
     const files:string[]=[];
-    const size=buffers.length>48?36:9;
+    const dense=buffers.length>48;
+    const size=dense?36:9;
     for(let start=0;start<buffers.length;start+=size){
-      const batch=buffers.slice(start,start+size), cols=size===36?6:batch.length<=4?2:3;
+      const batch=buffers.slice(start,start+size), cols=dense?6:buffers.length<=4?2:3;
       const file=path.join(dir,`sheet-${start}.jpg`);
       await Promise.all(batch.map((buffer,i)=>fs.writeFile(path.join(dir,`${start+i}.jpg`),buffer)));
-      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${size===36?320:512}:-2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v','2',file],{cancelSignal:signal});
+      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${dense?256:512}:-2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v',dense?'6':'3',file],{cancelSignal:signal});
       files.push(file);
     }
     return await Promise.all(files.map(file=>fs.readFile(file)));
@@ -45,7 +47,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > (isAstra(config.model)?600:48)) throw new Error("分析帧数无效，请分段处理。");
     const text = await this.requestFrames(config,available,prompt,signal);
-    return JSON.parse(stripJsonFence(text));
+    return parseModelObject(text);
   }
 
   async locateEvent(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown> {
@@ -55,7 +57,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("重新定位需要1–48张带时间的图片。");
     const text = await this.requestFrames(config,available,prompt,signal);
-    return EventTimingResultSchema.parse(JSON.parse(stripJsonFence(text)));
+    return EventTimingResultSchema.parse(parseModelObject(text));
   }
 
   async locateEvents(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown> {
@@ -65,7 +67,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("描述式补声需要1–48张带时间的图片。");
     const text = await this.requestFrames(config,available,prompt,signal);
-    return DescribedEventsResultSchema.parse(JSON.parse(stripJsonFence(text)));
+    return DescribedEventsResultSchema.parse(parseModelObject(text));
   }
 
   async describe(scenes: Scene[], signal?: AbortSignal): Promise<unknown[]> {
@@ -79,7 +81,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
 description 使用中文，query 使用简短英文文件名关键词，category 只能是 foley/impact/whoosh/ambience/other，最多 120 个事件；即使置信度较低但动作可见也要保留，时间精确到 0.01 秒。
 ${CONTACT_ANALYSIS_PROMPT}`;
     const text = await this.requestFrames(config,available,prompt,signal);
-    const parsed = z.object({ events: z.array(VisionEventSchema).max(120) }).parse(JSON.parse(stripJsonFence(text)));
+    const parsed = z.object({ events: z.array(VisionEventSchema).max(120) }).parse(parseModelObject(text));
     return parsed.events;
   }
 
@@ -88,6 +90,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     const tiled=isAstra(config.model)&&buffers.length>1;
     const media=tiled?await contactSheets(buffers,signal):buffers;
     if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${buffers.length>48?36:9}帧，${buffers.length>48?6:buffers.length<=4?2:3}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
+    if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
     return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels),frames);
@@ -105,7 +108,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
       body: JSON.stringify({ model: config.model, reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
     }, "video-timing", config.model);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status);
-    return extractText(body);
+    return modelAnswerText(body);
   }
 
   private async chatCompletions(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[]): Promise<string> {
@@ -114,7 +117,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
       body: JSON.stringify({ model: config.model, reasoning_effort: config.reasoningEffort || "high", temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "image_url", image_url: { url: image_url } }] : [{ type: "image_url", image_url: { url: image_url } }])] }] })
     }, "video-timing", config.model);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status);
-    return extractText(body);
+    return modelAnswerText(body);
   }
 }
 
@@ -123,29 +126,4 @@ export async function readConfig(file?: string, modelOverride?:string, reasoning
     ? await readCcSwitchConfigFile(path.resolve(file), modelOverride, "env")
     : await new AiConfigService().resolve(modelOverride, reasoningOverride);
   return { baseUrl: resolved.baseUrl, model: resolved.model, wireApi: resolved.wireApi, reasoningEffort: reasoningOverride || resolved.reasoningEffort || "high", bearer: resolved.bearer };
-}
-
-function extractText(body: unknown): string {
-  if(typeof (body as any)?.output_text==="string" && (body as any).output_text.trim())return (body as any).output_text.trim();
-  const texts: string[] = [];
-  const visit = (value: unknown, fromContent = false) => {
-    if (typeof value === "string") return;
-    if (Array.isArray(value)) { for (const item of value) visit(item); return; }
-    if (!value || typeof value !== "object") return;
-    const object = value as Record<string, unknown>;
-    for (const key of ["output_text", "text"]) if (typeof object[key] === "string") texts.push(object[key] as string);
-    // `content` can be a string in Chat Completions, or an array of typed parts
-    // in Responses. Read it once and avoid traversing the same text twice.
-    if (typeof object.content === "string") texts.push(object.content);
-    else if (object.content !== undefined) visit(object.content, true);
-    for (const key of ["output", "choices", "message", "parts"]) if (object[key] !== undefined) visit(object[key], fromContent);
-  };
-  visit(body);
-  const result = texts.join("\n").trim();
-  if (!result) throw new Error("CC Switch 没有返回可解析的视觉分析文本");
-  return result;
-}
-
-function stripJsonFence(value: string): string {
-  return value.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
 }
