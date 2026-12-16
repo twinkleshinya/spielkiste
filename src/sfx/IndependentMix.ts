@@ -8,7 +8,7 @@ import {projectProcessingPolicy} from './CreativeBrief.js';
 import {taskCheckpoint} from './TaskControl.js';
 
 export function clipFilters(p:SoundPlacement,kind?:string){
-  const cutoff=kind==='warning'?230:kind==='strike'?32:kind==='receive'||kind==='land'?65:kind==='swing'||kind==='rush'?45:35;
+  const cutoff=kind==='warning'?200:kind==='strike'?32:kind==='receive'||kind==='land'?65:kind==='swing'||kind==='rush'?45:35;
   return {highPass:kind?`highpass=f=${cutoff}`:'',fades:[p.fadeIn>0?`afade=t=in:st=0:d=${p.fadeIn}`:'',p.fadeOut>0?`afade=t=out:st=${Math.max(0,p.duration-p.fadeOut)}:d=${p.fadeOut}`:''].filter(Boolean)};
 }
 export function independentMix(run:SfxRun){

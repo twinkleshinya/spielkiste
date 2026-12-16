@@ -19,6 +19,10 @@ const roles:Record<string,RegExp>={
   recover:/recover|get.?up|stand.?up|foley.*end|起身|收势|复位/i,
   prepare:/raise|lift|ready|prepare|equip|举起|抬起|起手/i
 };
+function actionMaterial(action:string){
+  const key=/(?:^|[^a-z])(shield|axe|sword|blade|fist|shieldcharge|shieldbash|2haxe)[ _-]*(?:impact|hit|smash|swish|rush|whoosh|bash)/i.exec(action)?.[1];
+  return key?.includes('shield')?'shield':key?.includes('axe')?'axe':key;
+}
 export function intentRanker(event:Partial<Pick<SoundEvent,'direction'|'query'|'description'>>){
   if(!event.direction)return;
   const kind=event.direction.kind,role=roles[kind];
@@ -31,7 +35,7 @@ export function intentRanker(event:Partial<Pick<SoundEvent,'direction'|'query'|'
     const material=materials.filter(k=>families[k].test(name)).length;
     // Prefer the named action over a substring in an actor or a collection prefix.
     const action=name.replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase();
-    const explicit=/(?:^|[^a-z])(shield|axe|sword|blade|fist|shieldcharge|shieldbash|2haxe)[ _-]*(?:impact|hit|smash|swish|rush|whoosh|bash)/i.exec(action)?.[1];
+    const explicit=actionMaterial(action);
     let specificity=0;
     if(explicit&&materials.some(k=>['shield','axe','sword','blade','fist'].includes(k)))
       specificity=materials.some(k=>explicit.includes(k))?9:-23;
@@ -64,7 +68,8 @@ export function nameLabels(fileName:string){
   const name=fileName.replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase();
   const tags=Object.keys(nameTokens).filter(k=>nameTokens[k].test(name));
   for(const k of Object.keys(families))if(families[k].test(name)&&!tags.includes(k))tags.push(k);
-  return tags;
+  const primary=actionMaterial(name);
+  return primary?tags.filter(tag=>!['shield','axe','sword','blade','fist'].includes(tag)||tag===primary):tags;
 }
 // First retrieve exact action names. A second pass admits related recordings
 // even when generic search terms would push them below the top results.

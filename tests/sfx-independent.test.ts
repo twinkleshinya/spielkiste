@@ -1,6 +1,8 @@
 import {reconcileObject,verifiedLanding,needsSourceCheck,landingMotion} from '../src/sfx/SequenceComparison.js';
 import {applyStrike,readStrike,strikeView} from '../src/sfx/StrikeReview.js';
 import {lineOnset} from '../src/sfx/WarningTiming.js';
+import {balanceContacts} from '../src/sfx/IndependentMix.js';
+import {intentRanker,nameLabels} from '../src/sfx/DirectedIntent.js';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
@@ -86,7 +88,22 @@ export async function testIndependentScore(){
       return {picks:events.map((_,task)=>({task,pick:task===3?1:0,trimDb:0}))};
     });
     assert.equal(report.fallbackLayers,0);
+    const rank=intentRanker(events[1])!;
+    assert.ok(rank('shieldcharge_impact_a.wav')>rank('empireswordshield_sword_impact_l.wav'));
+    assert.ok(!nameLabels('empireswordshield_sword_impact_l.wav').includes('shield'));
+    const contactDb=(at:number,targetDb:number,afterDb:number,actor='boss' as const)=>({actor,at,targetDb,beforeDb:afterDb,afterDb,adjustmentDb:0,id:String(at)});
+    const testContacts=[contactDb(1,-3,-14),contactDb(2,0,-15),contactDb(6,-6,-5)];
+    assert.deepEqual(balanceContacts(testContacts).map(c=>[c.at,c.adjustmentDb]),[[1,-4]]);
+    assert.deepEqual(balanceContacts([contactDb(1,0,-14),contactDb(2,-3,-17)]),[]);
+    const padded=structuredClone(assets);
+    for(const a of padded){a.acoustics!.attackTime=.38;a.duration=1;}
+    const trimmed=createPlacements(events,padded,3);
+    assert.equal(trimmed[2].sourceOffset,.26);
+    assert.equal(trimmed[2].start,.88);
     const placements=createPlacements(events,assets,3);
+    assert.ok(placements[0].duration<=.403);
+    const quiet=planAutoMix({events,placements,assets,duration:3},{measuredClips:new Map([[placements[0].id,{rms90Db:-50,peakDb:-37}]])});
+    assert.ok(quiet.placements[0].gainDb>12&&quiet.placements[0].gainDb<=30);
     assert.equal(placements.length,events.length);
     assert.equal(placements[0].assetId,placements[3].assetId);
     assert.notEqual(placements[1].assetId,placements[4].assetId);

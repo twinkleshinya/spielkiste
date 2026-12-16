@@ -48,7 +48,12 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
   const targetReactions=contactEvents.filter(e=>isTargetReactionEvent(e)&&Boolean(e.sourceAttackEventId));
   const missingReactions=confirmedHits.filter(attack=>{
     return !targetReactions.some(candidate=>candidate.sourceAttackEventId===attack.id&&candidate.actor===attack.targetActor
-      && enabled.some(p=>p.eventId===candidate.id&&Math.abs(p.start-hitTime(attack)!)<=.1));
+      && enabled.some(p=>{
+        if(p.eventId!==candidate.id)return false;
+        const anchor=candidate.direction&&assets.get(p.assetId)?.acoustics?.attackTime;
+        const lead=anchor==null?0:Math.max(0,anchor-p.sourceOffset);
+        return lead<p.duration&&Math.abs(p.start+lead-hitTime(attack)!)<=.1001;
+      }));
   });
   const reactionCandidateGaps=missingReactions.filter(attack=>!targetReactions.some(event=>event.sourceAttackEventId===attack.id
     && (event.layers?.length?event.layers.some(layer=>layer.candidates.length):event.candidates.length)));
@@ -71,6 +76,8 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     {id:"loudness",status:mix?.measuredLufs!=null&&mix.measuredTruePeakDb!=null?Math.abs(mix.measuredLufs-mix.targetLufs)<=1&&mix.measuredTruePeakDb<=mix.truePeakDb+.2?"pass":"review":"review",detail:mix?.measuredLufs!=null?`实测 ${mix.measuredLufs} LUFS / ${mix.measuredTruePeakDb} dBTP；有效目标 ${mix.targetLufs} LUFS${spatial?.energyReserveDb?`，含距离余量 ${spatial.energyReserveDb} dB`:""}${mix.footsteps?`；脚步实测 ${mix.footsteps.measured} 条，最大提升限制 ${mix.footsteps.maxBoostLimited} 条，峰值限制 ${mix.footsteps.peakLimited} 条，回退 ${mix.footsteps.fallback} 条`:""}`:"尚无实际混音响度测量"},
     {id:"mix-distance",status:spatial&&spatial.knownClips+spatial.exemptClips>0&&!spatial.unknownClips?"pass":"review",count:spatial?.unknownClips,
       detail:spatial?`按可靠画面距离处理 ${spatial.knownClips} 条，其中远近减益 ${spatial.attenuatedClips} 条；${spatial.unknownClips} 条距离缺失或不确定，保留中性电平；UI/音乐/环境底床豁免 ${spatial.exemptClips} 条，锁定人工设置 ${spatial.lockedClips} 条。距离为近/中/远判断，非米数测量。`:"缺少距离混音依据；历史点位保持原样，需要新分析时再判断远近"},
+    ...(mix?.scoreReview?[{id:'score',status:mix.scoreReview.unresolved?'review' as const:'pass' as const,count:mix.scoreReview.unresolved,
+      detail:`已复测 ${mix.scoreReview.contacts.length} 个主击的短时电平，混音 ${mix.scoreReview.passes} 轮，仍需核对强弱 ${mix.scoreReview.unresolved} 处。`}]:[]),
     {id:"mix-density",status:mix?.peakConcurrency==null||mix.peakConcurrency>SFX_WORKFLOW.mix.density.foregroundConcurrencyReview?"review":"pass",count:mix?.peakConcurrency,
       detail:mix?.peakConcurrency==null?"尚无实际密度报告":mix.peakConcurrency>SFX_WORKFLOW.mix.density.foregroundConcurrencyReview?`前景峰值并发 ${mix.peakConcurrency}，超过${SFX_WORKFLOW.mix.density.foregroundConcurrencyReview}层；需先试听并减少装饰层，避免Boss主线被淹没`:`前景峰值并发 ${mix.peakConcurrency}，未超过密度阈值`},
     {id:"render",status:run.render&&run.render.revision===run.revision?"pass":"review",detail:run.render&&run.render.revision===run.revision?"已有与保存清单一致的预览":"预览缺失或需重新生成"},

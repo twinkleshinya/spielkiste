@@ -135,7 +135,7 @@ export class SfxRenderer {
         const levels = match ? JSON.parse(match[0]) as Record<string, string> : undefined;
         const finite = levels && ["input_i", "input_tp", "input_lra", "input_thresh", "target_offset"].every(k => Number.isFinite(Number(levels[k])));
         if (finite && levels) {
-          if(planned.report.perspective.knownClips>0) {
+          if(verify||planned.report.perspective.knownClips>0) {
             // Fixed gain retains the near/far hierarchy and avoids loudnorm's dynamic fallback.
             const gainDb=round(Math.min(planned.report.targetLufs-Number(levels.input_i),targetTp-Number(levels.input_tp)));
             master=`volume=${gainDb}dB,alimiter=limit=${SFX_WORKFLOW.mix.limiter}:level=0:latency=1`;
