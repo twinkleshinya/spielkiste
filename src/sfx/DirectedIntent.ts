@@ -32,3 +32,34 @@ export function intentRanker(event:Partial<Pick<SoundEvent,'direction'|'query'|'
     return (roleMatch?11:0)+(roleMatch&&material?14:5)*Math.min(2,material);
   };
 }
+
+// Only these fixed labels can leave the workstation. Ignore character/folder names.
+const nameTokens:Record<string,RegExp>={
+  ...roles,cut:/slash|cut|斩|切割/i,blunt:/blunt|钝击/i,heavy:/heavy|hard|large|重击|重型/i,
+  medium:/middle|medium|中等/i,light:/light|small|轻击/i,cast:/cast|施法/i,
+  start:/start|begin|开始/i,end:/end|stop|结束/i,select:/select|ping|提示/i,
+  charge:/charging|charge|蓄力/i,voice:/voice|roar|growl|vocal|吼叫/i,
+  chain:/chain|链条/i,cloth:/cloth|衣物/i,footstep:/footstep|脚步/i
+};
+export function nameLabels(fileName:string){
+  const name=fileName.replace(/([a-z])([A-Z])/g,'$1_$2').toLowerCase();
+  const tags=Object.keys(nameTokens).filter(k=>nameTokens[k].test(name));
+  for(const k of Object.keys(families))if(families[k].test(name)&&!tags.includes(k))tags.push(k);
+  return tags;
+}
+// First retrieve exact action names. A second pass admits related recordings
+// even when generic search terms would push them below the top results.
+export function relatedNames(event:SoundEvent){
+  const kind=event.direction?.kind;
+  if(!kind)return;
+  const materials=palette(event).filter(t=>['shield','axe','sword','blade','fist','metal','cloth','stone','wood','magic'].includes(t));
+  const role=roles[kind];
+  if(!role)return;
+  return (name:string)=>{
+    if(kind==='warning')return /warning|alert|预警|ui.*(?:select|ping|notice|beep)/i.test(name);
+    if(kind==='receive')return /flesh|hurt|肉体|受击|hitbody/i.test(name)&&/hit|impact|blunt|slash|cut|命中|受击|击中/i.test(name);
+    if(kind==='land')return /body.?fall|fall.?body|倒地|落地/i.test(name);
+    if(kind==='recover'&&/起身|get.?up/i.test(event.query+event.description))return /起身|get.?up|stand.?up/i.test(name);
+    return materials.some(m=>families[m].test(name))&&(role.test(name)||kind==='prepare'&&roles.swing.test(name));
+  };
+}
