@@ -65,7 +65,7 @@ const ReaperExportSchema = z.object({ templatePath: z.string().trim().min(1).opt
 async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): Promise<{ model: string; reasoningEffort?: AiReasoningEffort } | undefined> {
   if (parsed.analysisMode !== "auto") return undefined;
 
-  // reference-v6 always uses the local CC Switch-compatible Gemini gateway.
+  // reference-v6 always uses the local CC Switch-compatible model gateway.
   // A direct Google Gemini key is only a valid provider for an explicitly
   // custom automatic workflow, so it must not hide a missing CC Switch config
   // for the standard workflow.
@@ -693,7 +693,7 @@ export class SfxService {
         audio: [...run.selectionReport.audio, ...report.audio]
       };
     } else run.selectionReport = report;
-    run.selectionReport.scope = requiresProjectAudioReview(index)?"full":run.selectionScope || "selective";
+    run.selectionReport.scope = requiresProjectAudioReview(index)||isAstra(report.model)?"full":run.selectionScope || "selective";
     run.warnings.push(...report.warnings);
   }
   async reselect(id: string, body: unknown) {

@@ -103,7 +103,7 @@ function renderAiConfig(snapshot) {
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
   if (!button || !label) return;
   button.dataset.state = snapshot?.ready ? "ready" : "error";
-  label.textContent = snapshot?.ready ? `已连接 · ${snapshot.model} · ${snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? "待测试" : "需要配置";
+  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? "待测试" : "需要配置";
   dot.title = snapshot?.error || snapshot?.baseUrl || "";
 }
 async function loadAiConfig() {
@@ -408,7 +408,7 @@ function renderWorkspace(keepVideo = false) {
   $("warnings").textContent = run.warnings.join("\n"); $("warnings").hidden = !run.warnings.length;
   $("empty-placement-help").hidden = run.placements.some(p => p.enabled&&!run.events.find(e=>e.id===p.eventId)?.muted);
   $("save-state").textContent = dirty ? "修改已暂存 · 预览未更新" : "已保存到本机";
-  $("analysis-summary").hidden = !run.analysisReport; $("analysis-summary").textContent = run.analysisReport ? `${run.analysisReport.model} · ${run.analysisReport.windows} 个重叠窗口 · ${run.analysisReport.refinedContacts} 个接触点完成模型复核。${run.analysisReport.timingNote}` : "";
+  $("analysis-summary").hidden = !run.analysisReport; $("analysis-summary").textContent = run.analysisReport ? `本版点位模型 ${run.analysisReport.model} · ${run.analysisReport.workflow === "astra-whole-v1" ? "全片判断" : `${run.analysisReport.windows} 个分析窗口 · ${run.analysisReport.refinedContacts} 个接触点完成模型复核`}。${run.analysisReport.timingNote}` : "";
   const selection = run.selectionReport;
   const actionEvents = run.events.filter(e => !e.muted&&!["ambience", "music"].includes(e.category));
   const coveredActions = new Set(run.placements.filter(p => p.enabled&&!run.events.find(e=>e.id===p.eventId)?.muted).map(p => p.eventId));
@@ -416,7 +416,7 @@ function renderWorkspace(keepVideo = false) {
   $("selection-summary").hidden = !selection;
   const styleSummaries=[...(run.styleProfile?[`风格：${run.styleProfile.style} · ${run.styleProfile.summary}`]:[]),...(run.referenceStyles||[]).map(r=>`参考作品：${r.keyword} · ${r.profile.summary}`)];
   $("style-summary").hidden=!styleSummaries.length;$("style-summary").textContent=styleSummaries.length?styleSummaries.join("；")+"（文献研究与声音设计推导，未试听参考原声）":"";
-  $("selection-summary").textContent = selection ? selection.processing === "local" ? `本地名称与声学选材 · 已选 ${selection.selectedLayers} 层，缺少 ${selection.rejectedLayers} 层。素材、名称与路径未发送给音频模型；保留差异备选，请试听确认。动作覆盖 ${actionCoverage}/${actionEvents.length} 个。` : `${selection.model} · 音频选材${({ complete: "完成", partial: "部分完成", fallback: "使用规则回退", skipped: "无可分析候选" })[selection.status]}：分析 ${selection.analyzedAssets} 份候选片段（${selection.cachedAssets} 份缓存），选用 ${selection.selectedLayers} 层，拒选 ${selection.rejectedLayers} 层，规则回退 ${selection.fallbackLayers} 层。动作覆盖 ${actionCoverage}/${actionEvents.length} 个，尚缺 ${actionEvents.length - actionCoverage} 个动作素材。只分析候选片段，风格与混音仍需试听。` : "";
+  $("selection-summary").textContent = selection ? selection.model === "gpt-6.3-astra" ? `本版选材 ${selection.model} · 根据匿名声学特征选用 ${selection.selectedLayers} 层，本地保留 ${selection.ruleRetainedLayers||0} 层，回退 ${selection.fallbackLayers} 层。动作覆盖 ${actionCoverage}/${actionEvents.length} 个。未发送原音，请试听确认。` : selection.processing === "local" ? `本地名称与声学选材 · 已选 ${selection.selectedLayers} 层，缺少 ${selection.rejectedLayers} 层。素材、名称与路径未发送给音频模型；保留差异备选，请试听确认。动作覆盖 ${actionCoverage}/${actionEvents.length} 个。` : `${selection.model} · 音频选材${({ complete: "完成", partial: "部分完成", fallback: "使用规则回退", skipped: "无可分析候选" })[selection.status]}：分析 ${selection.analyzedAssets} 份候选片段（${selection.cachedAssets} 份缓存），选用 ${selection.selectedLayers} 层，拒选 ${selection.rejectedLayers} 层，规则回退 ${selection.fallbackLayers} 层。动作覆盖 ${actionCoverage}/${actionEvents.length} 个，尚缺 ${actionEvents.length - actionCoverage} 个动作素材。只分析候选片段，风格与混音仍需试听。` : "";
   if (selection?.scope === "selective") $("selection-summary").textContent += ` 本次为关键与疑难候选复核，其余 ${selection.ruleRetainedLayers || 0} 层沿用名称规则选材。`;
   updatePreviewStatus(); if (!keepVideo) showVideo(false);
   const mix = run.mixReport;

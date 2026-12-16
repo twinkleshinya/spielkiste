@@ -98,6 +98,12 @@ export async function testAiConfigModelSwitchPersistsAndReopens() {
   await $("ai-config-form").onsubmit({ preventDefault() {} });
   assert.equal(saved.reasoningEffort, "xhigh", "Argon must retain the user-selected effort rather than silently lowering it");
   assert.deepEqual(testedModels, ["gemini-4-hydrogen", "gemini-4-argon"]);
+  $("ai-config-model-select").value="gpt-6.3-astra";
+  $("ai-config-model-select").onchange();
+  await $("ai-config-form").onsubmit({preventDefault(){}});
+  assert.equal(saved.model,"gpt-6.3-astra");
+  assert.equal(testedModels.at(-1),saved.model);
+  assert.match($("ai-config-status").textContent,/下次生成 gpt-6\.3-astra/);
   saved = { ...saved, model: "gemini-team" };
   await $("ai-config-open").onclick();
   assert.equal($("ai-config-model-select").value, "custom");

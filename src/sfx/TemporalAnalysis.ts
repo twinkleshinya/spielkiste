@@ -174,13 +174,13 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   }};
   let focusedWindows=0;
   signal?.throwIfAborted();
-  const whole=isAstra(director.model)&&duration<=20;
-  const fps=whole?30:SFX_WORKFLOW.timing.fps;
+  const whole=isAstra(director.model)&&duration<=SFX_WORKFLOW.timing.astraWholeSeconds;
+  const fps=whole?SFX_WORKFLOW.timing.contactFps:SFX_WORKFLOW.timing.fps;
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, whole?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
-  const overviewFrames = whole?frames:frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
-  if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
+  const overviewFrames = whole?frames.slice(0,600):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
+  if (overviewFrames.at(-1) !== frames.at(-1)) { if(whole)overviewFrames.pop(); overviewFrames.push(frames.at(-1)!); }
   progress(options.musicEnabled === false
     ? "AI 1/4：理解完整视频、角色和声音事件"
     : "AI 1/4：理解完整视频、角色和背景音乐结构");
@@ -334,7 +334,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   events = focus.events;
   if (focus.consolidated) warnings.push(`主线优先：合并 ${focus.consolidated} 个同次散落的细碎碎石点位；保留独立关键动作、画面主体及明确要求的细节。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, workflow: "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: whole?1:windows.length, refinedContacts, timingNote: whole?"D版全片判断：最高每秒30帧，按画面时间戳一次判断主次与接触，未另做局部复核。":`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, workflow: whole?"astra-whole-v1":"d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: whole?1:windows.length, refinedContacts, timingNote: whole?"D版全片判断：最高每秒30帧，按画面时间戳一次判断主次与接触，未另做局部复核。":`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events });
   return { events, scenes: overviewFrames, warnings, report };
 }

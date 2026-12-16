@@ -46,6 +46,10 @@ export async function testAiConfigDiscoveryAndPrecedence() {
   });
   try {
     const service = new AiConfigService();
+    const astra = await service.snapshot();
+    assert.equal(astra.model,"gpt-6.3-astra");
+    const wrong = await service.testConnection({configPath:astra.configPath,model:astra.model},async()=>Response.json({model:"gemini-4-argon",output_text:'{"color":"green"}'}));
+    assert.equal(wrong.ok,false,"a gateway substituting Gemini must not pass as Astra");
     const discovered = await service.snapshot("gemini-4-argon");
     assert.equal(discovered.source, "discovered");
     assert.equal(discovered.ready, false, "automatic discovery still requires a media connection test");
