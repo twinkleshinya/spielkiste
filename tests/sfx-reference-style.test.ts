@@ -126,7 +126,7 @@ export async function testStyleConflictNeedsUserClarification(){
 export async function testStyleConflictBrowserClarification(){
   const ui=await editorHarness();ui.$('sound-style').value='修仙';ui.$('reference-works').value='卡赞';ui.$('sound-requirements').value='保留关键蓄力';
   const suggestions=Array.from({length:4},(_,i)=>({title:`混合方式${i+1}`,requirements:`明确混合方向${i+1}`}));let requests:any[]=[];
-  ui.context.fetch=async(url:string,options:any)=>{requests.push({url,body:JSON.parse(options.body)});return {ok:false,status:409,json:async()=>({error:'声音方向存在冲突，请确认混合方式或补充声音要求。',code:'STYLE_CONFLICT',conflicts:[{left:'修仙',right:'卡赞',aspect:'timbre',resolvedByRequirements:false}],suggestions})};};
+  ui.context.fetch=async(url:string,options:any)=>{if(url==='/api/sfx/ai-config')return {ok:true,json:async()=>({configured:false})};requests.push({url,body:JSON.parse(options.body)});return {ok:false,status:409,json:async()=>({error:'声音方向存在冲突，请确认混合方式或补充声音要求。',code:'STYLE_CONFLICT',conflicts:[{left:'修仙',right:'卡赞',aspect:'timbre',resolvedByRequirements:false}],suggestions})};};
   await ui.$('analyze').onclick({preventDefault(){}});
   assert.equal(ui.$('style-conflict-panel').hidden,false);assert.match(ui.$('style-conflict').textContent,/冲突/);
   const choices=ui.$('style-conflict-options').children;
