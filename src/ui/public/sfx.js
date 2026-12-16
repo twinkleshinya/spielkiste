@@ -1042,12 +1042,12 @@ $("remove-event").onclick = guard(()=>quickEdit("event",selectedId,"delete"));
 let importSession = null;
 async function ensureImportSession() {
   if (importSession) return importSession;
-  importSession = await api("/api/upload-session", { targetRoot: ".output/sfx/imports/" + crypto.randomUUID() });
+  importSession = await api("/api/upload-session", {});
   return importSession;
 }
 async function uploadImportedFile(file, kind, relativePath = file.name) {
   const session = await ensureImportSession();
-  const response = await fetch("/api/upload?sessionId=" + encodeURIComponent(session.sessionId) + "&kind=" + encodeURIComponent(kind) + "&targetRoot=" + encodeURIComponent(session.folders.root), { method: "POST", headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name), "x-relative-path": encodeURIComponent(relativePath) }, body: file });
+  const response = await fetch("/api/upload?sessionId=" + encodeURIComponent(session.sessionId) + "&kind=" + encodeURIComponent(kind), { method: "POST", headers: { "content-type": "application/octet-stream", "x-file-name": encodeURIComponent(file.name), "x-relative-path": encodeURIComponent(relativePath) }, body: file });
   const data = await response.json(); if (!response.ok) throw new Error(data.error || ("上传失败：" + file.name)); return data;
 }
 $("pick-video").onclick = () => $("video-file").click();

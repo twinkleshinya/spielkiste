@@ -1,6 +1,6 @@
 {
-  "name": "game-audio-outsourcing-doc-tool",
-  "version": "0.1.12",
+  "name": "spielkiste",
+  "version": "0.1.13",
   "private": true,
   "type": "module",
   "description": "Spielkiste local video sound workstation",
@@ -8,7 +8,7 @@
     "sfx": "node scripts/start-sfx.mjs",
     "sfx:demo": "tsc -p tsconfig.json && node scripts/create-sfx-demo.mjs",
     "predev": "tsc -p tsconfig.json",
-    "dev": "node dist/src/cli.js",
+    "dev": "node scripts/start-sfx.mjs",
     "build": "tsc -p tsconfig.json",
     "ui": "node scripts/start-web.mjs",
     "shortcut": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/create-desktop-shortcut.ps1",
