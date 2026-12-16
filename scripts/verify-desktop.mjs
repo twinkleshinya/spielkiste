@@ -197,7 +197,7 @@ try{
  }
  const ai=await api('/api/sfx/ai-config');report.ai={configured:ai.configured,ready:ai.ready,model:ai.model,source:ai.source};
  if(!process.argv.includes('--ai')){assert.equal(ai.configured,false);assert.equal(ai.ready,false);report.checks.push('clean user has no AI credentials or inherited connection readiness');}
- if(process.argv.includes('--ai')){const test=await api('/api/sfx/ai-config/test',{});assert.equal(test.ok,true);assert.equal(test.model,ai.model);report.ai.test={ok:test.ok,model:test.model,capabilities:test.capabilities,elapsedMs:test.elapsedMs};report.checks.push('actual configured Gemini image and audio connection');}
+ if(process.argv.includes('--ai')){const test=await api('/api/sfx/ai-config/test',{});assert.equal(test.ok,true);assert.equal(test.model,ai.model);report.ai.test={ok:test.ok,model:test.model,capabilities:test.capabilities,elapsedMs:test.elapsedMs};report.checks.push(`actual configured ${test.model} connection`);}
  report.ok=true;
 }catch(error){report.ok=false;report.error=error.stack;throw error;}
 finally{report.finished=new Date().toISOString();await fs.writeFile(path.join(root,'report.json'),JSON.stringify(report,null,2));await fs.writeFile(path.resolve('.output/desktop-acceptance/latest.json'),JSON.stringify({...report,root},null,2));if(process.platform==='win32'){for(const pid of new Set([boot?.processId,child.pid].filter(Boolean))){try{await exec('taskkill.exe',['/PID',String(pid),'/T','/F'],{windowsHide:true});}catch{}}}else child.kill();console.log(JSON.stringify(report,null,2));}

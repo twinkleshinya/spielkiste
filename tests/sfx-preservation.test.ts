@@ -37,31 +37,31 @@ export async function testPreservedVersionReuse() {
     const same=await recreated.create({videoPath:copy,libraryPath:library});
     assert.equal(same.runId,run.id,"identical video uploaded at a new path must open the preserved sounds instead of reselecting");
     const extraLibrary=path.join(root,'extra-library');await fs.mkdir(extraLibrary);
-    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,libraryPaths:[library,extraLibrary]}),/Gemini AI/,'adding a library must not silently reuse the old single-library result');
-    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,audioOutputMode:"sfx"}),/Gemini AI/,
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,libraryPaths:[library,extraLibrary]}),/AI 连接未就绪/,'adding a library must not silently reuse the old single-library result');
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,audioOutputMode:"sfx"}),/AI 连接未就绪/,
       "changing from all audio to SFX only must not reopen a preserved full-audio preview");
-    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,style:'修仙'}),/Gemini AI/,'a new style must not reopen an old unstyled take');
-    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,soundRequirements:'轻一点'}),/Gemini AI/,'new sound requirements must not reuse old matching results');
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,style:'修仙'}),/AI 连接未就绪/,'a new style must not reopen an old unstyled take');
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,soundRequirements:'轻一点'}),/AI 连接未就绪/,'new sound requirements must not reuse old matching results');
     assert.equal(await fs.readFile(path.join(dir,"run.json"),"utf8"),original,"preservation/reopening cannot rewrite the reference");
     const preview=await recreated.render(run.id);assert.equal(preview.runId,run.id);
     assert.equal(await fs.readFile(run.render.video,"utf8"),"accepted preview","rendering an unchanged accepted preview must reuse its exact bytes");
     assert.equal(await fs.readFile(path.join(dir,"run.json"),"utf8"),original);
-    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,reusePreserved:false}),/Gemini AI/,"fresh generation requires AI even when an accepted version exists");
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:library,reusePreserved:false}),/AI 连接未就绪/,"fresh generation requires AI even when an accepted version exists");
     const different=path.join(root,"different.mp4");await fs.writeFile(different,"different video bytes");
-    await assert.rejects(recreated.create({videoPath:different,libraryPath:library}),/Gemini AI/,"different video content requires a new AI analysis");
+    await assert.rejects(recreated.create({videoPath:different,libraryPath:library}),/AI 连接未就绪/,"different video content requires a new AI analysis");
     const otherLibrary=path.join(root,"other-library");await fs.mkdir(otherLibrary);
-    await assert.rejects(recreated.create({videoPath:copy,libraryPath:otherLibrary}),/Gemini AI/,"a different supplied library requires fresh choices");
+    await assert.rejects(recreated.create({videoPath:copy,libraryPath:otherLibrary}),/AI 连接未就绪/,"a different supplied library requires fresh choices");
     const gateway=path.join(root,"gateway.toml");
     await fs.writeFile(gateway,'[model_providers.custom]\nbase_url = "http://127.0.0.1:1/v1"\n');
     const overrides:Record<string,string|undefined>={SFX_USE_CCSWITCH:undefined,SFX_CCSWITCH_CONFIG:gateway,SFX_CCSWITCH_MODEL:"gemini-4-hydrogen",SFX_CCSWITCH_REASONING_EFFORT:undefined,SFX_CCSWITCH_BASE_URL:undefined,SFX_CCSWITCH_BEARER:undefined};
     const before=new Map(Object.keys(overrides).map(key=>[key,process.env[key]]));
     try {
       for(const [key,value] of Object.entries(overrides)){if(value===undefined)delete process.env[key];else process.env[key]=value;}
-      await assert.rejects(recreated.create({videoPath:copy,libraryPath:library}),/Gemini AI/,"selecting Hydrogen must require fresh analysis rather than silently reuse an Argon preview");
-      process.env.SFX_CCSWITCH_MODEL="gemini-4-argon";
+      await assert.rejects(recreated.create({videoPath:copy,libraryPath:library}),/AI 连接未就绪/,"selecting Hydrogen must require fresh analysis rather than silently reuse an Astra preview");
+      process.env.SFX_CCSWITCH_MODEL="gpt-6.3-astra";
       assert.equal((await recreated.create({videoPath:copy,libraryPath:library})).runId,run.id,"the matching model can still reopen its accepted preview without a new connection test");
       process.env.SFX_CCSWITCH_REASONING_EFFORT="xhigh";
-      await assert.rejects(recreated.create({videoPath:copy,libraryPath:library}),/Gemini AI/,"changing effort must require fresh analysis instead of reusing a high preview");
+      await assert.rejects(recreated.create({videoPath:copy,libraryPath:library}),/AI 连接未就绪/,"changing effort must require fresh analysis instead of reusing a high preview");
     }finally{for(const [key,value] of before){if(value===undefined)delete process.env[key];else process.env[key]=value;}}
     run.placements[0].sourceOffset=.4;await service.store.save(run);
     await assert.rejects(recreated.create({videoPath:copy,libraryPath:library}),/保留.*修改/ ,"changed approved edits must not silently trigger a fresh model run");

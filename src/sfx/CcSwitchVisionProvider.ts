@@ -1,5 +1,24 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import os from "node:os";
+import {isAstra} from './WorkflowPolicy.js';
+import {runFfmpeg} from './FfmpegBinaries.js';
+
+// The stamped frames carry absolute timestamps. Group them in reading order for Astra.
+async function contactSheets(buffers:Buffer[],signal?:AbortSignal){
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-frames-'));
+  try{
+    const files:string[]=[];
+    for(let start=0;start<buffers.length;start+=9){
+      const batch=buffers.slice(start,start+9), cols=batch.length<=4?2:3;
+      const file=path.join(dir,`sheet-${start}.jpg`);
+      await Promise.all(batch.map((buffer,i)=>fs.writeFile(path.join(dir,`${start+i}.jpg`),buffer)));
+      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=512:-2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v','2',file],{cancelSignal:signal});
+      files.push(file);
+    }
+    return await Promise.all(files.map(file=>fs.readFile(file)));
+  }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
 import { Scene } from "./models.js";
 import { VideoUnderstandingProvider, VisionEventSchema } from "./SfxVideoAnalyzer.js";
 import { z } from "zod";
@@ -65,9 +84,12 @@ ${CONTACT_ANALYSIS_PROMPT}`;
 
   private async requestFrames(config:CcSwitchConfig,scenes:Scene[],prompt:string,signal?:AbortSignal){
     const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
-    const images=buffers.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
+    const tiled=isAstra(config.model)&&buffers.length>1;
+    const media=tiled?await contactSheets(buffers,signal):buffers;
+    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多9帧，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
+    const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
-    return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,labels):this.chatCompletions(config,prompt,images,signal,labels),frames);
+    return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels),frames);
   }
 
   private headers(config: CcSwitchConfig): Record<string, string> {
@@ -103,6 +125,7 @@ export async function readConfig(file?: string, modelOverride?:string, reasoning
 }
 
 function extractText(body: unknown): string {
+  if(typeof (body as any)?.output_text==="string" && (body as any).output_text.trim())return (body as any).output_text.trim();
   const texts: string[] = [];
   const visit = (value: unknown, fromContent = false) => {
     if (typeof value === "string") return;
