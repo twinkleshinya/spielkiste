@@ -4,7 +4,7 @@ import {z} from 'zod';
 import {withOutboundData} from './DataBoundary.js';
 import {readConfig} from './CcSwitchVisionProvider.js';
 import {modelGatewayError} from './ModelGatewayError.js';
-import {prepareRecovery} from './AdaptiveAnalysis.js';
+import {prepareRecovery,recovery} from './AdaptiveAnalysis.js';
 import {modelJson} from './ModelUsage.js';
 import {ASTRA_MODEL} from './WorkflowPolicy.js';
 import {selectLocalAudio} from './LocalAudioSelector.js';
@@ -55,6 +55,12 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
     let result;
     try{result=answer.safeParse(await ask(prompt,effort,options.signal));}
     catch(error){
+      if(attempt>=2&&recovery(error)){
+        options.signal?.throwIfAborted();
+        for(const {decision} of tasks.slice(i)){decision.basis='fallback';report.fallbackLayers++;}
+        report.warnings.push(`Astra 选材请求暂时未完成，后 ${tasks.length-i} 层沿用本地筛选，需试听。`);
+        break;
+      }
       limit=Math.max(1,Math.ceil(batch.length/2));
       await prepareRecovery(error,attempt++,`按每组 ${limit} 项继续 Astra 选材`,message=>options.progress?.(message),options.signal);
       continue;
@@ -76,7 +82,7 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
   }
   for(const event of events)if(!event.locked&&event.layers?.length)event.candidates=event.layers.flatMap(l=>l.candidates).slice(0,8);
   report.status=report.fallbackLayers||report.rejectedLayers?'partial':'complete';
-  if(report.fallbackLayers)report.warnings.push(`Astra 返回的 ${report.fallbackLayers} 个选择无效，已保留本地候选供试听。`);
+  if(report.fallbackLayers)report.warnings.push(`有 ${report.fallbackLayers} 层未获得有效的 Astra 选材结果，已保留本地候选供试听。`);
   report.elapsedMs=Date.now()-start;
   await writeJson(path.join(options.outputDir,'selection-report.json'),report);
   return report;

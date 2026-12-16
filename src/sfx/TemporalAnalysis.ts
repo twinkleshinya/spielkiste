@@ -1,4 +1,4 @@
-import {AdaptiveAnalysis,astraWindows,spreadFrames,TimingAnswerError,type Span} from './AdaptiveAnalysis.js';
+import {AdaptiveAnalysis,recovery,astraWindows,spreadFrames,TimingAnswerError,type Span} from './AdaptiveAnalysis.js';
 import {extractDescriptionConstraints,reviewDescriptionWindow} from './DescriptionConstraints.js';
 import {creativeContext,type CreativeBrief} from "./CreativeBrief.js";
 import path from "node:path";
@@ -253,7 +253,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
         await readSpan({start,end:round(midpoint+.12)},next);
         await readSpan({start:round(midpoint-.12),end},next);
       };
-      if(attempt<2&&previous?.some(s=>s.stage===stage&&s.status==='调整')&&previous.some(s=>s.stage===`2/4 动作分段 ${start}–${round(midpoint+.12)} 秒`))return split(attempt+1);
+      if(attempt<2&&previous?.some(s=>s.stage===`2/4 动作分段 ${start}–${round(midpoint+.12)} 秒`))return split(attempt+1);
       const prior=proposed.flat().filter(e=>e.end>=start-.2).slice(-6).map(({start,end,type,actor,phase})=>({start,end,type,actor,phase}));
       await adaptive.run(stage,selected,async images=>{
         const prompt=`完整场景：${context}。仅核对 ${start}–${end} 秒的动作。${guardrails}
@@ -332,7 +332,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     const results = await Promise.allSettled(contacts.slice(i, i + parallel).map(async (event, j) => {
       signal?.throwIfAborted(); progress(`AI 3/4：接触点复核 ${i + j + 1}/${contacts.length}（约 ${event.start} 秒）`);
       const attackOutcome = isAttackEvent(event) && event.phase !== "contact";
-      const contactAnchor = hitTime(event) ?? (attackOutcome ? (event.start + event.end) / 2 : event.start);
+      const nextReaction=adaptive&&attackOutcome&&event.contactOutcome==='uncertain'?actions.find(e=>isTargetReactionEvent(e)&&e.actor===event.targetActor&&e.start>=event.end-.1&&e.start<=event.end+.3):undefined;
+      const contactAnchor = hitTime(event) ?? nextReaction?.start ?? (attackOutcome ? (event.start + event.end) / 2 : event.start);
       const start = Math.max(0, contactAnchor - .5), end = Math.min(duration, contactAnchor + .55);
       // Target outcome needs both sides of the contact, not an attacker-only crop.
       const region=attackOutcome || event.contactOutcome !== undefined ? undefined : regions.find((r:z.infer<typeof regionSchema>)=>r.actor===event.actor);
@@ -341,7 +342,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
         ? await media.sampleRegionFrames(video,start,end,SFX_WORKFLOW.timing.contactFps,contactDir,region,signal)
         : await media.sampleFrames!(video,start,end,SFX_WORKFLOW.timing.contactFps,contactDir,signal,1024);
       const checkContact=async(images:Scene[])=>{
-      const prompt = `逐帧复核这一条接触事件：${JSON.stringify({ id: event.id, start: event.start, end:event.end,type: event.type, description: event.description, actor: event.actor,distance:event.distance,importance:event.importance,contactOutcome:event.contactOutcome,targetActor:event.targetActor,contactTime:event.contactTime })}。${guardrails}\n${region?'这是角色局部放大图，距离仍沿用原全景判断。':''}逐张比较最后一张悬空帧与第一张实际接触帧，在evidence写明两张时间和接触部位。阴影重叠、拳头接近地面、身体最低点或随后压实都不能替代首次接触；无法看到接触时明确visible=false，不沿用原时间猜测。\n返回JSON {"visible":true,"start":0.0,"end":0.0,"confidence":0.8,"evidence":"中文说明最后悬空与首次实际接触/地面破裂/命中闪光证据",${spatialShape}}。攻击结果另返回contactOutcome=hit/miss/uncertain，命中时返回targetActor与targetDistance，contactTime取start；环境接触不填这些角色命中字段。没有看到接触时visible=false；明确挥空写miss，遮挡无法判断写uncertain。不要替换成另一角色的动作。start/end整片绝对时间，精确按画面标签，end>start。`;
+      const prompt = `逐帧复核这一条接触事件：${JSON.stringify({ id: event.id, start: event.start, end:event.end,type: event.type, description: event.description, actor: event.actor,distance:event.distance,importance:event.importance,contactOutcome:event.contactOutcome,targetActor:event.targetActor,contactTime:event.contactTime })}。${guardrails}\n${region?'这是角色局部放大图，距离仍沿用原全景判断。':''}${adaptive?"区别预警亮线、武器实际挥动与随后命中。不凭预警亮线认定已经出手。若跨段命中，请以当前画面的首次真实接触为准。":""}逐张比较最后一张悬空帧与第一张实际接触帧，在evidence写明两张时间和接触部位。阴影重叠、拳头接近地面、身体最低点或随后压实都不能替代首次接触；无法看到接触时明确visible=false，不沿用原时间猜测。\n返回JSON {"visible":true,"start":0.0,"end":0.0,"confidence":0.8,"evidence":"中文说明最后悬空与首次实际接触/地面破裂/命中闪光证据",${spatialShape}}。攻击结果另返回contactOutcome=hit/miss/uncertain，命中时返回targetActor与targetDistance，contactTime取start；环境接触不填这些角色命中字段。没有看到接触时visible=false；明确挥空写miss，遮挡无法判断写uncertain。不要替换成另一角色的动作。start/end整片绝对时间，精确按画面标签，end>start。`;
       const ask=()=>director.analyzeFrames(images,prompt,signal);
       const validate=(result:unknown)=>{
       const review = z.object({ visible: z.boolean(), start: z.number().finite().optional(), end: z.number().finite().optional(), confidence: z.number().min(0).max(1).optional(), evidence: z.string().max(2000),distance:DistanceSchema.optional(),importance:ImportanceSchema.optional(), ...ContactFields }).parse(result);
@@ -370,7 +371,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       refinedContacts++;
     }));
     for (const result of results) if (result.status === "rejected") {
-      signal?.throwIfAborted(); if(adaptive)throw result.reason; warnings.push(`局部接触复核失败，保留初次点位待复核：${String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 200)}`);
+      signal?.throwIfAborted(); if(adaptive&&!recovery(result.reason))throw result.reason; warnings.push(`局部接触复核失败，保留初次点位待复核：${String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 200)}`);
     }
   }
   signal?.throwIfAborted(); progress(options.musicEnabled === false
@@ -404,6 +405,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   const focus = consolidateIncidentalDebris(events);
   events = focus.events;
   if (focus.consolidated) warnings.push(`主线优先：合并 ${focus.consolidated} 个同次散落的细碎碎石点位；保留独立关键动作、画面主体及明确要求的细节。`);
+  if(adaptive&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
   const report = { descriptionReview, workflow: adaptive?"astra-adaptive-v1":"d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`D版自适应分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段动作分析`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events });

@@ -27,7 +27,7 @@ export function astraWindows(duration:number){
   return windows;
 }
 export class TimingAnswerError extends Error {}
-function recovery(error:unknown):{reason:string;wait:number}|undefined{
+export function recovery(error:unknown):{reason:string;wait:number}|undefined{
   if(error instanceof GatewayFailure){
     if(error.status===401||error.status===403)return;
     if(error.status===413||error.code==='context_length_exceeded')return {reason:'画面请求过大',wait:error.retryAfterMs??0};
@@ -88,14 +88,14 @@ export class AdaptiveAnalysis {
     return result;
   }
   get adjustments(){return this.steps.filter(s=>s.status==='调整').length;}
-  async run<T>(stage:string,frames:Scene[],work:(images:Scene[],attempt:number)=>Promise<T>,options:{split?:(attempt:number)=>Promise<T>;preserveDensity?:boolean}={},attempt=0):Promise<T>{
+  async run<T>(stage:string,frames:Scene[],work:(images:Scene[],attempt:number)=>Promise<T>,options:{split?:(attempt:number)=>Promise<T>;preserveDensity?:boolean}={},attempt=0,networkRetries=0):Promise<T>{
     await taskCheckpoint();this.signal?.throwIfAborted();
     if(!frames.length)throw new Error(`${stage}未取得有效画面`);
     const step={stage,frames:frames.length,start:frames[0].start,last:frames.at(-1)!.start,attempt,status:'分析中'};
     this.steps.push(step);
     const save=()=>writeJson(path.join(this.dir,'analysis-strategy.json'),this.steps);
     await save();
-    this.progress(`AI ${stage}（${frames.length} 帧${attempt?`，调整 ${attempt}/2`:''}）`);
+    this.progress(`AI ${stage}（${frames.length} 帧${networkRetries?`，重试 ${networkRetries}/2`:attempt?`，调整 ${attempt}/2`:''}）`);
     let result:T;
     try{
       result=await work(frames,attempt);
@@ -104,10 +104,12 @@ export class AdaptiveAnalysis {
       step.status='失败';await save();
       const split=options.split&&frames.length>8&&(!(error instanceof GatewayFailure)||error.status===413||error.code==='context_length_exceeded'||frames.length>48)?options.split:undefined;
       const next=options.preserveDensity||options.split&&!split?frames:spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
-      await prepareRecovery(error,attempt,split?`拆分${stage}，分别核对`:`${next===frames?'重试':'重新组织'}${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
+      const transient=error instanceof GatewayFailure&&[408,429,502,503,504].includes(error.status);
+      const budget=transient&&!split?networkRetries:attempt;
+      await prepareRecovery(error,budget,split?`拆分${stage}，分别核对`:`${next===frames?'重试':'重新组织'}${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
       step.status='调整';await save();
       if(split)return split(attempt+1);
-      return this.run(stage,next,work,options,attempt+1);
+      return this.run(stage,next,work,options,transient?attempt:attempt+1,transient?networkRetries+1:networkRetries);
     }
     step.status='完成';await save();return result;
   }
