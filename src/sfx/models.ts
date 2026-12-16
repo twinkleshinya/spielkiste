@@ -63,7 +63,7 @@ export type SoundEvent = z.infer<typeof EventSchema>;
 export const PlacementSchema = z.object({
   id: z.string().min(1), eventId: z.string().min(1), layerId: z.string().optional(), role: LayerRoleSchema.optional(), locked: z.boolean().optional(), assetId: z.string().min(1),
   start: z.number().finite().nonnegative(), duration: z.number().finite().positive(),
-  sourceOffset: z.number().finite().nonnegative(), gainDb: z.number().finite().min(-60).max(12),
+  sourceOffset: z.number().finite().nonnegative(), gainDb: z.number().finite().min(-60).max(SFX_WORKFLOW.independent.warningBoostDb),
   fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),
   category: CategorySchema, enabled: z.boolean(), loop: z.boolean().optional(),
   sourceEdit: z.object({ assetId: z.string(), sourceOffset: z.number().nonnegative(), duration: z.number().positive(), basis: z.enum(["gemini-audio", "local-bounded", "manual"]), reason: z.string().max(2000) }).optional(),
@@ -100,6 +100,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   mixReport: z.object({ workflow: z.string(), extendedTails: z.number(), naturalTailClips: z.number().optional(), adjustedClips: z.number(), peakConcurrency: z.number(), duckWindows: z.number(), targetLufs: z.number(), truePeakDb: z.number(), measuredLufs: z.number().nullable().optional(), measuredTruePeakDb: z.number().nullable().optional(),
     footsteps:z.object({measured:z.number().int().nonnegative(),maxBoostLimited:z.number().int().nonnegative(),peakLimited:z.number().int().nonnegative(),fallback:z.number().int().nonnegative()}).optional(),
     perspective:z.object({workflow:z.literal("visual-distance-priority-v1"),knownClips:z.number(),attenuatedClips:z.number(),unknownClips:z.number(),exemptClips:z.number(),lockedClips:z.number(),energyReserveDb:z.number(),baseTargetLufs:z.number()}).optional(),
+    scoreReview:z.object({passes:z.number(),contacts:z.array(z.object({at:z.number(),targetDb:z.number(),beforeDb:z.number(),afterDb:z.number(),adjustmentDb:z.number()})),unresolved:z.number()}).optional(),
     mastering:z.enum(["linear-distance-headroom","loudnorm-two-pass","peak-only"]).optional()
   }).optional(),
   analysisReport: z.object({ descriptionReview:DescriptionReviewSchema.optional(), workflow: z.string(), model: z.string(), windows: z.number(), refinedContacts: z.number(), timingNote: z.string() }).optional(),

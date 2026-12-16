@@ -30,7 +30,12 @@ export function createPlacements(events: SoundEvent[], assets: AudioAsset[], vid
       previousMusic = { end: event.end, assetId: asset.id };
     }
     const hasNextCue = music && ordered.some(e => e.category === "music" && Math.abs(e.start - event.end) < .05);
-    const edit = planSourceEdit(event, layer.role, asset, videoDuration, start);
+    // Remove excess head padding, including when the video starts mid-action.
+    if(kind&&['strike','receive','land','warning','swing','rush','prepare','recover'].includes(kind)&&asset.acoustics?.attackTime!==undefined){
+      const anchor=asset.acoustics.attackTime;
+      if(anchor>=sourceOffset&&anchor<(asset.duration??Infinity))sourceOffset=round(Math.max(sourceOffset,anchor-(sync-start)));
+    }
+    const edit = planSourceEdit(event, layer.role, kind?{...asset,onset:sourceOffset}:asset, videoDuration, start);
     const intended = event.end - start + (hasNextCue ? .18 : 0);
     const duration = music ? Math.floor(Math.min(intended, videoDuration - start) * 1000) / 1000 : edit.duration;
     if (duration <= 0) return [];

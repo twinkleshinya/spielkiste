@@ -2,7 +2,7 @@ import type { AudioAsset, SoundEvent, SoundPlacement } from "./models.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { isBreathingEvent } from "./AssetIntent.js";
 
-type EventIntent = Pick<SoundEvent, "type" | "category" | "description" | "start" | "end"> & Partial<Pick<SoundEvent, "phase" | "actor" | "query">>;
+type EventIntent = Pick<SoundEvent, "type" | "category" | "description" | "start" | "end"> & Partial<Pick<SoundEvent, "phase" | "actor" | "query" | "direction">>;
 type ClipIntent = Pick<SoundPlacement, "category"> & Partial<Pick<SoundPlacement, "role">>;
 type Source = Pick<AudioAsset, "fileName"> & Partial<Pick<AudioAsset, "duration" | "onset" | "acoustics">>;
 
@@ -52,7 +52,23 @@ export function planSourceEdit(event: EventIntent, role: string | undefined, ass
     length = Math.min(length, available, Math.max(3, intended + .5));
     reason = measuredEnd === undefined ? "接触瞬态保留有界衰减，待试听复核" : "接触瞬态保留测得的有效衰减尾音";
   } else { length = Math.min(available, intended + SFX_WORKFLOW.editing.movementReleaseSeconds); reason = "动作拟音跟随画面并保留短释放"; }
+  const kind=event.direction?.kind;
+  if(!bed&&!vocal&&kind){
+    const lead=Math.max(0,event.start-start);
+    if(kind==='warning'){
+      length=Math.min(length,Math.max(SFX_WORKFLOW.independent.warningSeconds,lead+.24));
+      reason='短预警保留强起和释放，为主动作留白';
+    }else if(kind==='swing'||kind==='rush'){
+      const release=kind==='rush'?.54:.4;
+      length=Math.max(length,Math.min(lead+release,(asset.acoustics?.energyEnd??0)-sourceOffset+.045));
+      reason='保留破空前沿和动作释放，在接触处让位';
+    }else if(kind==='land')length=Math.min(length,Math.max(.8,lead+.65));
+    else if(kind==='strike'||kind==='receive')length=Math.min(length,lead+(kind==='receive'?1.6:2));
+  }
   const duration = Math.max(0, roundDown(Math.min(length, videoDuration - start, canLoop ? Infinity : available)));
-  const fades = edgeFades(duration, duration + .001 < available);
+  const envelope=kind&&({warning:[.007,.085],prepare:[.032,.16],rush:[.05,.32],swing:[.014,.16],strike:[.005,.20],receive:[.005,.21],land:[.007,.27],recover:[.02,.17]} as Record<string,number[]>)[kind];
+  const fades = edgeFades(duration, duration + .001 < available,
+    envelope?Math.min(envelope[0],Math.max(.005,event.start-start)):0,
+    envelope?Math.min(envelope[1],duration*.24,Math.max(.005,duration-(event.start-start)-.055)):0);
   return { sourceOffset, duration, ...fades, reason, loop: Boolean(canLoop && sourceOffset + duration > (asset.duration ?? Infinity)) };
 }

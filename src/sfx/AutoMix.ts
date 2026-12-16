@@ -66,7 +66,7 @@ function targetLevel(event: SoundEvent | undefined, p: SoundPlacement, asset?: P
 }
 
 /** Timing remains visual; decays and level hierarchy are sound-editing decisions. */
-export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;preserveLevels?:boolean;preservePlacementIds?:ReadonlySet<string>}={}) {
+export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rms90Db:number;peakDb:number}>;preserveSourceEdits?:boolean;preserveLevels?:boolean;preservePlacementIds?:ReadonlySet<string>}={}) {
   const events = new Map(run.events.map(e => [e.id, e]));
   const assets = new Map(run.assets.map(a => [a.id, a]));
   const placements = structuredClone(run.placements);
@@ -97,19 +97,21 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     const decorativeMaterialPenalty = isDecorativeNonContactMaterialAsset(event, a) ? -6 : 0;
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;
     let gain = debris ? planDebrisGain(a) : footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
+    const clip=options.measuredClips?.get(p.id);
     const directed=event.direction&&!recipe&&!footstep&&!debris&&!isBreathingDetail(event,p,a)&&a.acoustics?.rms90Db!==undefined;
     if(directed){
       const {db,kind}=event.direction!;
       const cap=kind==='land'&&event.importance!=='key'?-11:kind==='receive'?-5:kind==='recover'?-9:0;
       const correction=hint?.assetId===a.id?Math.max(-2,hint.trimDb):0;
-      gain=-15+Math.min(db,cap)+correction-a.acoustics!.rms90Db!+decorativeMaterialPenalty;
+      gain=-15+Math.min(db,cap)+correction-(clip?.rms90Db??a.acoustics!.rms90Db!)+decorativeMaterialPenalty;
     }
     const peakCeiling = debris ? SFX_WORKFLOW.mix.debris.peakCeilingDb : footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : directed ? -2 : isForeground(event, p, a) ? -6 : -11;
     // For measured breathing/idle recordings, use a conservative detail cap
     // even when the saved event's old `importance` or source level would
     // otherwise preserve a foreground gain.
-    const breathingDetailCap = isBreathingEvent(event, a) ? -12 : directed ? 12 : 6;
-    const baseGain=Math.max(-60, Math.min(breathingDetailCap, gain, peakCeiling - (a.peakDb ?? 0)));
+    const quietCue=directed&&event.direction?.kind==='warning'&&clip&&clip.rms90Db>-62;
+    const breathingDetailCap = isBreathingEvent(event, a) ? -12 : quietCue ? SFX_WORKFLOW.independent.warningBoostDb : directed ? 12 : 6;
+    const baseGain=Math.max(-60, Math.min(breathingDetailCap, gain, peakCeiling - (directed&&clip?clip.peakDb:a.peakDb ?? 0)));
     const perspective=planPerspective(event,p,a);
     p.gainDb = round(Math.max(-60,baseGain+perspective.distanceGainDb));
     if(footstepPlan) p.mixEvidence={...footstepPlan.evidence,appliedGainDb:p.gainDb,
