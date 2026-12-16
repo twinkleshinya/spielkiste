@@ -7,6 +7,7 @@ import {writeJson} from './SfxRunStore.js';
 import {SFX_WORKFLOW} from './WorkflowPolicy.js';
 import type {FrameDirector} from './TemporalAnalysis.js';
 
+const timing=SFX_WORKFLOW.timing;
 const cue=z.object({
   at:z.number().finite(),end:z.number().finite(),actor:z.string().min(1).max(100),
   kind:z.enum(['warning','prepare','charge','rush','swing','strike','receive','land','recover','voice','foley','ui','other']),
@@ -48,8 +49,8 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
   const groups:SoundEvent[][]=[];
   const previousPlan=await adaptive.previousPlan();
   const read=async(start:number,end:number,attempt=0):Promise<void>=>{
-    const source=frames.filter(f=>f.start>=Math.max(0,start-.38)&&f.start<end+.38);
-    const images=spreadFrames(source,96);
+    const source=frames.filter(f=>f.start>=Math.max(0,start-timing.astraOverlapSeconds)&&f.start<end+timing.astraOverlapSeconds);
+    const images=spreadFrames(source,timing.astraWholeFrames);
     const previous=groups.flat().filter(e=>e.end>=start-1.5||e.direction?.motif).slice(-10).map(e=>[e.start,e.actor,e.type,e.description,e.query,e.direction?.db,e.direction?.motif]);
     const question=`${prompt}\n全片结构（仅供核对）${context}。前段已编排${JSON.stringify(previous)}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。${brief}`;
     const midpoint=round((start+end)/2);
@@ -61,18 +62,18 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
       groups.push(result.events);
     },{preserveDensity:true,split},attempt);
   };
-  for(let start=0;start<duration;start+=8)await read(start,Math.min(duration,start+8));
+  for(let start=0;start<duration;start+=timing.astraWindowSeconds)await read(start,Math.min(duration,start+timing.astraWindowSeconds));
   return groups;
 }
 
 /** Audit the sequence together, using absolute times. Only explicit, evidenced corrections can modify a cue. */
 export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration:number,brief:string,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
   const result:SoundEvent[]=[];
-  for(let start=0;start<duration;start+=8){
-    const end=Math.min(duration,start+8);
+  for(let start=0;start<duration;start+=timing.astraWindowSeconds){
+    const end=Math.min(duration,start+timing.astraWindowSeconds);
     const group=actions.filter(e=>e.start>=start&&e.start<end);
     const source=frames.filter(f=>f.start>=start-.35&&f.start<end+.35);
-    const selected=spreadFrames(source,64);
+    const selected=spreadFrames(source,timing.astraAuditFrames);
     const list=group.map((e,id)=>[id,e.start,e.actor,e.direction?.kind,e.description,e.query,e.direction?.db]);
     const question=`${prompt}\n全片编排查漏。左手与右手可能持不同物体。先单独观察画面中盾牌/披风轮廓、角色接近速度、目标倒飞与身体触地、每次亮线和伤害首次出现、最终复位。再对照草稿，修正遗漏和误判，分别检查每个角色每次动作。画面为准，不要为了增加数量重复音效。只输出补充或纠正项，正确点位不复述。JSON {"cues":[按上面格式],"replace":[被纠正的旧编号数字]}。只有同一角色同一时间的纠正有可见依据时才可替换。时间范围[${start},${end})，全长${duration}秒。草稿[编号,秒,角色,用途,意图,检索词,强弱]：${JSON.stringify(list)}。${brief}`;
     const reviewed=await adaptive.run(`2/4 全片编排查漏 ${start}–${end} 秒`,selected,async images=>adaptive.verified(images,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(images,question,signal),raw=>{
@@ -88,7 +89,7 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
       });
       const novel=additions.filter(a=>!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
       return {raw,events:[...keep,...novel]};
-    }),{preserveDensity:true});
+    }));
     await writeJson(path.join(outputDir,`analysis-audit-${start}.json`),{list,result:reviewed.raw});
     result.push(...reviewed.events);
   }

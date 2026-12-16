@@ -6,7 +6,6 @@ import {z} from 'zod';
 import {GatewayFailure} from './ModelGatewayError.js';
 import {ModelAnswerError} from './ModelAnswer.js';
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
-import {SFX_WORKFLOW} from './WorkflowPolicy.js';
 import {writeJson} from './SfxRunStore.js';
 import {round,type Scene} from './models.js';
 
@@ -16,16 +15,6 @@ export function spreadFrames(frames:Scene[],limit:number){
   return Array.from({length:limit},(_,i)=>frames[Math.round(i*(frames.length-1)/(limit-1))]);
 }
 export type Span={start:number;end:number};
-export function astraWindows(duration:number){
-  const {astraWindowSeconds:size,astraOverlapSeconds:overlap}=SFX_WORKFLOW.timing;
-  const windows:Span[]=[];
-  for(let start=0;start<duration;start=round(start+size-overlap)){
-    const end=round(Math.min(duration,start+size));
-    windows.push({start,end});
-    if(end>=duration)break;
-  }
-  return windows;
-}
 export class TimingAnswerError extends Error {}
 export function recovery(error:unknown):{reason:string;wait:number}|undefined{
   if(error instanceof GatewayFailure){

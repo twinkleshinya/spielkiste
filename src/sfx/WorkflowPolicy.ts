@@ -8,7 +8,7 @@ export const SFX_WORKFLOW = {
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain
   // available through the task controls.
-  timing: {astraWholeSeconds:20,astraWholeFrames:108,astraOverviewFrames:18,astraWindowSeconds:3,astraOverlapSeconds:.4,fps:5,frameWidth:1024,windowSeconds:6,hopSeconds:5.6,reviewFps:12,reviewSeconds:3,reviewHopSeconds:2.8,contactFps:30},
+  timing: {astraWholeSeconds:20,astraWholeFrames:96,astraOverviewFrames:18,astraWindowSeconds:8,astraOverlapSeconds:.38,astraAuditFrames:64,fps:5,frameWidth:1024,windowSeconds:6,hopSeconds:5.6,reviewFps:12,reviewSeconds:3,reviewHopSeconds:2.8,contactFps:30},
   candidates: {searchLimit:40,measuredFamilies:8,alternatives:5,durationSimilarity:.8,bandSimilarity:.985,envelopeSimilarity:.965,centroidDifference:220},
   libraryPreference:{baseWeight:1,defaultWeight:3,minWeight:1,maxWeight:10,maxPaths:12,bonusPerStep:.04,maxBonus:4,overlap:"max",relevanceFirst:true},
   keywordPreference:{defaultWeight:3,minWeight:1,maxWeight:10,maxKeywords:12,match:"literal-name-tokens",overlap:"max",sharedPreferenceBudget:true,relevanceFirst:true},
@@ -27,7 +27,7 @@ export const SFX_WORKFLOW = {
 } as const;
 
 export const WORKFLOW_STAGES = [
-  {id:"timing",name:"画面点位",detail:"D版导演取舍：先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
+  {id:"timing",name:"画面点位",detail:"全片编排、查漏与接触复核，先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
   {id:"retrieval",name:"本地名称与声音意图匹配",detail:"动作阶段只作参考，素材只来自指定目录"},
   {id:"diversity",name:"有差异的备选",detail:"合并编号变体和声学相近录音，不凑满数量"},
   {id:"selection",name:"关键选材",detail:"Astra 根据匿名声学特征选材，私有素材按项目策略在本机匹配"},

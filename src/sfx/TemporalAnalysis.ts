@@ -241,7 +241,12 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   }
   let actions = mergeWindowEvents(proposed);
   if(independent){
-    actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive,originalDirector,signal);
+    try{actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive,originalDirector,signal);}
+    catch(error){
+      signal?.throwIfAborted();
+      if(!recovery(error)||!actions.length)throw error;
+      warnings.push('动作查漏部分失败，保留独立编排并继续密集接触复核，预警、材质与落地需人工确认。');
+    }
     actions=linkDirectedReactions(actions);
   }
   // Re-read distant faces and weapon gestures at their native detail instead of
