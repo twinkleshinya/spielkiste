@@ -1,4 +1,4 @@
-import {reconcileObject,verifiedLanding} from '../src/sfx/SequenceComparison.js';
+import {reconcileObject,verifiedLanding,needsSourceCheck,landingMotion} from '../src/sfx/SequenceComparison.js';
 import {applyStrike,readStrike,strikeView} from '../src/sfx/StrikeReview.js';
 import {lineOnset} from '../src/sfx/WarningTiming.js';
 import assert from 'node:assert/strict';
@@ -57,6 +57,16 @@ export async function testIndependentScore(){
     assert.deepEqual(result.filter(e=>e.start>1.5).map(e=>e.query),['shield rush','shield impact','flesh blunt hit','bodyfall ground impact']);
     assert.equal(verifiedLanding(images,{index:0,air:2,ground:3.5,proof:'越界'}),undefined);
     assert.equal(verifiedLanding(images,{index:0,air:2,ground:images[contact+5].start,proof:'落地'}),images[contact+5].start);
+    assert.ok(needsSourceCheck(hit,{...check,object:'落雷',impactQuery:'lightning impact'}));
+    assert.ok(!needsSourceCheck(hit,check));
+    const sample=images.slice(0,10);
+    const rgb=Buffer.alloc(144*100*3*10);
+    const expected=sample[5].start;
+    assert.equal(landingMotion(rgb,sample,expected),undefined);
+    for(const [frame,y] of [20,22,25,27,31,38,38,37,36,35].entries()){
+      for(let j=0;j<11;j++)for(let k=0;k<18;k++)rgb[((frame*100+y+j)*144+40+k)*3]=150;
+    }
+    assert.equal(landingMotion(rgb,sample,sample[7].start),expected);
     const uncertain=linkDirectedReactions(directedEvents({cues:[cue(1,'strike','metal impact',0),{...cue(1,'receive','flesh hit',-6),actor:'player'}]},0,3,3,.08));
     assert.equal(uncertain[0].contactOutcome,'uncertain');
     assert.equal(normalizeContactEvents(uncertain,3).length,1);
