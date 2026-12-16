@@ -34,7 +34,8 @@ export async function refineWarnings(events:SoundEvent[],frames:Scene[],outputDi
       const found=axis.map(v=>lineOnset(pixels,v)).filter(i=>i!==undefined);
       if(found.length!==1)continue;
       const time=frames[start+found[0]].start;
-      if(time>=e.end||Math.abs(time-e.start)>.23)continue;
+      if(Math.abs(time-e.start)>.23)continue;
+      e.end=round(Math.min(frames.at(-1)!.end,time+(e.end-e.start)));
       e.evidence=`${e.evidence||''}；连续亮线首帧 ${time}s（模型 ${e.start}s）`;
       e.start=round(time);e.timingPrecision=round(time-frames[start+found[0]-1].start);
     }finally{await fs.rm(file,{force:true});}

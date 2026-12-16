@@ -1,3 +1,4 @@
+import {lineOnset} from '../src/sfx/WarningTiming.js';
 import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';
 import os from 'node:os';
@@ -13,6 +14,13 @@ import type {AudioAsset,AudioLibraryIndex} from '../src/sfx/models.js';
 export async function testIndependentScore(){
   const temp=await mkdtemp(path.join(os.tmpdir(),'astra-score-'));
   try{
+    const pixels=Buffer.alloc(144*144*7);
+    for(let i=0;i<7;i++)pixels.fill(255,i*144*144+144*26+30,i*144*144+144*26+48);
+    assert.equal(lineOnset(pixels,false),undefined,'static HUD');
+    pixels.fill(0);
+    for(const i of [3,4])pixels.fill(255,i*144*144+144*76+30,i*144*144+144*76+90);
+    assert.equal(lineOnset(pixels,false),3);
+    assert.equal(lineOnset(pixels,true),undefined);
     const cue=(at:number,kind:string,query:string,db:number)=>({at,end:at+.25,kind,actor:'boss',query,sound:query,range:'near',proof:'visual',db});
     const score=directedEvents({cues:[{...cue(.4,'warning','ui warning',-10),motif:'private_tag'},
       {...cue(1,'strike','shield impact',-4),outcome:'hit',target:'player'},
