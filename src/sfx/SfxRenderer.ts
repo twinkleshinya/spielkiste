@@ -74,11 +74,20 @@ export class SfxRenderer {
           const primaryVocalDuck = planned && event && isCharacterVocal(event, p, asset)
             ? duckFilter(p, planned.primaryDucks || [], false)
             : "";
+          const kind=event?.direction?.kind;
+          const yieldTo=kind==='land'?['warning','strike','recover']:kind==='swing'||kind==='rush'?['strike']:[];
+          const accents=yieldTo.length?active.flatMap(other=>{
+            const cue=run.events.find(e=>e.id===other.eventId);
+            if(!cue?.direction||!yieldTo.includes(cue.direction.kind)||cue.start<=p.start||cue.start>p.start+p.duration+.064)return [];
+            return [{start:cue.start-.064,full:cue.start+.008,hold:cue.start+.14,end:cue.start+.31}];
+          }):[];
+          const accentDuck=accents.length?duckFilter(p,accents,false,kind==='land'?.56:.5):'';
           const duck = planned
-            ? (primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
+            ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
             : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
             : "";
-          return `[${j}:a:0]${[`aresample=${rate}`, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
+          const highPass=kind&&run.autoMix?`highpass=f=${kind==='warning'?200:kind==='strike'?32:kind==='receive'||kind==='land'?65:kind==='swing'||kind==='rush'?45:35}`:'';
+          return `[${j}:a:0]${[`aresample=${rate}`,highPass, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
         });
         // Mixed short inputs can lose continuous timestamps; bound padding and trimming by samples.
         filters.push(`${batch.map((_, j) => `[a${j}]`).join("")}amix=inputs=${batch.length}:normalize=0:duration=longest,apad=whole_len=${sampleCount},atrim=end_sample=${sampleCount},asetpts=N/SR/TB[mix]`);

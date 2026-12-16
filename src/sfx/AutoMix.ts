@@ -96,12 +96,19 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     const footstep=isOrdinaryFootstep(event,a);
     const decorativeMaterialPenalty = isDecorativeNonContactMaterialAsset(event, a) ? -6 : 0;
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;
-    const gain = debris ? planDebrisGain(a) : footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
-    const peakCeiling = debris ? SFX_WORKFLOW.mix.debris.peakCeilingDb : footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : isForeground(event, p, a) ? -6 : -11;
+    let gain = debris ? planDebrisGain(a) : footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
+    const directed=event.direction&&!recipe&&!footstep&&!debris&&!isBreathingDetail(event,p,a)&&a.acoustics?.rms90Db!==undefined;
+    if(directed){
+      const {db,kind}=event.direction!;
+      const cap=kind==='land'&&event.importance!=='key'?-11:kind==='receive'?-5:kind==='recover'?-9:0;
+      const correction=hint?.assetId===a.id?Math.max(-2,hint.trimDb):0;
+      gain=-15+Math.min(db,cap)+correction-a.acoustics!.rms90Db!+decorativeMaterialPenalty;
+    }
+    const peakCeiling = debris ? SFX_WORKFLOW.mix.debris.peakCeilingDb : footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : directed ? -2 : isForeground(event, p, a) ? -6 : -11;
     // For measured breathing/idle recordings, use a conservative detail cap
     // even when the saved event's old `importance` or source level would
     // otherwise preserve a foreground gain.
-    const breathingDetailCap = isBreathingEvent(event, a) ? -12 : 6;
+    const breathingDetailCap = isBreathingEvent(event, a) ? -12 : directed ? 12 : 6;
     const baseGain=Math.max(-60, Math.min(breathingDetailCap, gain, peakCeiling - (a.peakDb ?? 0)));
     const perspective=planPerspective(event,p,a);
     p.gainDb = round(Math.max(-60,baseGain+perspective.distanceGainDb));
@@ -188,8 +195,7 @@ export function duckGainAt(p: SoundPlacement, absoluteTime: number, windows: Duc
     return Math.min(gain, 1 - (1-floor)*envelope);
   }, 1);
 }
-export function duckFilter(p: SoundPlacement, windows: DuckWindow[], foreground = false) {
-  const floor = duckFloor(p);
+export function duckFilter(p: SoundPlacement, windows: DuckWindow[], foreground = false,floor=duckFloor(p)) {
   if (p.locked || foreground || floor === 1) return "";
   const overlapping = windows.filter(w => w.start < p.start+p.duration && w.end > p.start);
   const ramps = overlapping.map(w => {

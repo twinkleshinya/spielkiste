@@ -15,7 +15,12 @@ export function createPlacements(events: SoundEvent[], assets: AudioAsset[], vid
   return ordered.flatMap(event => (event.layers?.length ? event.layers : [{ id: "default", role: event.category === "impact" ? "impact" : event.category, query: event.query, offset: 0, candidates: event.candidates }]).flatMap(layer => {
     const asset = layer.candidates.flatMap(c => { const a = assetById.get(c.assetId); return a?.usable && !isUnverifiedSwingForTarget(event,a,c.reason) ? [a] : []; })[0];
     if (!asset?.usable) return [];
-    const start = (isTargetReactionEvent(event) && event.contactTime !== undefined ? event.contactTime : event.start) + layer.offset;
+    const sync = (isTargetReactionEvent(event) && event.contactTime !== undefined ? event.contactTime : event.start) + layer.offset;
+    // Align the strong onset, retaining a bounded lead-in from the original recording.
+    const kind=event.direction?.kind;
+    const preRoll=kind&&['strike','receive','land','warning','swing','rush','prepare','recover'].includes(kind)
+      ? Math.min(kind==='swing'||kind==='rush'?.38:kind==='prepare'||kind==='recover'?.22:.12,Math.max(0,(asset.acoustics?.attackTime??0)-(asset.onset??0))) : 0;
+    const start=round(Math.max(0,sync-preRoll));
     const music = event.category === "music";
     const sustained = music || event.category === "ambience" || isChargeSustain(event) && isLoopAsset(asset);
     let sourceOffset = Math.min(asset.onset ?? 0, Math.max(0, (asset.duration ?? 1) - .01));

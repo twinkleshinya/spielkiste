@@ -15,21 +15,21 @@ export async function testAdaptiveAnalysis(){
   const media={inspect:async()=>({duration:3,hasAudio:false}),scenes:async()=>[],thumbnail:async()=>'',
     sampleFrames:async(_:string,start:number,end:number,fps:number)=>Array.from({length:Math.ceil((end-start)*fps)},(_,i)=>({start:start+i/fps,end:Math.min(end,start+(i+1)/fps),thumbnail:'fixture.jpg'}))};
   const test=(analyzeFrames:FrameDirector['analyzeFrames'],duration=3,signal?:AbortSignal)=>analyzeTemporal('fixture',duration,root,media,{model:ASTRA_MODEL,analyzeFrames},{musicEnabled:false,audioOutputMode:'sfx',signal});
-  const impact={type:'ground_slam',actor:'boss',category:'impact',phase:'contact',importance:'key',start:2.86,end:3,confidence:.9,description:'落地',query:'slam'};
+  const impact={kind:'land',actor:'boss',range:'near',at:2.86,end:3,db:-9,sound:'落地',proof:'身体首次接触',query:'bodyfall'};
   try{
     const calls:number[]=[];
     const recovered=await test(async(images,prompt)=>{
       calls.push(images.length);
-      if(calls.length===1)throw modelGatewayError('测试',{error:{code:'upstream_overloaded'}},503);
+      if(calls.length===2)throw modelGatewayError('测试',{error:{code:'upstream_overloaded'}},503);
       if(prompt.includes('先理解完整视频'))return {events:[],context:'动作'};
       if(prompt.includes('逐帧复核'))return {visible:true,start:2.9,end:3,evidence:'接触'};
-      return {events:[impact]};
+      return {cues:images[0].start===0?[]:[impact]};
     });
-    assert.deepEqual(calls.slice(0,3),[90,18,36]);
+    assert.deepEqual(calls.slice(0,3),[18,90,57]);
     assert.equal(recovered.events[0].start,2.9);assert.equal(recovered.report.refinedContacts,1);
     assert.equal(recovered.report.model,ASTRA_MODEL);
     const resumed=await analyzeTemporal('fixture',3,path.join(root,'retry'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('should reuse successful visual answers');}},{musicEnabled:false,audioOutputMode:'sfx',resumeDir:root});
-    assert.equal(resumed.events[0].start,2.9);assert.match(resumed.report.timingNote,/复用 3 项/);
+    assert.equal(resumed.events[0].start,2.9);assert.match(resumed.report.timingNote,/复用 4 项/);
     await assert.rejects(analyzeTemporal('fixture',3,path.join(root,'changed'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('new answer required');}},{musicEnabled:true,audioOutputMode:'all',resumeDir:root}),/new answer required/);
     const original=globalThis.fetch;
     try{
@@ -54,10 +54,10 @@ export async function testAdaptiveAnalysis(){
       if(prompt.includes('先理解完整视频'))return {events:[]};
       if(prompt.includes('逐帧复核'))return {visible:true,start:2.9,end:3,evidence:'已落地'};
       if(images[0].start===0)startCalls++;
-      if(images[0].start>2&&!broken){broken=true;return {events:[{...impact,start:.2,end:.4}]};}
-      return {events:images[0].start<2.86?[impact]:[]};
+      if(images[0].start>2&&!broken){broken=true;return {cues:[{...impact,at:.2,end:.4}]};}
+      return {cues:images[0].start<2.86?[impact]:[]};
     },10);
-    assert.equal(startCalls,1);assert.ok(broken);assert.equal(split.report.windows,5);
+    assert.equal(startCalls,1);assert.ok(broken);assert.equal(split.report.windows,3);
     assert.equal(split.events.length,1,'overlapping observations must not add impacts');
     let callsMade=0;
     await assert.rejects(test(async()=>{callsMade++;return parseModelObject('partial');}),/JSON/);
@@ -68,7 +68,7 @@ export async function testAdaptiveAnalysis(){
     const control=new TaskControl(async()=>{});let attempts=0;
     await assert.rejects(control.run(()=>test(async()=>{attempts++;setTimeout(()=>void control.terminate(),20);throw modelGatewayError('等待',{},503,new Headers({'retry-after':'60'}));})),/abort|终止/i);
     assert.equal(attempts,1);
-    const empty=await test(async()=>({events:[]}));assert.equal(empty.events.length,0);
+    const empty=await test(async()=>({events:[],cues:[]}));assert.equal(empty.events.length,0);
     assert.equal(empty.report.refinedContacts,0);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
