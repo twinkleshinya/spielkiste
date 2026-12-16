@@ -46,17 +46,20 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
 /** The first pass describes the whole clip. Return an executable score, not unrelated per-frame labels. */
 export async function directSequence(frames:Scene[],context:string,brief:string,duration:number,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
   const groups:SoundEvent[][]=[];
+  const previousPlan=await adaptive.previousPlan();
   const read=async(start:number,end:number,attempt=0):Promise<void>=>{
     const source=frames.filter(f=>f.start>=Math.max(0,start-.38)&&f.start<end+.38);
     const images=spreadFrames(source,96);
     const previous=groups.flat().filter(e=>e.end>=start-1.5||e.direction?.motif).slice(-10).map(e=>[e.start,e.actor,e.type,e.description,e.query,e.direction?.db,e.direction?.motif]);
     const question=`${prompt}\n全片结构（仅供核对）${context}。前段已编排${JSON.stringify(previous)}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。${brief}`;
     const midpoint=round((start+end)/2);
+    const split=async(next:number)=>{await read(start,midpoint,next);await read(midpoint,end,next);};
+    if(attempt<2&&previousPlan.some(step=>step.stage===`2/4 独立声音编排 ${start}–${midpoint} 秒`))return split(attempt+1);
     await adaptive.run(`2/4 独立声音编排 ${start}–${end} 秒`,images,async batch=>{
       const result=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,start,end,duration,(end-start)/batch.length)}));
       await writeJson(path.join(outputDir,`analysis-score-${groups.length+1}.json`),{start,end,result:result.raw});
       groups.push(result.events);
-    },{preserveDensity:true,split:async next=>{await read(start,midpoint,next);await read(midpoint,end,next);}},attempt);
+    },{preserveDensity:true,split},attempt);
   };
   for(let start=0;start<duration;start+=8)await read(start,Math.min(duration,start+8));
   return groups;
