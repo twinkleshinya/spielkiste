@@ -35,6 +35,14 @@ try{
  const expectedPackage=JSON.parse(await fs.readFile('package.json','utf8'));
  const packagedPackage=JSON.parse(await fs.readFile(path.join(resourceRoot,'package.json'),'utf8'));
  assert.equal(packagedPackage.version,expectedPackage.version,'desktop package must use the current application version');
+ const landing=await fetch(base+'/');assert.equal(landing.url,base+'/sfx?new=1');
+ const html=await landing.text();assert.match(html,/id="create-form"/);assert.doesNotMatch(html,/外包文档/);
+ for(const route of ['/index.html','/app.js','/styles.css','/api/runs','/api/jobs/test','/api/path-preview','/api/run'])assert.equal((await fetch(base+route,{method:route==='/api/run'?'POST':'GET'})).status,404,route);
+ for(const file of ['dist/src/cli.js','dist/src/orchestrator','dist/src/agents','src/templates','src/ui/public/index.html','src/ui/public/app.js'])await assert.rejects(fs.access(path.join(resourceRoot,file)),{code:'ENOENT'});
+ const session=await (await fetch(base+'/api/upload-session',{method:'POST',body:'{}'})).json();
+ const uploaded=await fetch(base+'/api/upload?kind=videos&sessionId='+session.sessionId,{method:'POST',headers:{'x-file-name':encodeURIComponent('测试.mp4')},body:'fixture'});
+ assert.equal(uploaded.status,201);assert.equal(await fs.readFile((await uploaded.json()).path,'utf8'),'fixture');
+ report.checks.push('SFX-only home, legacy routes and resources removed, local video import working');
  const privatePages=new Set(['spielkiste-design-preview.html','sfx-three-compare.html','sfx-method-review.html']);
  const buildHash=createHash('sha256');let comparedFiles=0;
  async function compareResources(relative) {
