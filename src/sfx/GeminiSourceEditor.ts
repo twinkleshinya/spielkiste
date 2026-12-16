@@ -4,12 +4,12 @@ import { z } from "zod";
 import { isCharacterVocal, planSourceEdit, edgeFades } from "./ClipEdit.js";
 import { writeJson } from "./SfxRunStore.js";
 import path from "node:path";
-import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { isAstra, SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import {assertProjectExternalProcessingAllowed,projectProcessingPolicy} from './CreativeBrief.js';
 export type SourceEditTask = { placementId: string; assetId: string; fileName: string; duration: number; event: { start: number; end: number; type: string; description: string; evidence?: string }; proposed: { sourceStart: number; duration: number } };
 export type SourceEditModel = {model:string;editSources(tasks:SourceEditTask[],samples:import("./GeminiAudioSelector.js").AudioSample[],signal?:AbortSignal):Promise<unknown>};
 export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, clips: AudioClipSource, outputDir: string, signal?: AbortSignal) {
-  const localOnly=projectProcessingPolicy(run).localAudio;
+  const localOnly=projectProcessingPolicy(run).localAudio || isAstra(model.model);
   if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
   const assets=new Map(run.assets.map(a=>[a.id,a])),events=new Map(run.events.map(e=>[e.id,e]));
   const report={model:localOnly?'local-bounded':model.model,status:"skipped",decisions:[] as {placementId:string;assetId:string;sourceOffset:number;duration:number;basis:"gemini-audio"|"local-bounded";reason:string}[],warnings:[] as string[]};
@@ -30,7 +30,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   }
   if(localOnly){
     report.status=wanted.length?'fallback':'skipped';
-    if(wanted.length)report.warnings.push('素材禁止外发：源音频使用本地有界裁剪与短淡入淡出，未发送音频或文件名供 Gemini 复核；完整发声及单次接触仍需人工试听。');
+    if(wanted.length)report.warnings.push('素材禁止外发：源音频使用本地有界裁剪与短淡入淡出，未发送音频或文件名供模型复核；完整发声及单次接触仍需人工试听。');
     run.sourceReview={model:report.model,status:report.status as 'fallback'|'skipped',reviewed:report.decisions.length};
     await writeJson(path.join(outputDir,'source-edit-report.json'),report);return report;
   }

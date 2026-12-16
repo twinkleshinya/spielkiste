@@ -373,7 +373,7 @@ export async function testCreativeBriefIsAuxiliaryAndSupportsExplicitReanalysis(
   }
   assert.match(html, /风格词、感受词或具体作品名称/);
   assert.match(html, /先分析声音风格，再匹配声音/);
-  assert.match(html, /Gemini重新分析生成/);
+  assert.match(html, /AI 重新分析生成/);
   assert.match(html, /根据新说明重新分析/);
   assert.match(html, /id="reanalyze-library-path"/);
   assert.match(html, /id="reanalyze-library-paths"/);

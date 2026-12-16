@@ -37,7 +37,7 @@ export async function selectLocalAudio(events:SoundEvent[],index:AudioLibraryInd
     event.candidates=event.layers.flatMap(l=>l.candidates).slice(0,8);
     options.progress?.(`本地选材（素材不外发）：${event.start.toFixed(2)} 秒 ${event.type}`);
   }
-  if(report.decisions.length){report.status='partial';report.warnings.push('本项目素材禁止外发：本次使用本地名称、动作阶段、项目配方及声学测量选材，未调用 Gemini 试听；保留人工试听备选，不能据此宣称音色已通过项目验收。');}
+  if(report.decisions.length){report.status='partial';report.warnings.push('本项目素材禁止外发：本次使用本地名称、动作阶段、项目配方及声学测量选材，未调用模型试听；保留人工试听备选，不能据此宣称音色已通过项目验收。');}
   report.elapsedMs=Date.now()-started;
   await writeJson(path.join(options.outputDir,'selection-report.json'),report);return report;
 }

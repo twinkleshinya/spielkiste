@@ -110,7 +110,7 @@ export function mergeWindowEvents(windows: SoundEvent[][]): SoundEvent[] {
 const spatialShape = `"distance":{"range":"near/mid/far/unknown","confidence":0.8,"evidence":"声源远近的可见依据，不能确定时写unknown"},"importance":"key/support/detail"`;
 const categoryContract = `category只能是${CategorySchema.options.join('/')}，必须逐字选取一个小写值；foley用于脚步、布料、身体与材质细节，impact用于真实接触/撞击，whoosh用于挥动/破空，ambience用于环境底床，music用于配乐，other用于UI反馈、发声及其他声音。动作/声源名称写入type、actor、description、query，不能把ui、footstep、weapon、debris、cloth、swish当作category；同一武器动作按实际声音阶段判断，不能一律算撞击。`;
 const eventShape = `{"id":"本次返回内唯一编号","start":0.0,"end":1.0,"type":"sword_hit","actor":"player","phase":"contact","description":"中文具体描述","query":"brief English filename keywords","category":"impact","confidence":0.8,"evidence":"可见画面证据，不需要推理过程","contactOutcome":"hit","targetActor":"boss","contactEvidence":"首次接触与目标受击反馈证据","contactTime":0.0,${spatialShape}}`;
-const baseGuardrails = `每张图顶端及图片前文本都是整片 ABSOLUTE TIME，禁止相对窗口计时。只报实际可见事件，不预测窗口外的命中。持续姿势是持续事件，不是连续新攻击；没有明显身体动作的静止待机不生成前景拟音，但如果胸口/腹部有清晰起伏、呼吸或喘息可见，头发/衣物有持续动作，或待机本身是当前画面主体，必须记录为呼吸/身体细节事件，并按key/support/detail分层。抬臂、下摆、调整姿态等尚未接触地面的动作优先考虑轻微身体/布料/空气运动；没有明确材质证据时，铠甲、金属、链条、碰撞、叮当类素材只能作为低权重点缀，不能压住高权重动作；如果画面明确看到铠甲摩擦、金属接触或链条运动，则允许使用相应素材并记录可见证据。分清玩家与Boss、起手与接触、红色预警与伤害；接触取首次碰撞/闪光/破土/落地帧，不能用起手帧替代。橙色命中光不等于火焰爆炸。UI只报真实切换/反馈，不为静态HUD、伤害数字或镜头切换凭空发声；新增伤害数字配合受击反应或血条变化可以支持延迟技能命中的证据，需写明可见依据。没有可见命中证据就不报命中。可见动作逐项覆盖，优先包括蓄力档位、跳跃、挥刀、咆哮、捶胸、主要落地、地刺和受击；碎石只在有独立声音意义时克制保留。query匹配文件名，简短而准确，不堆无关词；cast用于施法，charge用于蓄力，swish用于挥动，impact用于实际接触。准备/抬手/收势不能匹配impact；contact表示真实接触。多次捶胸、挥击逐次分开记录，type用chest_pound/sword_swing/sword_hit/land/ground_slam等稳定名称；同一动作的跨窗type一致。category和phase只能取列举值中的一个。
+const baseGuardrails = `每张图顶端及图片前文本都是整片 ABSOLUTE TIME，禁止相对窗口计时。只报实际可见事件，不预测窗口外的命中。持续姿势是持续事件，不是连续新攻击；没有明显身体动作的静止待机不生成前景拟音，但如果胸口/腹部有清晰起伏、呼吸或喘息可见，头发/衣物有持续动作，或待机本身是当前画面主体，必须记录为呼吸/身体细节事件，并按key/support/detail分层。抬臂、下摆、调整姿态等尚未接触地面的动作优先考虑轻微身体/布料/空气运动；没有明确材质证据时，铠甲、金属、链条、碰撞、叮当类素材只能作为低权重点缀，不能压住高权重动作；如果画面明确看到铠甲摩擦、金属接触或链条运动，则允许使用相应素材并记录可见证据。分清玩家与Boss、起手与接触、红色预警与伤害；接触取首次碰撞/闪光/破土/落地帧，不能用起手帧替代。橙色命中光不等于火焰爆炸。UI只报真实切换/反馈，不为静态HUD、伤害数字或镜头切换凭空发声；新增伤害数字配合受击反应或血条变化可以支持延迟技能命中的证据，需写明可见依据。没有可见命中证据就不报命中。逐项核对有声音意义的关键动作，优先包括蓄力档位、跳跃、挥刀、咆哮、捶胸、主要落地、地刺和受击；碎石只在有独立声音意义时克制保留。query匹配文件名，简短而准确，不堆无关词；cast用于施法，charge用于蓄力，swish用于挥动，impact用于实际接触。准备/抬手/收势不能匹配impact；contact表示真实接触。多次捶胸、挥击逐次分开记录，type用chest_pound/sword_swing/sword_hit/land/ground_slam等稳定名称；同一动作的跨窗type一致。category和phase只能取列举值中的一个。
 每条事件额外输出distance和importance。distance相对摄像机及画面玩家的听觉视点，只分near近景、mid中景、far远景、unknown不确定，附独立confidence和简短可见evidence；结合地面纵深、角色与玩家间距、遮挡及运动判断，不以Boss身体巨大或单帧占屏大小代替距离，更不能编造米数。按这次声音实际发声位置判断：远处怪物的吼叫/捶胸在怪物处，飞到玩家身边的石块命中/地刺破土按近处落点，不继承攻击者距离。发声位置显著变化时按真实动作阶段划分，不能把同一声反复复制；UI/配乐/环境底床记unknown，不继承Boss距离。importance按当前动作的游戏可读性选key关键预警/咆哮/蓄力/主要释放/重击与命中、support普通主体、detail细碎脚步/碎屑/衣物/尾部装饰；真实重要的落地可为key，不能把每条接触或每个Boss动作都标key。普通走路/奔跑脚步按detail，近景仅表示较近而不代表必须响亮；除非用户明确要求脚步作为叙事或玩法重点，不让普通脚步与捶地、主要命中、吼叫和预警同级。`;
 
 const guardrails = `${baseGuardrails}
@@ -136,7 +136,7 @@ export function parseEvents(value: unknown, duration: number, precision: number)
 export async function analyzeTemporal(video: string, duration: number, outputDir: string, media: MediaSource, director: FrameDirector, options: AnalysisOptions = {}) {
   let brief=creativeContext(options);
   const originalDirector=director;
-  const signal = options.signal, progress = options.progress || (() => {});
+  const signal = options.signal, progress = (message:string) => options.progress?.(message.replace(/^AI /, `${director.model || "AI"} `));
   if (!media.sampleFrames) throw new Error("当前媒体工具不支持密集时间帧");
   const warnings: string[] = [];
   let categoryRepairs=0;
@@ -147,12 +147,12 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     if(!envelope.success)return original;
     const invalid=envelope.data.events.flatMap((item,eventIndex)=>item&&typeof item==='object'&&!Array.isArray(item)&&!CategorySchema.safeParse((item as any).category).success?[{...item,eventIndex}]:[]);
     if(!invalid.length)return original;
-    // Ask Gemini to classify only the invalid fields. It cannot change timings,
+    // Ask AI to classify only the invalid fields. It cannot change timings,
     // discard valid events, or replace contact evidence through this response.
     const file=path.join(outputDir,`analysis-category-repair-${++categoryRepairs}.json`);
     const record:{status:string;original:unknown;invalidEventIndices:number[];response?:unknown;error?:string}={status:'pending',original,invalidEventIndices:invalid.map(item=>item.eventIndex)};
     await writeJson(file,record);
-    progress(`Gemini 事件分类格式校正：${invalid.length} 个分类（保留动作与时间）`);
+    progress(`AI 事件分类格式校正：${invalid.length} 个分类（保留动作与时间）`);
     try{
       signal?.throwIfAborted();
       record.response=await originalDirector.analyzeFrames(scenes,`事件分类格式校正。已有画面分析中的以下category不符合工具格式。${categoryContract}
@@ -164,7 +164,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       const expected=new Set(record.invalidEventIndices),mapped=new Map(corrections.map(item=>[item.eventIndex,item.category]));
       if(corrections.length!==expected.size||mapped.size!==expected.size||corrections.some(item=>!expected.has(item.eventIndex)))throw new Error('遗漏、重复或引用了未请求的事件');
       record.status='repaired';await writeJson(file,record);
-      warnings.push(`Gemini 事件分类格式校正：已校正 ${invalid.length} 个分类，原动作、时间、角色、主次与证据保持不变。`);
+      warnings.push(`AI 事件分类格式校正：已校正 ${invalid.length} 个分类，原动作、时间、角色、主次与证据保持不变。`);
       return {...envelope.data,events:envelope.data.events.map((item,index)=>mapped.has(index)?{...(item as Record<string,unknown>),category:mapped.get(index)}:item)};
     }catch(error){
       record.status='failed';record.error=error instanceof z.ZodError?'返回字段未通过分类校验':String(error instanceof Error?error.message:error).slice(0,500);await writeJson(file,record);
@@ -174,14 +174,14 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   }};
   let focusedWindows=0;
   signal?.throwIfAborted();
-  progress("Gemini 1/4：抽取带绝对时间的密集动作帧（5 FPS）");
+  progress("AI 1/4：抽取带绝对时间的密集动作帧（5 FPS）");
   const frames = await media.sampleFrames(video, 0, duration, SFX_WORKFLOW.timing.fps, path.join(outputDir, "frames", "dense"), signal, SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
   const overviewFrames = frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
   progress(options.musicEnabled === false
-    ? "Gemini 1/4：理解完整视频、角色和声音事件"
-    : "Gemini 1/4：理解完整视频、角色和背景音乐结构");
+    ? "AI 1/4：理解完整视频、角色和声音事件"
+    : "AI 1/4：理解完整视频、角色和背景音乐结构");
   const descriptionConstraints=await extractDescriptionConstraints(originalDirector,overviewFrames,options,signal);
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
   const overviewPrompt = `你是游戏视频声音导演，先理解完整视频 ${duration} 秒。${guardrails}
@@ -206,9 +206,9 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   // Bounded concurrency keeps the local gateway responsive and covers the entire clip.
   for (let i = 0; i < windows.length; i += 2) {
     const results = await Promise.allSettled(windows.slice(i, i + 2).map(async (window, j) => {
-      signal?.throwIfAborted(); progress(`Gemini 2/4：动作分段 ${i + j + 1}/${windows.length}（${window.start}–${window.end} 秒）`);
+      signal?.throwIfAborted(); progress(`AI 2/4：动作分段 ${i + j + 1}/${windows.length}（${window.start}–${window.end} 秒）`);
       const selected = frames.filter(f => f.start >= window.start - .001 && f.start < window.end);
-      const result = await director.analyzeFrames(selected, `完整场景：${context}\n只分析窗口 ${window.start}–${window.end} 秒中的实际动作。${guardrails}\n返回JSON {"events":[${eventShape}]}。本轮不含环境和音乐；先逐个角色检查头口发声动作、预警、蓄力、攻击与接触，再检查普通移动和脚步，不能用大量脚步替代关键动作。吼叫需有张嘴、胸颈用力等动态证据；仅单帧露齿不能证明吼叫。最多60个事件，描述中文，保留细小但真实的动作与UI反馈。`, signal);
+      const result = await director.analyzeFrames(selected, `完整场景：${context}\n只分析窗口 ${window.start}–${window.end} 秒中的实际动作。${guardrails}\n返回JSON {"events":[${eventShape}]}。本轮不含环境和音乐；先逐个角色检查头口发声动作、预警、蓄力、攻击与接触，再检查普通移动和脚步，不能用大量脚步替代关键动作。吼叫需有张嘴、胸颈用力等动态证据；仅单帧露齿不能证明吼叫。最多60个事件，描述中文，仅保留独立且必要的动作与UI反馈。允许留白，连续动作尽量组织成完整的声音弧线，区分格挡、闪避、砸空、真实命中和反击。不要按粒子、文字、重心变化逐次发声。`, signal);
       await writeJson(path.join(outputDir, `analysis-window-${i + j + 1}.json`), { ...window, result });
       return parseEvents(result, duration, .2).filter(e => e.category !== "music" && e.category !== "ambience" && e.start >= window.start - .2 && e.start < window.end);
     }));
@@ -218,7 +218,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   // Re-read distant faces and weapon gestures at their native detail instead of
   // relying on one compressed whole-frame view for all subsequent passes.
   if(media.sampleRegionFrames)for(const [regionIndex,region]of regions.entries())for(const [i,window]of windows.entries()){
-    signal?.throwIfAborted();progress(`Gemini 角色局部动作查漏：${region.actor} · ${i+1}/${windows.length}`);
+    signal?.throwIfAborted();progress(`AI 角色局部动作查漏：${region.actor} · ${i+1}/${windows.length}`);
     try{
       const selected=await media.sampleRegionFrames(video,window.start,window.end,SFX_WORKFLOW.timing.fps,path.join(outputDir,'frames',`focus-${regionIndex+1}-${i+1}`),region,signal);
       const existing=actions.filter(e=>e.start<window.end&&e.end>window.start).map(({start,end,type,actor,description})=>({start,end,type,actor,description}));
@@ -231,7 +231,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   // Revisit each section with the current list visible to find omitted secondary actions.
   for (let i = 0; i < windows.length; i += 2) {
     const results = await Promise.allSettled(windows.slice(i, i + 2).map(async (window, j) => {
-      signal?.throwIfAborted(); progress(`Gemini 2/4：动作覆盖查漏 ${i + j + 1}/${windows.length}`);
+      signal?.throwIfAborted(); progress(`AI 2/4：动作覆盖查漏 ${i + j + 1}/${windows.length}`);
       const existing = actions.filter(e => e.start < window.end && e.end > window.start).map(e => ({ start: e.start, end: e.end, type: e.type, actor: e.actor, phase: e.phase, description: e.description }));
       const selected = frames.filter(f => f.start >= window.start - .001 && f.start < window.end);
       const result = await director.analyzeFrames(selected, `动作覆盖查漏。场景：${context}。窗口 ${window.start}–${window.end}。现有清单：${JSON.stringify(existing)}。${guardrails}\n逐张对照，只返回清单遗漏的真实动作：尤其头口与胸颈的发声动作、预警与蓄力、落地后再次挥刀/命中、Boss抬臂/砸下、捶胸连续接触、UI收起。不要把“收势/站立/恢复”等泛称覆盖的区间当作没有其他动作。禁止重复已有事件，未遗漏则空数组。返回 {"events":[${eventShape}]}，不含音乐环境，最多25条。`, signal);
@@ -244,7 +244,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   // Short, sharper sequences avoid treating a whole recovery pose as one action.
   for (let i = 0; i < reviewWindows.length; i += 2) {
     const results = await Promise.allSettled(reviewWindows.slice(i, i + 2).map(async (window, j) => {
-      signal?.throwIfAborted(); progress(`Gemini 2/4：短窗动作复查 ${i + j + 1}/${reviewWindows.length}（${window.start}–${window.end} 秒）`);
+      signal?.throwIfAborted(); progress(`AI 2/4：短窗动作复查 ${i + j + 1}/${reviewWindows.length}（${window.start}–${window.end} 秒）`);
       const existing = actions.filter(e => e.start < window.end && e.end > window.start).map(e => ({ id: e.id, start: e.start, end: e.end, type: e.type, actor: e.actor, phase: e.phase, category: e.category, description: e.description }));
       const selected = await media.sampleFrames!(video, window.start, window.end, SFX_WORKFLOW.timing.reviewFps, path.join(outputDir, "frames", `action-review-${i + j + 1}`), signal, 768);
       const result = await director.analyzeFrames(selected, `短窗动作复查。场景：${context}。只审核 ${window.start}–${window.end} 秒。现有清单：${JSON.stringify(existing)}。${guardrails}\n这组画面更清晰且每秒12帧，逐帧检查武器轨迹、双方身体、地面、技能光效和变化的UI。站起/收势/待机的泛称不能代替实际再次挥刀；持续捶胸要逐次标出首次接触；一次砸地不能被不同说法重复计数，脚落地和拳砸地按真实身体部位区分。\n只返回漏项或纠正项，没问题不要复述。JSON {"replaceEventIds":["被纠正或重复的原事件id"],"events":[${eventShape}]}。只有证据明确且你提供了更准确替代动作时才删除原事件；局部复查不得删除跨越此窗口的整个持续事件，环境和音乐不变，最多35个动作。`, signal);
@@ -267,7 +267,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   let refinedContacts = 0;
   for (let i = 0; i < contacts.length; i += 2) {
     const results = await Promise.allSettled(contacts.slice(i, i + 2).map(async (event, j) => {
-      signal?.throwIfAborted(); progress(`Gemini 3/4：接触点复核 ${i + j + 1}/${contacts.length}（约 ${event.start} 秒）`);
+      signal?.throwIfAborted(); progress(`AI 3/4：接触点复核 ${i + j + 1}/${contacts.length}（约 ${event.start} 秒）`);
       const attackOutcome = isAttackEvent(event) && event.phase !== "contact";
       const contactAnchor = hitTime(event) ?? (attackOutcome ? (event.start + event.end) / 2 : event.start);
       const start = Math.max(0, contactAnchor - .5), end = Math.min(duration, contactAnchor + .55);
@@ -301,15 +301,15 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     }
   }
   signal?.throwIfAborted(); progress(options.musicEnabled === false
-    ? "Gemini 4/4：合并跨段事件与画面证据"
-    : "Gemini 4/4：合并跨段事件、整理音乐点位与画面证据");
+    ? "AI 4/4：合并跨段事件与画面证据"
+    : "AI 4/4：合并跨段事件、整理音乐点位与画面证据");
   let events = normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
   let descriptionReview:import('./CreativeBrief.js').DescriptionReview|undefined;
   if(descriptionConstraints){
     const reviewed:SoundEvent[][]=[],missing:Array<{requirementId:string;reason:string}>=[];
     for(let start=0;start<duration;start+=6){
       const end=Math.min(duration,start+6);
-      progress(`Gemini 描述逐项复核：${start}–${end} 秒`);
+      progress(`AI 描述逐项复核：${start}–${end} 秒`);
       const selected=frames.filter(f=>f.start>=Math.max(0,start-.2)&&f.start<Math.min(duration,end+.2));
       const result=await reviewDescriptionWindow(director,selected,events.filter(e=>e.start>=start&&e.start<end),descriptionConstraints,duration,start,end,eventShape,signal);
       if(result.repairCount)warnings.push(`描述逐项复核 ${start}–${end} 秒：首次返回未通过校验，已重新审核该窗口并通过；未放宽描述范围。`);
@@ -318,7 +318,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     events=normalizeContactEvents(mergeWindowEvents(reviewed), duration, { synthesize: false });
     descriptionReview={constraints:descriptionConstraints,requirements:descriptionConstraints.requirements.filter(r=>r.requiresSound).map(r=>{
       const matches=events.filter(e=>e.descriptionRequirementIds?.includes(r.id));
-      return {...r,eventIds:matches.map(e=>e.id),status:matches.length?'located' as const:'not-visible' as const,reason:matches.length?'Gemini 已按画面定位':missing.filter(m=>m.requirementId===r.id).map(m=>m.reason).join('；')||'未确认对应画面动作，请检查说明或补充定位'};
+      return {...r,eventIds:matches.map(e=>e.id),status:matches.length?'located' as const:'not-visible' as const,reason:matches.length?'AI 已按画面定位':missing.filter(m=>m.requirementId===r.id).map(m=>m.reason).join('；')||'未确认对应画面动作，请检查说明或补充定位'};
     })};
     for(const r of descriptionReview.requirements)if(r.status!=='located')warnings.push(`描述要求未覆盖：${r.text}（${r.reason}）`);
     await writeJson(path.join(outputDir,'description-review.json'),descriptionReview);

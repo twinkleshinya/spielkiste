@@ -5,7 +5,7 @@ import path from 'node:path';
 import { projectProcessingPolicy, type CreativeBrief } from './CreativeBrief.js';
 
 type FrameEvidence={time:number;sha256:string};
-type OutboundKind='visual-frames'|'audio-materials'|'library-metadata'|'full-video'|'style-documents';
+type OutboundKind='anonymous-features'|'visual-frames'|'audio-materials'|'library-metadata'|'full-video'|'style-documents';
 type OutboundScope={kind:OutboundKind;frames?:FrameEvidence[]};
 type RequestEvidence={kind:OutboundKind;destination:string;path:string;frames?:FrameEvidence[];audioMaterials:boolean;libraryMetadata:boolean;fullVideo:boolean};
 type BoundaryReport={version:1;runId:string;operation:string;startedAt:string;completedAt?:string;policy:ReturnType<typeof projectProcessingPolicy>;requests:RequestEvidence[];blocked:{kind:string;reason:string}[];audioMaterialsSent:boolean;libraryMetadataSent:boolean;fullVideoUploaded:boolean;localSteps:string[];note:string};
@@ -33,7 +33,8 @@ export function enforceDataBoundary(url:string|URL,init:RequestInit){
       visit(JSON.parse(init.body));
     }catch{/* unclassified payloads below fail closed for private work */}
   }else if(init.body)containsVideo=true;
-  const reason=containsAudio&&!policy.audioAllowed?'禁止音频素材外发'
+  const reason=scope?.kind==='anonymous-features' && (policy.privateProject || containsAudio || containsVideo) ? '禁止提交私有项目特征或媒体'
+    :containsAudio&&!policy.audioAllowed?'禁止音频素材外发'
     :containsVideo&&(policy.framesOnly||!policy.audioAllowed||!policy.visualAllowed)?'禁止完整视频及原音轨外发'
     :restricted&&!scope?'禁止未分类数据外发'
     :scope?.kind==='visual-frames'&&!policy.visualAllowed?'禁止视频画面外发'

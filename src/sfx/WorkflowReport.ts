@@ -2,7 +2,7 @@ import path from "node:path";
 import type {SfxRun} from "./models.js";
 import {isCharacterVocal} from "./ClipEdit.js";
 import {similarRecordings} from "./CandidateDiversity.js";
-import {SFX_WORKFLOW,WORKFLOW_STAGES} from "./WorkflowPolicy.js";
+import {isAstra,isSupportedModel,SFX_WORKFLOW,WORKFLOW_STAGES} from "./WorkflowPolicy.js";
 import {chargeContinuityAdvice} from "./SoundIntentReview.js";
 import {hitTime, isConfirmedHit, isTargetReactionEvent, isUncertainContact} from "./ContactOutcome.js";
 
@@ -27,7 +27,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
   const vocalPending=vocal.filter(p=>p.sourceEdit?.basis!=="gemini-audio");
   const mix=run.mixReport;
   const spatial=mix?.perspective;
-  const timingOk=Boolean(run.analysisReport&&/^gemini(?:-|$)/i.test(run.analysisReport.model)&&["ccswitch","gemini"].includes(run.analysisMode));
+  const timingOk=Boolean(run.analysisReport&&isSupportedModel(run.analysisReport.model)&&["ccswitch","gemini"].includes(run.analysisMode));
   const timingIssues=run.warnings.filter(w=>/动作查漏部分失败|角色局部复查失败|部分短窗复查失败|局部接触复核失败/.test(w));
   const selectionOk=run.selectionReport?.status==="complete";
   const localSelection=run.selectionReport?.processing==='local';
@@ -57,7 +57,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     ...(run.status==="failed"?[{id:"execution",status:"fail" as const,detail:`生成失败：${run.error||run.progress||"任务未完成"}`}]:[]),
     {id:"sound-intent",status:soundConflicts.length||localSelection?"review":"pass",count:soundConflicts.length,detail:localSelection?'素材未外发，当前为本地名称与声学测量匹配；持续声、音色及项目边界需人工试听':soundConflicts.length?soundConflicts.join("；"):"已有音频描述中未发现持续蓄力的脉冲冲突；片段描述不能代替完整试听"},
     {id:"content",status:run.events.length&&enabled.length?"pass":"review",detail:run.events.length&&enabled.length?`${run.events.length} 个点位、${enabled.length} 个启用贴片`:"尚未生成有效点位与贴片，不能视为已完成音效制作"},
-    {id:"timing",status:timingOk&&!timingIssues.length?"pass":"review",count:timingIssues.length,detail:timingOk?timingIssues.length?`有 Gemini 初次点位，${timingIssues.length} 项后续复核失败，需复核；不能视为全部完成`:"有 Gemini 动作点位依据；采样帧率不等于准确率保证":"缺少完整 Gemini 点位依据"},
+    {id:"timing",status:timingOk&&!timingIssues.length?"pass":"review",count:timingIssues.length,detail:timingOk?timingIssues.length?`有 ${run.analysisReport?.model} 初次点位，${timingIssues.length} 项后续复核失败，需复核；不能视为全部完成`:`有 ${run.analysisReport?.model} 动作点位依据，采样帧率不等于准确率保证`:"缺少完整 AI 点位依据"},
     {id:"sources",status:outside.length?"fail":"pass",count:outside.length,detail:outside.length?"存在指定音效/音乐目录外的已用素材":"所有启用素材来自指定目录"},
     {id:"ranges",status:ranges.length?"fail":"pass",count:ranges.length,detail:ranges.length?"源音频/视频范围或素材时长需修正":"已用素材范围有效"},
     {id:"fades",status:fades.length?fades.every(p=>p.locked||events.get(p.eventId)?.locked)?"review":"fail":"pass",count:fades.length,detail:fades.length?"部分贴片无有效淡入淡出（锁定项保留人工设置）":"启用贴片均有有效淡入淡出"},
@@ -66,7 +66,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     {id:"hit-reaction-coverage",status:missingReactions.length||uncertainContacts.length?"review":"pass",count:missingReactions.length+uncertainContacts.length,
       detail:run.audioOutputMode==="music"?"仅音乐模式，无角色受击制作要求":`${confirmedHits.length?`确认命中 ${confirmedHits.length} 次；已配目标受击 ${confirmedHits.length-missingReactions.length}/${confirmedHits.length} 次${missingReactions.length?`；缺少或未对齐受击贴片：${missingReactions.map(e=>e.description).join("；")}`:""}${reactionCandidateGaps.length?`；其中 ${reactionCandidateGaps.length} 次无可用受击候选`:""}`:"未确认角色命中；挥空不自动添加受击声"}${uncertainContacts.length?`；${uncertainContacts.length} 次接触不确定，需人工复核`:""}`},
     {id:"music-ambience",status:run.audioOutputMode === "sfx" ? "pass" : run.events.some(e=>!e.muted&&(e.category==="music"&&!covered.has(e.id)&&run.musicEnabled!==false||e.category==="ambience"&&!covered.has(e.id)))?"review":"pass",detail:run.audioOutputMode === "sfx" ? `仅音效模式：已跳过音乐分析、独立音乐目录扫描和音乐候选；环境 ${run.events.filter(e=>e.category==="ambience").length} 段按画面依据处理` : `已列音乐 ${run.events.filter(e=>e.category==="music").length} 段、环境 ${run.events.filter(e=>e.category==="ambience").length} 段；所列段落缺素材时保留复核，不强加没有画面依据的声音`},
-    {id:"selection",status:selectionOk?"pass":"review",count:localSelection?run.selectionReport?.pendingAuditionLayers:run.selectionReport?.fallbackLayers,detail:localSelection?`本地选材 ${run.selectionReport?.selectedLayers||0} 层，未调用 Gemini 试听；保留差异备选，需人工试听确认`:selectionOk?`Gemini 已完成${run.selectionReport?.scope==="selective"?"关键与疑难":"报告所列"}候选判断；其他动作保留本地规则选材`:`候选判断未完整完成${fallbackEvents.length?`：${fallbackEvents.slice(0,5).map(e=>`${e.start.toFixed(2)}秒 ${e.description}`).join("；")}`:"，请查看回退/缺失依据"}`},
+    {id:"selection",status:selectionOk?"pass":"review",count:localSelection?run.selectionReport?.pendingAuditionLayers:run.selectionReport?.fallbackLayers,detail:localSelection?`本地选材 ${run.selectionReport?.selectedLayers||0} 层，未发送原音试听；保留差异备选，需人工试听确认`:isAstra(run.selectionReport?.model)?`Astra 匿名特征选材 ${run.selectionReport?.selectedLayers} 层，本地回退 ${run.selectionReport?.fallbackLayers} 层，需试听确认`:selectionOk?`Gemini 已完成${run.selectionReport?.scope==="selective"?"关键与疑难":"报告所列"}候选判断；其他动作保留本地规则选材`:`候选判断未完整完成${fallbackEvents.length?`：${fallbackEvents.slice(0,5).map(e=>`${e.start.toFixed(2)}秒 ${e.description}`).join("；")}`:"，请查看回退/缺失依据"}`},
     {id:"source-review",status:vocalPending.length?"review":"pass",count:vocalPending.length,detail:localSource?`源音频在本机有界裁剪 ${run.sourceReview?.reviewed||0} 条，带短淡入淡出；未提交云端试听，需复核完整声体与尾音`:vocal.length?`${vocal.length-vocalPending.length}/${vocal.length} 个未锁定发声或接触片段有 Gemini 源音频剪辑依据`:"无需要复核的未锁定发声或接触片段"},
     {id:"loudness",status:mix?.measuredLufs!=null&&mix.measuredTruePeakDb!=null?Math.abs(mix.measuredLufs-mix.targetLufs)<=1&&mix.measuredTruePeakDb<=mix.truePeakDb+.2?"pass":"review":"review",detail:mix?.measuredLufs!=null?`实测 ${mix.measuredLufs} LUFS / ${mix.measuredTruePeakDb} dBTP；有效目标 ${mix.targetLufs} LUFS${spatial?.energyReserveDb?`，含距离余量 ${spatial.energyReserveDb} dB`:""}${mix.footsteps?`；脚步实测 ${mix.footsteps.measured} 条，最大提升限制 ${mix.footsteps.maxBoostLimited} 条，峰值限制 ${mix.footsteps.peakLimited} 条，回退 ${mix.footsteps.fallback} 条`:""}`:"尚无实际混音响度测量"},
     {id:"mix-distance",status:spatial&&spatial.knownClips+spatial.exemptClips>0&&!spatial.unknownClips?"pass":"review",count:spatial?.unknownClips,

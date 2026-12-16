@@ -42,6 +42,7 @@ export const SoundLayerSchema = z.object({
   id: z.string(), role: LayerRoleSchema, query: z.string().max(2000), offset: z.number().finite().nonnegative(),
   candidates: z.array(CandidateSchema).default([]),
   // Audition choices are never an automatic placement fallback.
+  astraMix: z.object({assetId:z.string(),trimDb:z.number().min(-9).max(0)}).optional(),
   alternatives: z.array(CandidateSchema).optional()
 });
 export type SoundLayer = z.infer<typeof SoundLayerSchema>;
@@ -76,7 +77,7 @@ export const SelectionReportSchema = z.object({
   processing:z.enum(['local','gateway']).optional(),pendingAuditionLayers:z.number().int().nonnegative().optional(),
   scope: z.enum(["selective", "full"]).optional(), ruleRetainedLayers: z.number().int().nonnegative().optional(),
   model: z.string(), status: z.enum(["complete", "partial", "fallback", "skipped"]), analyzedAssets: z.number().int().nonnegative(), cachedAssets: z.number().int().nonnegative(), selectedLayers: z.number().int().nonnegative(), rejectedLayers: z.number().int().nonnegative(), fallbackLayers: z.number().int().nonnegative(), warnings: z.array(z.string()),
-  decisions: z.array(z.object({ eventIds: z.array(z.string()), taskId: z.string(), assetId: z.string().nullable(), reason: z.string(), basis: z.enum(["audio-context", "fallback", "local-name-acoustics"]) })),
+  decisions: z.array(z.object({ eventIds: z.array(z.string()), taskId: z.string(), assetId: z.string().nullable(), reason: z.string(), basis: z.enum(["audio-context", "fallback", "local-name-acoustics", "anonymous-features"]) })),
   audio: z.array(z.object({ assetId: z.string(), summary: z.string(), tags: z.array(z.string()), energy: z.number(), hasMusic: z.boolean(), hasSpeech: z.boolean() }))
 });
 export const RunSchema = z.object({...CreativeFields,descriptionConstraints:DescriptionConstraintsSchema.optional(),styleProfile:StyleProfileSchema.optional(),styleCompatibility:StyleCompatibilitySchema.optional(),referenceStyles:z.array(ReferenceStyleSchema).max(12).optional(),

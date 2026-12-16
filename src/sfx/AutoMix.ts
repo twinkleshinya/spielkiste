@@ -91,7 +91,8 @@ export function planAutoMix(run: MixInput,options:{preserveSourceEdits?:boolean;
     if(!options.preserveLevels && !preservePlacement) {
     const debris = isIncidentalDebris(event);
     if (debris) p.role = 'texture';
-    const target = targetLevel(event, p, a, recipe);
+    const hint = event.layers?.find(layer => layer.id === p.layerId)?.astraMix;
+    const target = targetLevel(event, p, a, recipe) + (hint?.assetId === a.id && !recipe ? hint.trimDb : 0);
     const footstep=isOrdinaryFootstep(event,a);
     const decorativeMaterialPenalty = isDecorativeNonContactMaterialAsset(event, a) ? -6 : 0;
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;

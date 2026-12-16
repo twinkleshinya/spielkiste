@@ -55,7 +55,7 @@ export async function testAiConfigApi() {
     const video = path.join(root, "test.mp4"); await fs.writeFile(video, "unread fixture");
     const blockedWithoutAi = await post("/api/sfx/runs", { workflowPreset: "reference-v6", videoPath: video, libraryPath: root });
     assert.equal(blockedWithoutAi.status, 503, "standard generation must fail before scanning when AI is unavailable");
-    assert.match((await blockedWithoutAi.json() as { error: string }).error, /Gemini AI/);
+    assert.match((await blockedWithoutAi.json() as { error: string }).error, /AI 连接未就绪/);
 
     process.env.SFX_USE_GEMINI = "1";
     delete process.env.GEMINI_API_KEY;

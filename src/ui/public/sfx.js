@@ -108,7 +108,7 @@ function renderAiConfig(snapshot) {
 }
 async function loadAiConfig() {
   try { renderAiConfig(await api("/api/sfx/ai-config")); }
-  catch (error) { renderAiConfig({ ready:false, source:"missing", model:"gemini-4-argon", error:error.message }); }
+  catch (error) { renderAiConfig({ ready:false, source:"missing", model:"gpt-6.3-astra", error:error.message }); }
 }
 function aiConfigInput() {
   return { mode:"ccswitch", reasoningEffort:$("ai-config-reasoning").value || "high", configPath:$("ai-config-path").value.trim() || undefined, model:$("ai-config-model").value.trim() || undefined, baseUrl:$("ai-config-base-url").value.trim() || undefined, bearer:$("ai-config-bearer").value || undefined, wireApi:$("ai-config-wire-api").value };
@@ -117,8 +117,8 @@ function fillAiConfig(snapshot) {
   if (!snapshot) return;
   $("ai-config-reasoning").value = snapshot.reasoningEffort || "high";
   $("ai-config-path").value = snapshot.configPath || "";
-  $("ai-config-model").value = snapshot.model || "gemini-4-argon";
-  $("ai-config-model-select").value = ["gemini-4-argon", "gemini-4-hydrogen"].includes($("ai-config-model").value) ? $("ai-config-model").value : "custom";
+  $("ai-config-model").value = snapshot.model || "gpt-6.3-astra";
+  $("ai-config-model-select").value = ["gpt-6.3-astra", "gemini-4-argon", "gemini-4-hydrogen"].includes($("ai-config-model").value) ? $("ai-config-model").value : "custom";
   $("ai-config-custom-model").hidden = $("ai-config-model-select").value !== "custom";
   // An auto-discovered CC Switch file already contains its own bearer. Keep
   // the manual fields blank so saving the dialog stores the file path instead
@@ -130,7 +130,7 @@ function fillAiConfig(snapshot) {
   $("ai-config-manual").open = !snapshot.configPath || !snapshot.configured;
 }
 async function testAiConfigFromDialog(save = false) {
-  const message = $("ai-config-message"); message.className = "ai-config-message"; message.textContent = "正在测试 Gemini 图片与音频输入，最多约 90 秒…";
+  const message = $("ai-config-message"); message.className = "ai-config-message"; message.textContent = $("ai-config-model").value === "gpt-6.3-astra" ? "正在验证 Astra 画面识别和返回型号…" : "正在测试 Gemini 图片与音频输入…";
   const controls = ["test-ai-config", "save-ai-config", "ai-config-close", "ai-config-path", "ai-config-model-select", "ai-config-reasoning", "ai-config-model", "ai-config-base-url", "ai-config-bearer", "ai-config-wire-api"];
   controls.forEach(id => { $(id).disabled = true; });
   try {
@@ -138,8 +138,8 @@ async function testAiConfigFromDialog(save = false) {
     if (save) { const saved = await api("/api/sfx/ai-config", input); renderAiConfig(saved); fillAiConfig(saved); }
     const result = await api("/api/sfx/ai-config/test", save ? aiConfigInput() : input);
     if (!result.ok) throw new Error(result.error || "连接测试失败");
-    message.textContent = `${save ? "已保存到本机，" : "当前填写内容"}图片与音频测试通过 · ${result.model || "Gemini"} · ${(result.elapsedMs / 1000).toFixed(1)} 秒${save ? "" : "；请点“保存并测试”后用于生成"}`;
-    status(save ? "AI 配置已保存，图片与音频输入均可用。" : "测试通过，请保存配置后开始生成。");
+    message.textContent = `${save ? "已保存到本机，" : "当前填写内容"}${result.model === "gpt-6.3-astra" ? "画面测试通过，素材按匿名特征选取" : "图片与音频测试通过"} · ${result.returnedModel || result.model} · ${(result.elapsedMs / 1000).toFixed(1)} 秒${save ? "" : "；请点“保存并测试”后用于生成"}`;
+    status(save ? "AI 配置已保存，连接测试通过。" : "测试通过，请保存配置后开始生成。");
   } catch (error) { message.className = "ai-config-message error"; message.textContent = `${save ? "保存或测试" : "连接测试"}失败：${error.message}`; }
   finally { $("ai-config-bearer").value = ""; await loadAiConfig(); controls.forEach(id => { $(id).disabled = false; }); }
 }
@@ -280,7 +280,7 @@ function auditionCandidate(asset,button,feedback) {
 function renderCandidates() {
   stopCandidateAudition();
   const box = $("candidates"); box.replaceChildren(); const event = selectedEvent(); if (!event) return;
-  $("candidate-method").textContent = (event.layers || []).some(l => l.candidates.some(c => c.reason.startsWith("Gemini 音频片段"))) ? "Gemini 音频＋画面判断" : "名称参考 / 相似备选合并";
+  $("candidate-method").textContent = (event.layers || []).some(l => l.candidates.some(c=>c.reason.startsWith("Astra"))) ? "Astra 匿名声学特征" : (event.layers || []).some(l => l.candidates.some(c => c.reason.startsWith("Gemini 音频片段"))) ? "Gemini 音频＋画面判断" : "名称参考 / 相似备选合并";
   const layers = event.layers?.length ? event.layers : [{ id: "default", role: event.category, query: event.query, offset: 0, candidates: event.candidates }];
   layers.forEach(layer => {
     const section = text("div", "", "layer-card"); section.append(text("strong", `${layer.role} 层 · ${layer.query || "待填写检索词"}`));
@@ -441,7 +441,7 @@ function renderWorkspace(keepVideo = false) {
   }
   const workflowLink=text("a","工作流与质量报告 ↓");workflowLink.href=`/api/sfx/runs/${run.id}/export/workflow`;workflowLink.download="";exports.append(workflowLink);
   if(run.selectionReport?.processing === "local") {const boundaryLink=text("a","数据外发记录 ↓");boundaryLink.href=`/api/sfx/runs/${run.id}/export/boundary`;boundaryLink.download="";exports.append(boundaryLink);}
-  for (const [format, label] of [["json", "贴片 JSON ↓"], ["csv", "清单 CSV ↓"], ["events", "事件 JSON ↓"], ["music", "音乐点位 ↓"], ...(run.analysisReport ? [["review", "分析依据 ↓"]] : []), ...(run.selectionReport ? [["selection", run.selectionReport.processing === "local" ? "本地选材依据 ↓" : "Gemini 选材依据 ↓"]] : []), ...(run.sourceReview ? [["edits", "发声段落复核 ↓"]] : []), ...(run.workflow?.operation === "augment" ? [["described", "描述补声依据 ↓"]] : []), ...(run.mixReport ? [["mix", "混音报告 ↓"], ["usage", "耗时与 token ↓"]] : []), ...(run.render ? [["video", "预览 MP4 ↓"], ["audio", "混音 WAV ↓"]] : [])]) {
+  for (const [format, label] of [["json", "贴片 JSON ↓"], ["csv", "清单 CSV ↓"], ["events", "事件 JSON ↓"], ["music", "音乐点位 ↓"], ...(run.analysisReport ? [["review", "分析依据 ↓"]] : []), ...(run.selectionReport ? [["selection", run.selectionReport.processing === "local" ? "本地选材依据 ↓" : "AI 选材依据 ↓"]] : []), ...(run.sourceReview ? [["edits", "发声段落复核 ↓"]] : []), ...(run.workflow?.operation === "augment" ? [["described", "描述补声依据 ↓"]] : []), ...(run.mixReport ? [["mix", "混音报告 ↓"], ["usage", "耗时与 token ↓"]] : []), ...(run.render ? [["video", "预览 MP4 ↓"], ["audio", "混音 WAV ↓"]] : [])]) {
     const a = text("a", label); a.href = `/api/sfx/runs/${run.id}/export/${format}`; a.download = ""; exports.append(a);
   }
 }
@@ -506,14 +506,14 @@ async function reanalyzeProject(mode) {
   const input = { mode, libraryPath, libraryPaths:[libraryPath,...reanalyzeLibraryPaths.read()].map(cleanPath).filter(Boolean), libraryPreferences:reanalyzeLibraryPreferences.read(), musicLibraryPath:cleanPath($("reanalyze-music-library-path").value), audioOutputMode:reanalyzeAudioOutputMode, videoDescription:description, soundRequirements, style, referenceWorks, keywordPreferences:reanalyzeKeywordPreferences.read(), excludedKeywords:reanalyzeKeywordExclusions.read(), excludedLibraryPaths:reanalyzeLibraryExclusions.read() };
   const playback = { time: $("video").currentTime || 0, playing: false };
   $("video").pause(); setBusy(true);
-  status(mode === "visual" ? "Gemini 正在重新分析整段画面和声音点位…" : "Gemini 正在结合新描述要求重新分析画面、点位和音效…");
+  status(mode === "visual" ? "AI 正在重新分析整段画面和声音点位…" : "AI 正在结合新描述要求重新分析画面、点位和音效…");
   let submitted = false;
   try {
     const result = await api(`/api/sfx/runs/${run.id}/reanalyze`, input);
     submitted = true;
     await poll(result.runId, true, playback, { recoverDraft: false });
     loadProjectInputs();
-    status(mode === "visual" ? "Gemini 已重新分析并生成新版本，原版本仍保留。" : "已根据新描述要求重新分析并生成新版本，原版本仍保留。", false);
+    status(mode === "visual" ? "AI 已重新分析并生成新版本，原版本仍保留。" : "已根据新描述要求重新分析并生成新版本，原版本仍保留。", false);
   } catch (error) {
     if (!submitted) updatePreviewStatus();
     if(error.code==='STYLE_CONFLICT')error.styleConflictContext='reanalyze';
@@ -570,12 +570,12 @@ async function aiReidentifyEvent() {
   requireUpdatedPreview();
   if (!event.description.trim()) throw new Error('请先填写事件描述');
   const playback={time:$('video').currentTime||0,playing:!$('video').paused}; $('video').pause(); setBusy(true);
-  status('Gemini 正在重新定位当前事件…'); $('preview-state').textContent='正在重新识别点位…';
+  status('AI 正在重新定位当前事件…'); $('preview-state').textContent='正在重新识别点位…';
   let submitted = false;
   try {
     const result = await api(`/api/sfx/runs/${run.id}/locate-event`, { revision:run.revision, eventId:event.id, description:event.description });
     submitted = true; await poll(result.runId, true, playback);
-    status(run.events.find(item=>item.id===event.id)?.requiresHumanReview ? '点位已更新，但置信度较低，请人工复核。' : 'Gemini 已重新定位点位并生成新预览。');
+    status(run.events.find(item=>item.id===event.id)?.requiresHumanReview ? '点位已更新，但置信度较低，请人工复核。' : 'AI 已重新定位点位并生成新预览。');
   } catch (error) { if (!submitted) updatePreviewStatus(); throw error; }
   finally { setBusy(false); }
 }
@@ -596,7 +596,7 @@ async function submitDescribedEvent() {
   const input = $("described-event-description").value.trim();
   if (!input) throw new Error("请先描述需要补充的声音，例如“猩猩啃咬角色”");
   const button = $("add-described-event");
-  const originalLabel = button?.textContent || "Gemini 查找动作并添加音效";
+  const originalLabel = button?.textContent || "AI 查找动作并添加音效";
   const previousIds = new Set(run.events.map(event => event.id));
   const playback={time:$("video").currentTime||0,playing:!$("video").paused}; $("video").pause(); setBusy(true);
   if (button) button.textContent = "正在提交补声分析…";
@@ -823,7 +823,7 @@ $("analyze").onclick = guard(async () => {
     selectedId = null; reconfigureFailedRun = false; await poll(result.runId, true);
     if(result.reused)status("已打开相同条件下的已有版本；点位、素材、剪辑和混音保持原样。");
   }catch(error) {
-    if (/Gemini AI 连接未就绪/.test(error.message)) { await loadAiConfig(); fillAiConfig(aiConfig); $("ai-config-message").className="ai-config-message error"; $("ai-config-message").textContent=error.message; $("ai-config-dialog").showModal(); }
+    if (/AI 连接未就绪/.test(error.message)) { await loadAiConfig(); fillAiConfig(aiConfig); $("ai-config-message").className="ai-config-message error"; $("ai-config-message").textContent=error.message; $("ai-config-dialog").showModal(); }
     throw error;
   }finally {setBusy(false);}
 });
