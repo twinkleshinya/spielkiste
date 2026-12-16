@@ -1,3 +1,4 @@
+import {setTimeout as delay} from "node:timers/promises";
 import { Agent } from "undici";
 import { isAstra } from "./WorkflowPolicy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -24,6 +25,13 @@ export async function generationFetch(url: string | URL, init: RequestInit = {})
 
 /** Only usage counters, request identifiers and timings are persisted. */
 export async function modelJson(url: string, init: RequestInit, phase: string, model: string): Promise<{ response: Response; body: any }> {
+  for(let attempt=0;;attempt++){
+    const result=await modelAttempt(url,init,phase,model);
+    if(!isAstra(model)||attempt>=2||![502,503,504].includes(result.response.status))return result;
+    await delay(1500*(attempt+1),undefined,{signal:taskSignal(init.signal||undefined)});
+  }
+}
+async function modelAttempt(url:string,init:RequestInit,phase:string,model:string){
   const started = Date.now();
   const entry: RequestUsage = { phase, requestedModel: model, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
   try {

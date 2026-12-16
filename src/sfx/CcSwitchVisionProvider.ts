@@ -9,11 +9,12 @@ async function contactSheets(buffers:Buffer[],signal?:AbortSignal){
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-frames-'));
   try{
     const files:string[]=[];
-    for(let start=0;start<buffers.length;start+=9){
-      const batch=buffers.slice(start,start+9), cols=batch.length<=4?2:3;
+    const size=buffers.length>48?36:9;
+    for(let start=0;start<buffers.length;start+=size){
+      const batch=buffers.slice(start,start+size), cols=size===36?6:batch.length<=4?2:3;
       const file=path.join(dir,`sheet-${start}.jpg`);
       await Promise.all(batch.map((buffer,i)=>fs.writeFile(path.join(dir,`${start+i}.jpg`),buffer)));
-      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=512:-2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v','2',file],{cancelSignal:signal});
+      await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${size===36?320:512}:-2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v','2',file],{cancelSignal:signal});
       files.push(file);
     }
     return await Promise.all(files.map(file=>fs.readFile(file)));
@@ -42,7 +43,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     signal?.throwIfAborted();
     const config = await readConfig(undefined,this.model,this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
-    if (!available.length || available.length > 48) throw new Error("每次分析需要1–48张带时间的图片，请分段处理。");
+    if (!available.length || available.length > (isAstra(config.model)?600:48)) throw new Error("分析帧数无效，请分段处理。");
     const text = await this.requestFrames(config,available,prompt,signal);
     return JSON.parse(stripJsonFence(text));
   }
@@ -86,7 +87,7 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
     const tiled=isAstra(config.model)&&buffers.length>1;
     const media=tiled?await contactSheets(buffers,signal):buffers;
-    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多9帧，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
+    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${buffers.length>48?36:9}帧，${buffers.length>48?6:buffers.length<=4?2:3}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
     return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels),frames);

@@ -1,5 +1,5 @@
 import { readConfig } from "./CcSwitchVisionProvider.js";
-import {isAstra} from "./WorkflowPolicy.js";
+import {ASTRA_MODEL,isAstra} from "./WorkflowPolicy.js";
 import {assertProjectExternalProcessingAllowed,type CreativeBrief} from './CreativeBrief.js';
 import {withOutboundData} from './DataBoundary.js';
 import type { AudioSample, AudioSelectionModel, SelectionTask,RecoveryTask,RecoveryAsset } from "./GeminiAudioSelector.js";
@@ -14,7 +14,7 @@ export class CcSwitchAudioProvider implements AudioSelectionModel {
   private resolvedEffort?: AiReasoningEffort;
   get reasoningEffort(): AiReasoningEffort { return this.requestedEffort || this.resolvedEffort || "high"; }
   constructor(private readonly requestedModel?: string, private readonly requestedEffort?: AiReasoningEffort,private readonly brief:CreativeBrief={}) {}
-  get model(): string { return this.requestedModel || this.resolvedModel || "gemini-4-argon"; }
+  get model(): string { return this.requestedModel || this.resolvedModel || ASTRA_MODEL; }
   async initialize(): Promise<void> { const config = await new AiConfigService().resolve(this.requestedModel, this.requestedEffort); this.resolvedModel = config.model; this.resolvedEffort = config.reasoningEffort || "high"; }
   async describe(samples: AudioSample[], signal?: AbortSignal) {
     assertProjectExternalProcessingAllowed(this.brief,'audio');
