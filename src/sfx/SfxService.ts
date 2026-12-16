@@ -323,8 +323,8 @@ export class SfxService {
       let lastProgress=0;
       const scan=async(directory:string)=>{
         await taskCheckpoint();
-        const result=await this.libraryCache.get(directory,{signal:taskSignal(controller.signal),progress:count=>{
-          if(Date.now()-lastProgress>300){lastProgress=Date.now();run.progress=`首次建立索引：${directory} · 已扫描 ${count.toLocaleString()} 个音频`;}
+        const result=await this.libraryCache.get(directory,{checkChanges:true,signal:taskSignal(controller.signal),progress:count=>{
+          if(Date.now()-lastProgress>300){lastProgress=Date.now();run.progress=`正在核对素材库索引：${directory} · 已扫描 ${count.toLocaleString()} 个音频`;}
         },waiting:minutes=>{run.progress=`仍在扫描：${directory} · ${minutes} 分钟未收到新文件，扫描继续；可检查共享盘连接`;}});
         run.progress=result.source==="cache"?`使用已保存索引：${result.index.assets.length.toLocaleString()} 个音频 · ${result.index.generatedAt}`:`素材库索引已保存：${result.index.assets.length.toLocaleString()} 个音频`;
         return result.index;
@@ -391,7 +391,7 @@ export class SfxService {
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
       await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
       await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
-      await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
+      if(!(parsed.aiSelection && parsed.analysisMode === "auto" && isAstra(run.workflow?.requestedModel)))await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
       if (parsed.aiSelection && parsed.analysisMode === "auto") await this.selectAudio(run, taskSignal(controller.signal)!);
       const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
       if (uncovered.length) run.warnings.push(`有 ${uncovered.length} 个动作暂未找到同类素材，已保留事件供复核：${uncovered.slice(0, 8).map(e => e.description).join("；")}`);

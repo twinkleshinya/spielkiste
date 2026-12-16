@@ -6,7 +6,7 @@ import {AudioLibraryIndexer} from "./AudioLibraryIndexer.js";
 import {preferenceKey,preferencePath} from "./LibraryPreferences.js";
 import {eligibleAssets} from "./AssetExclusions.js";
 
-type Options={refresh?:boolean;signal?:AbortSignal;progress?:(count:number)=>void;waiting?:(minutes:number)=>void};
+type Options={checkChanges?:boolean;refresh?:boolean;signal?:AbortSignal;progress?:(count:number)=>void;waiting?:(minutes:number)=>void};
 type Scan=(directory:string,previous?:AudioLibraryIndex,progress?:(count:number)=>void,signal?:AbortSignal)=>Promise<AudioLibraryIndex>;
 type Pending={promise:Promise<void>;controller:AbortController;listeners:Set<(count:number)=>void>;waitingListeners:Set<(minutes:number)=>void>;users:number};
 
@@ -15,6 +15,36 @@ export class AudioLibraryCache {
   private pending=new Map<string,Pending>();
   constructor(public root:string,private scan:Scan=(...args)=>new AudioLibraryIndexer().indexDirectory(...args)){}
   private file(directory:string){return path.join(this.root,createHash("sha256").update(preferenceKey(directory)).digest("hex")+".json");}
+  // Save directory timestamps including empty subdirectories. Validate each branch
+  // before generation; a new file deep in a tree need not touch its root.
+  private async directories(root:string,signal?:AbortSignal){
+    const queue=[root], snapshot:Record<string,number>=Object.create(null);
+    for(let n=0;n<queue.length;){
+      signal?.throwIfAborted();
+      const batch=queue.slice(n,n+12);n+=batch.length;
+      await Promise.all(batch.map(async directory=>{
+        try{
+          snapshot[directory]=(await fs.stat(directory)).mtimeMs;
+          for(const item of await fs.readdir(directory,{withFileTypes:true}))
+            if(item.isDirectory()&&!item.isSymbolicLink()&&path.resolve(directory,item.name)!==path.resolve(this.root))queue.push(path.join(directory,item.name));
+        }catch{snapshot[directory]=-1;}
+      }));
+    }
+    return snapshot;
+  }
+  private async changed(root:string,signal?:AbortSignal){
+    try{
+      const previous=JSON.parse(await fs.readFile(this.file(root)+'.dirs','utf8')) as Record<string,number>;
+      if(!Object.hasOwn(previous,root))return true;
+      const entries=Object.entries(previous);
+      for(let n=0;n<entries.length;n+=16){
+        signal?.throwIfAborted();
+        const changes=await Promise.all(entries.slice(n,n+16).map(async ([dir,stamp])=>(await fs.stat(dir)).mtimeMs!==stamp));
+        if(changes.some(Boolean))return true;
+      }
+      return false;
+    }catch{signal?.throwIfAborted();return true;}
+  }
   private async read(directory:string):Promise<AudioLibraryIndex|undefined>{
     const legacy=path.join(this.root,createHash("sha256").update(directory).digest("hex")+".json");
     for(const file of new Set([this.file(directory),legacy])){
@@ -39,7 +69,9 @@ export class AudioLibraryCache {
     if(!job){
       const previous=await this.read(directory);options.signal?.throwIfAborted();
       job=this.pending.get(key);
-      if(!job&&!options.refresh&&previous)return {index:previous,source:"cache"};
+      const stale=!job&&!options.refresh&&previous&&options.checkChanges&&await this.changed(directory,options.signal);
+      job=this.pending.get(key);
+      if(!job&&!options.refresh&&!stale&&previous)return {index:previous,source:"cache"};
       if(!job){
         const controller=new AbortController();
         job={promise:Promise.resolve(),controller,listeners:new Set(),waitingListeners:new Set(),users:0};
@@ -55,11 +87,13 @@ export class AudioLibraryCache {
           timer.unref();
           const temporary=this.file(directory)+"."+randomUUID()+".tmp";
           try{
+            const snapshot=options.checkChanges||options.refresh?await this.directories(directory,controller.signal):undefined;
             const index=await this.scan(directory,previous,count=>{lastProgress=Date.now();for(const listener of current.listeners)listener(count);},controller.signal);
             controller.signal.throwIfAborted();
             const raw={version:1,root:index.root,generatedAt:index.generatedAt,assets:index.assets,warnings:index.warnings};
             await fs.mkdir(this.root,{recursive:true});await fs.writeFile(temporary,JSON.stringify(raw));
             controller.signal.throwIfAborted();await fs.rename(temporary,this.file(directory));
+            if(snapshot)await fs.writeFile(this.file(directory)+'.dirs',JSON.stringify(snapshot));
           }finally{clearInterval(timer);await fs.rm(temporary,{force:true}).catch(()=>{});}
         })().finally(()=>{if(this.pending.get(key)===current)this.pending.delete(key);});
         this.pending.set(key,current);

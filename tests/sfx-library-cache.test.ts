@@ -63,6 +63,12 @@ export async function testLibraryCacheRealFileChanges(){
     await fs.rename(path.join(library,"impact.wav"),path.join(library,"cast.wav"));await fs.writeFile(path.join(library,"roar.wav"),"second");
     assert.deepEqual((await cache.get(library)).index.assets.map(a=>a.fileName),["impact.wav"]);assert.equal(scans,1);
     assert.deepEqual((await cache.get(library,{refresh:true})).index.assets.map(a=>a.fileName),["cast.wav","roar.wav"]);assert.equal(scans,2);
+    const nested=path.join(library,'effects','empty');await fs.mkdir(nested,{recursive:true});
+    await fs.utimes(library,100,100);
+    assert.equal((await cache.get(library,{checkChanges:true})).source,'scan');
+    assert.equal((await cache.get(library,{checkChanges:true})).source,'cache');
+    await fs.writeFile(path.join(nested,'new.wav'),'new');await fs.utimes(nested,200,200);
+    assert.equal((await cache.get(library,{checkChanges:true})).index.assets.length,3);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
 
