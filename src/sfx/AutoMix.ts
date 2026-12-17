@@ -89,6 +89,7 @@ export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rm
       p.sourceEdit = { assetId:p.assetId,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:edit.reason };
     }
     if(!options.preserveLevels && !preservePlacement) {
+    delete p.scoreLevel;
     const debris = isIncidentalDebris(event);
     if (debris) p.role = 'texture';
     const hint = event.layers?.find(layer => layer.id === p.layerId)?.astraMix;
@@ -98,12 +99,15 @@ export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rm
     const footstepPlan=footstep ? planFootstepGain(a) : undefined;
     let gain = debris ? planDebrisGain(a) : footstepPlan?.gainDb ?? (a.rmsDb === undefined ? isNonContactBodyMovement(event) ? -24 + decorativeMaterialPenalty : p.category === "music" ? -18 : p.category === "ambience" ? -24 : mixImportance(event,p,a)==="detail" ? -24 : isForeground(event, p, a) ? -9 : -15 : target - a.rmsDb + decorativeMaterialPenalty);
     const clip=options.measuredClips?.get(p.id);
-    const directed=event.direction&&!recipe&&!footstep&&!debris&&!isBreathingDetail(event,p,a)&&a.acoustics?.rms90Db!==undefined;
+    const directed=event.direction&&!recipe&&!footstep&&!debris&&!isBreathingDetail(event,p,a)&&(clip||a.acoustics?.rms90Db!==undefined);
     if(directed){
       const {db,kind}=event.direction!;
+      // A measured score already describes the action, including sustained friction.
+      // Don't demote it again because the source filename mentions metal or armour.
+      if(clip && !['texture','tail'].includes(p.role||'') && event.importance!=='detail')p.scoreLevel={assetId:p.assetId,correctionDb:0};
       const cap=kind==='land'&&event.importance!=='key'?-11:kind==='receive'?-5:kind==='recover'?-9:0;
       const correction=hint?.assetId===a.id?Math.max(-2,hint.trimDb):0;
-      gain=-15+Math.min(db,cap)+correction-(clip?.rms90Db??a.acoustics!.rms90Db!)+decorativeMaterialPenalty;
+      gain=-15+Math.min(db,cap)+correction-(clip?.rms90Db??a.acoustics!.rms90Db!)+(p.scoreLevel?0:decorativeMaterialPenalty);
     }
     const peakCeiling = debris ? SFX_WORKFLOW.mix.debris.peakCeilingDb : footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : directed ? -2 : isForeground(event, p, a) ? -6 : -11;
     // For measured breathing/idle recordings, use a conservative detail cap
@@ -137,7 +141,7 @@ export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rm
   // bounded correction and does not affect isolated vocal performances.
   for (const p of placements.filter(p => audible(p) && !p.locked && !events.get(p.eventId)?.locked && !options.preservePlacementIds?.has(p.id) && !isPrimaryAction(events.get(p.eventId), p, assets.get(p.assetId)))) {
     const event = events.get(p.eventId), asset = assets.get(p.assetId);
-    if (!event || !asset || !isCharacterVocal(event, p, asset) || asset.rmsDb === undefined) continue;
+    if (options.preserveLevels || !event || !asset || !isCharacterVocal(event, p, asset) || asset.rmsDb === undefined) continue;
     const overlapping = primary.filter(main => main.start < p.start + p.duration && main.start + main.duration > p.start);
     if (!overlapping.length) continue;
     const strongest = Math.max(...overlapping.map(main => {
@@ -150,7 +154,7 @@ export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rm
   // Preserve each action, but lower secondary detail during crowded main contacts.
   for (const p of placements.filter(p => audible(p) && !p.locked && !events.get(p.eventId)?.locked && !options.preservePlacementIds?.has(p.id) && !["music", "ambience"].includes(p.category) && !isForeground(events.get(p.eventId), p, assets.get(p.assetId)))) {
     const count = foreground.filter(main => main.start < p.start + p.duration && main.start + Math.min(main.duration, .5) > p.start).length;
-    if (!options.preserveLevels && count >= 2) p.gainDb = round(Math.max(-60, p.gainDb - Math.min(8, 3 * Math.log2(count))));
+    if (!options.preserveLevels && !p.scoreLevel && count >= 2) p.gainDb = round(Math.max(-60, p.gainDb - Math.min(8, 3 * Math.log2(count))));
   }
   const windows = foreground.map(p => {
     const phrase = isCharacterVocal(events.get(p.eventId), p, assets.get(p.assetId)) ? Math.min(p.duration, 4) : Math.min(p.duration, .45);
@@ -185,6 +189,7 @@ export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rm
 }
 
 function duckFloor(p: SoundPlacement) {
+  if (p.scoreLevel?.assetId===p.assetId) return 1;
   return p.category === "music" ? SFX_WORKFLOW.mix.duck.music : p.category === "ambience" ? SFX_WORKFLOW.mix.duck.ambience : ["texture", "tail", "foley"].includes(p.role || p.category) ? SFX_WORKFLOW.mix.duck.detail : 1;
 }
 export function duckGainAt(p: SoundPlacement, absoluteTime: number, windows: DuckWindow[]) {

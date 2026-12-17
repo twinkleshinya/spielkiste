@@ -36,7 +36,7 @@ export async function measureEditedClips(run:SfxRun,dir:string){
   const result=new Map<string,ReturnType<typeof levels>>();
   for(const p of run.placements){
     const e=run.events.find(e=>e.id===p.eventId),a=assets.get(p.assetId);
-    if(!e?.direction||e.locked||e.muted||!a||!p.enabled||p.locked||p.loop||p.duration>6||!a.acoustics)continue;
+    if(!e?.direction||e.locked||e.muted||!a||!p.enabled||p.locked||p.loop||p.duration>30||run.audioOutputMode==='music'||['music','ambience'].includes(p.category))continue;
     await taskCheckpoint();
     const {highPass,fades}=clipFilters(p,e.direction.kind);
     const data=await measure(a.path,p.sourceOffset,p.duration,dir,[`aresample=${rate}`,highPass,'aformat=channel_layouts=stereo','asetpts=PTS-STARTPTS',...fades]);
@@ -54,7 +54,7 @@ export async function readContacts(run:SfxRun,dir:string,file:string){
     if(end-start<.09)continue;
     await taskCheckpoint();
     const db=round((await measure(file,start,end-start,dir)).rms90Db);
-    contacts.push({actor:e.actor,at:e.start,targetDb:round(e.direction.db+(p.perspective?.distanceGainDb??0)),beforeDb:db,afterDb:db,adjustmentDb:0,id:e.id});
+    contacts.push({actor:e.actor,at:e.start,targetDb:round(e.direction.db+(p.perspective?.distanceGainDb??0)+(p.scoreLevel?.correctionDb??0)),beforeDb:db,afterDb:db,adjustmentDb:0,id:e.id});
   }
   return contacts.sort((a,b)=>a.at-b.at);
 }

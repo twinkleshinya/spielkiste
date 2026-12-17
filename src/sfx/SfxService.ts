@@ -196,7 +196,7 @@ export class SfxService {
       if(operation==='reidentify-event'||operation==='reidentify')return this.locateEvent(source.id,{revision:source.revision,eventId:run.workflow?.options.eventId,description:run.workflow?.options.description,startHint:run.workflow?.options.startHint,endHint:run.workflow?.options.endHint});
       if(operation==='render-saved-timeline'||operation==='render'||operation==='edit')return this.render(id);
       if(operation==='reselect-reused-timing'||operation==='reselect')return this.reselect(source.id,{revision:source.revision,selectionScope:run.selectionScope,autoRender:true});
-      if(operation==='automix-reused-timing-selection'||operation==='automix')return this.automix(source.id,{revision:source.revision,autoRender:true,reviewSource:run.workflow?.source==='fresh'});
+      if(operation==='automix-reused-timing-selection'||operation==='automix')return this.automix(source.id,{revision:source.revision,autoRender:true,reviewSource:run.workflow?.source==='fresh',astraReview:run.workflow?.options.astraReview===true});
       return this.create({...run.workflow?.options,projectId:run.projectId,parentRunId:run.id,videoPath:run.videoPath,libraryPath:run.libraryPath,name:run.name,reusePreserved:false},run);
     }
     if(action==='terminate'&&run.status==='paused'){
@@ -413,7 +413,7 @@ export class SfxService {
       if(descriptionGaps?.length)run.warnings.push(`描述要求尚未完整配声：${descriptionGaps.map(r=>r.text).join('；')}。请补充画面说明或更换素材库后重新分析。`);
       if (parsed.autoRender && run.placements.length) {
         run.progress = "已识别动作和声音层，正在生成带音效视频";
-        run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id)));
+        run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:true}));
       }
       run.status = "ready"; run.progress = descriptionGaps?.length?"分析完成，描述要求仍有缺项，请查看生成记录":"分析完成，请复核事件与贴片"; await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "create");
     } finally { controller.abort(); } });
@@ -768,7 +768,7 @@ export class SfxService {
           await hydratePlacements(run);
           const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
           run.warnings.push(...reviewed.warnings);
-          if (input.autoRender && run.placements.length) { run.progress = `${localOnly?'本地':'AI'}选材完成，正在自动混音并生成新的视频预览`; run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id))); }
+          if (input.autoRender && run.placements.length) { run.progress = `${localOnly?'本地':'AI'}选材完成，正在自动混音并生成新的视频预览`; run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:true})); }
           run.status = "ready"; run.progress = localOnly?"本地选材已完成，素材未外发，请试听复核":"AI 选材及预览已完成，请试听复核";
           await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "reselect");
         } finally { controller.abort(); }
@@ -958,7 +958,7 @@ export class SfxService {
     if (this.pending.has(id) || this.locks.has(id)) throw new SfxError("任务处理中", 409);
     this.locks.add(id);
     try {
-      const input = z.object({ revision: z.number().int().nonnegative(), autoRender: z.boolean().default(true), reviewSource: z.boolean().default(false), refreshAlternatives:z.boolean().default(false) }).parse(body);
+      const input = z.object({ revision: z.number().int().nonnegative(), autoRender: z.boolean().default(true), reviewSource: z.boolean().default(false), astraReview:z.boolean().default(false), refreshAlternatives:z.boolean().default(false) }).parse(body);
       const source = await this.readRun(id);
       if (source.revision !== input.revision) throw new SfxError("任务已更新，请重新打开后再混音", 409);
       if (!source.placements.length) throw new SfxError("请先完成点位分析并选用音效");
@@ -967,9 +967,13 @@ export class SfxService {
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"full",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:true,originalGainDb:source.originalGainDb}));
       Object.assign(run.workflow,{operation:"automix",timing:"reused",selection:"reused",source:input.reviewSource?"fresh":"reused"});
       run.workflow.options.autoMix=true;
+      run.workflow.options.astraReview=input.astraReview;
+      run.workflow.version=SFX_WORKFLOW.version;
+      Object.assign(run.workflow.config,{version:SFX_WORKFLOW.version,independent:SFX_WORKFLOW.independent,mix:SFX_WORKFLOW.mix});
       if(!input.reviewSource)try {await fs.copyFile(path.join(this.store.directory(source.id),"source-edit-report.json"),path.join(this.store.directory(run.id),"source-edit-report.json"));}catch { /* legacy source */ }
       run.parentRunId = source.id;
       run.warnings = ["复用上一版点位和选材；名称仅作匹配参考，本次保留实际已选素材并记录名称疑点。自动混音不新增模型请求，选材报告为继承记录。",...source.warnings.filter(w=>/动作查漏部分失败|角色局部复查失败|部分短窗复查失败|局部接触复核失败/.test(w))];
+      if(input.astraReview)run.warnings[0]="复用点位、选材与剪辑，按初混电平复核声音层次。";
       run.progress = input.reviewSource?"复核源音频段落并自动混音":"保留已选素材和截取范围，仅调整混音";
       try { await fs.copyFile(path.join(this.store.directory(id), "analysis-review.json"), path.join(this.store.directory(run.id), "analysis-review.json")); } catch { /* older manually edited timeline */ }
       await this.store.save(run);
@@ -997,7 +1001,7 @@ export class SfxService {
           run.warnings.push(...reviewed.warnings);
         }
         await writeJson(path.join(this.store.directory(run.id), "name-stage-review.json"), { sourceRunId: id, policy: "advisory", repairs: [], advisories });
-        if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id)));
+        if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:input.astraReview,videoSource:source.render?.video}));
         else { const mixed = planAutoMix(run,{preserveSourceEdits:!input.reviewSource}); run.placements = mixed.placements; run.mixReport = mixed.report; }
         run.status = "ready"; run.progress = "自动混音版本已生成，原版本已保留";
         await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "automix");

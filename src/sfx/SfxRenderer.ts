@@ -1,3 +1,4 @@
+import {mixEnvelope,reviewAstraMix} from './AstraMixReview.js';
 import {balanceContacts,clipFilters,independentMix,measureEditedClips,readContacts} from './IndependentMix.js';
 import path from "node:path";
 import { promises as fs } from "node:fs";
@@ -33,17 +34,20 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
 }
 
 export class SfxRenderer {
-  async renderPreview(run: SfxRun, outputDir: string,options:{preserveSavedMix?:boolean;reapplySavedMixRules?:boolean;preserveSourceEdits?:boolean;videoSource?:string;preservePlacementIds?:ReadonlySet<string>}={}) {
+  async renderPreview(run: SfxRun, outputDir: string,options:{astraReview?:boolean;preserveSavedMix?:boolean;reapplySavedMixRules?:boolean;preserveSourceEdits?:boolean;videoSource?:string;preservePlacementIds?:ReadonlySet<string>}={}) {
     const preserveSourceEdits=options.preserveSourceEdits ?? (options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
     await hydratePlacements(run,{preserveEdits:preserveSourceEdits});
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
-    const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&!preserveSourceEdits;
+    const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds;
+    const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;
+    // Apply the final cuts and fades before metering, even on first generation.
+    if(verify&&!preserveSourceEdits)run.placements=planAutoMix(run,{preserveLevels:true}).placements;
     if(verify)await fs.mkdir(outputDir,{recursive:true});
     const measuredClips=verify?await measureEditedClips(run,outputDir):undefined;
-    const planned = run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
+    const planned = run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits:verify||preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
     if (planned) { run.placements = planned.placements; run.mixReport = planned.report; }
     for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
       const a=run.assets.find(a=>a.id===p.assetId);
@@ -86,7 +90,7 @@ export class SfxRenderer {
             return [{start:cue.start-.064,full:cue.start+.008,hold:cue.start+.14,end:cue.start+.31}];
           }):[];
           const accentDuck=accents.length?duckFilter(p,accents,false,kind==='land'?.56:.5):'';
-          const duck = planned
+          const duck = event?.locked ? "" : planned
             ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
             : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
             : "";
@@ -114,8 +118,15 @@ export class SfxRenderer {
       return layer[0];
       };
       let raw=await mixTracks();
+      let passes=1;
+      if(askAstra&&run.mixReport&&measuredClips&&active.some(p=>p.scoreLevel)){
+        const review=await reviewAstraMix(run,active,measuredClips,await mixEnvelope(raw));
+        run.mixReport.astraReview=review;
+        run.progress='正在复测动作层次并生成视频';
+        if(review?.adjusted){raw=await mixTracks();passes++;}
+      }
       const contacts=verify?await readContacts(run,temp,raw):[];
-      const changes=balanceContacts(contacts);
+      const changes=run.mixReport?.astraReview?.reviewed?[]:balanceContacts(contacts);
       if(changes.length){
         for(const c of changes){
           for(const p of active){
@@ -123,7 +134,7 @@ export class SfxRenderer {
             if(!p.locked&&!e?.locked&&(p.eventId===c.id||e?.sourceAttackEventId===c.id))p.gainDb=round(Math.max(-60,p.gainDb+c.adjustmentDb));
           }
         }
-        raw=await mixTracks();
+        raw=await mixTracks();passes++;
       }
       const tempAudio = path.join(temp, "preview.wav"); const tempVideo = path.join(temp, "preview.mp4");
       let master = "alimiter=limit=0.95:level=0:latency=1";
@@ -156,7 +167,7 @@ export class SfxRenderer {
         if(contacts.length){
           const final=await readContacts(run,temp,tempAudio);
           const unresolved=balanceContacts(final).length;
-          run.mixReport.scoreReview={passes:changes.length?2:1,unresolved,contacts:contacts.map((c,i)=>({at:c.at,targetDb:c.targetDb,beforeDb:c.beforeDb,afterDb:final[i].afterDb,adjustmentDb:c.adjustmentDb}))};
+          run.mixReport.scoreReview={passes,unresolved,contacts:contacts.map((c,i)=>({at:c.at,targetDb:c.targetDb,beforeDb:c.beforeDb,afterDb:final[i].afterDb,adjustmentDb:c.adjustmentDb}))};
           if(unresolved)run.warnings.push(`成片复测仍有 ${unresolved} 处主击强弱与设计不一致，请试听。`);
         }
         await writeJson(path.join(outputDir, "mix-report.json"), run.mixReport);
