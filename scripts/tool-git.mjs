@@ -14,7 +14,7 @@ const skillNames=['video-sfx-workflow','video-sfx-timing','video-sfx-selection',
 export async function sourceFiles(root){
  const files=[];
  async function walk(relative){let entries;try{entries=await fs.readdir(path.join(root,relative),{withFileTypes:true});}catch{return;}
-  for(const item of entries){const name=path.posix.join(relative,item.name);if(item.isSymbolicLink())throw new Error(`Source symlink rejected: ${name}`);if(item.isDirectory())await walk(name);else if(item.isFile())files.push(name);}
+  for(const item of entries){const name=path.posix.join(relative,item.name);if(item.isSymbolicLink())throw new Error(`Source symlink rejected: ${name}`);if(item.isDirectory()){if(item.name!=='__pycache__')await walk(name);}else if(item.isFile()&&!/\.py[co]$/i.test(item.name))files.push(name);}
  }
  for(const directory of sourceDirectories)await walk(directory);
  for(const skill of skillNames)await walk(`.agents/skills/${skill}`);
@@ -55,7 +55,7 @@ export class ToolCodeGit {
   for(const relative of files){
    const bytes=await fs.readFile(path.join(this.root,relative));
    if(bytes.length>10*1024*1024)throw new Error(`Unexpected source file exceeds 10MB: ${relative}`);
-   if(/\.(?:ts|js|mjs|cjs|json|md|ps1|bat|html|css|yaml|toml)$/.test(relative)&&/(?:\b(?:gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9_-]{24,})\b|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----)/.test(bytes.toString('utf8')))throw new Error(`Potential credential in source: ${relative}`);
+   if(/\.(?:ts|js|mjs|cjs|json|md|py|ps1|bat|html|css|yaml|toml)$/.test(relative)&&/(?:\b(?:gh[pousr]_[A-Za-z0-9]{24,}|github_pat_[A-Za-z0-9_]{30,}|sk-[A-Za-z0-9_-]{24,})\b|-----BEGIN (?:RSA |OPENSSH |EC )?PRIVATE KEY-----)/.test(bytes.toString('utf8')))throw new Error(`Potential credential in source: ${relative}`);
   }
   let tracked=[];try{tracked=(await this.git(['ls-files','-z'])).stdout.split('\0').filter(Boolean);}catch{}
   for(const relative of tracked){if(!files.includes(relative)){const target=path.resolve(this.mirror,relative);if(!target.startsWith(`${this.mirror}${path.sep}`))throw new Error('Unsafe source path');await fs.rm(target,{force:true});}}

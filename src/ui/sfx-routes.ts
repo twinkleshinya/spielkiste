@@ -24,7 +24,7 @@ async function readJson(req: http.IncomingMessage) {
 function json(res: http.ServerResponse, data: unknown, status = 200) { res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }); res.end(JSON.stringify(data)); }
 export async function streamSfxFile(req: http.IncomingMessage, res: http.ServerResponse, file: string, download?: string) {
   const stat = await fs.stat(file); const size = stat.size;
-  const mime: Record<string, string> = { ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".jpg": "image/jpeg", ".json": "application/json; charset=utf-8", ".csv": "text/csv; charset=utf-8" };
+  const mime: Record<string, string> = { ".zip":"application/zip", ".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".jpg": "image/jpeg", ".json": "application/json; charset=utf-8", ".csv": "text/csv; charset=utf-8" };
   const headers: Record<string, string | number> = { "content-type": mime[path.extname(file).toLowerCase()] || "application/octet-stream", "accept-ranges": "bytes", "cache-control": "no-store", "x-content-type-options": "nosniff" };
   if (download) headers["content-disposition"] = `attachment; filename="${download}"`;
   let start = 0; let end = size - 1; let status = 200;
