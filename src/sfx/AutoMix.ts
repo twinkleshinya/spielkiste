@@ -102,11 +102,15 @@ export function planAutoMix(run: MixInput,options:{measuredClips?:Map<string,{rm
     const directed=event.direction&&!recipe&&!footstep&&!debris&&!isBreathingDetail(event,p,a)&&(clip||a.acoustics?.rms90Db!==undefined);
     if(directed){
       const {db,kind}=event.direction!;
-      // A measured score already describes the action, including sustained friction.
-      // Don't demote it again because the source filename mentions metal or armour.
-      if(clip && !['texture','tail'].includes(p.role||'') && event.importance!=='detail')p.scoreLevel={assetId:p.assetId,correctionDb:0};
-      const cap=kind==='land'&&event.importance!=='key'?-11:kind==='receive'?-5:kind==='recover'?-9:0;
-      const correction=hint?.assetId===a.id?Math.max(-2,hint.trimDb):0;
+      // Only foreground score voices are exempt from ducking. Measuring a
+      // quiet support layer is not permission to promote it in the final review.
+      const support = ['foley','recover','other','prepare'].includes(kind) && event.importance !== 'key'
+        && !event.descriptionRequirementIds?.length;
+      const detail = ['texture','tail'].includes(p.role||'') || event.importance==='detail';
+      if (clip && !support && !detail) p.scoreLevel={assetId:p.assetId,correctionDb:0};
+      const cap=detail ? SFX_WORKFLOW.director.detailCeilingDb : support ? SFX_WORKFLOW.director.supportCeilingDb
+        : kind==='land'&&event.importance!=='key'?-11:kind==='receive'?-5:kind==='recover'?-9:0;
+      const correction=hint?.assetId===a.id ? (support||detail ? hint.trimDb : Math.max(-2,hint.trimDb)) : 0;
       gain=-15+Math.min(db,cap)+correction-(clip?.rms90Db??a.acoustics!.rms90Db!)+(p.scoreLevel?0:decorativeMaterialPenalty);
     }
     const peakCeiling = debris ? SFX_WORKFLOW.mix.debris.peakCeilingDb : footstep ? SFX_WORKFLOW.mix.footsteps.peakCeilingDb : directed ? -2 : isForeground(event, p, a) ? -6 : -11;

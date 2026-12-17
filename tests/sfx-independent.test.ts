@@ -131,6 +131,12 @@ export async function testIndependentScore(){
     const scored=mix.placements.at(-1)!;
     assert.equal(scored.gainDb,-2+(scored.perspective?.distanceGainDb??0));
     assert.equal(duckFilter(scored,mix.ducks),'');
+    const rustle={...drag,importance:'support' as const,description:'护甲轻响',direction:{kind:'foley' as const,db:-5}};
+    const ambientMix=planAutoMix({events:[...events,rustle],placements:[...placements,clip],assets:[...assets,metal],duration:3},{measuredClips:meters,preserveSourceEdits:true});
+    const background=ambientMix.placements.at(-1)!;
+    assert.ok(background.gainDb<=scored.gainDb-8,'测量后的随动拟音也要让位');
+    assert.ok(duckFilter(background,ambientMix.ducks),'普通随动不能绕过主击避让');
+    assert.equal(background.scoreLevel,undefined,'后续模型复核不能把普通细节推回前景');
     const job={events:[drag],autoMix:true,workflow:{requestedModel:'gpt-6.3-astra'},warnings:[]} as unknown as SfxRun;
     const initial=scored.gainDb;
     const review=await reviewAstraMix(job,[scored,{...scored,locked:true},{...scored,enabled:false}],meters,[-25],async message=>{

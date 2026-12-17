@@ -397,9 +397,25 @@ export function testDirectorFocusSeparatesVisibleMotionFromForeground() {
     EventSchema.parse({ id: "hit", start: 1.8, end: 2, type: "weapon_hit", phase: "contact", actor: "boss", category: "impact", description: "Boss命中目标", query: "weapon hit", confidence: .9, source: "vision", candidates: [], requiresHumanReview: true, importance: "key", contactOutcome: "hit", contactTime: 1.9 })
   ];
   const result = applyDirectorFocus(events);
-  assert.ok(result.merged >= 1, "连续挥动与恢复细节应合并");
-  assert.equal(result.events.filter(e => e.id === "hit").length, 1, "真实命中必须保留");
-  assert.ok(result.events.filter(e => e.actor === "boss" && e.id !== "hit").every(e => e.importance !== "key"), "普通运动不能继续占据前景关键层");
+  assert.deepEqual(result.events.map(e => e.id), ['s1','r1','hit']);
+  assert.equal(result.events[0].importance, 'key', '挥击不与回摆合并');
+  assert.equal(result.events[1].importance, 'support');
+  assert.equal(result.events[1].end, events[2].end);
+  assert.equal(events[1].importance, 'key', '原始识别记录不被改写');
+  const drag = {...events[1], description:'重甲持续拖擦', query:'plate crush armor', direction:{kind:'foley' as const,db:-5}, end:2.4};
+  const next = {...drag,id:'drag2',start:1.88,end:3,description:'继续拖擦铠甲',query:'plate scrape armor'};
+  const landing = {...events[3],id:'land',type:'land',contactOutcome:undefined,contactTime:undefined};
+  const merged = applyDirectorFocus([drag,landing,next]);
+  assert.deepEqual(merged.events.map(e => [e.id,e.end]),[['r1',3],['land',2]]);
+  assert.equal(merged.events[0].importance,'key');
+  assert.equal(applyDirectorFocus([drag,events[3],next]).events.length,3,'新的攻击中断前一段摩擦');
+  for(const separate of [{actor:'other'},{locked:true},{source:'manual' as const},{descriptionRequirementIds:['keep']},
+    {description:'再次拖擦铠甲'},{description:'持续摩擦布料',query:'cloth scrape'},{candidates:[{assetId:'chosen',score:1,reason:'已选'}]}]) {
+    assert.equal(applyDirectorFocus([drag,{...next,...separate}]).events.length,2);
+  }
+  const chain = {...drag,description:'链节展开',query:'chain rattle'};
+  const settle = {...next,description:'链节绷紧',query:'chain rattle'};
+  assert.equal(applyDirectorFocus([chain,settle]).events.length,2,'材质相同但转折不同');
 }
 
 

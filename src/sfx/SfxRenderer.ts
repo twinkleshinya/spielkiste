@@ -162,7 +162,7 @@ export class SfxRenderer {
         if(review?.adjusted){raw=await mixTracks();passes++;}
       }
       const contacts=verify?await readContacts(run,temp,raw):[];
-      const changes=run.mixReport?.astraReview?.reviewed?[]:balanceContacts(contacts);
+      const changes=balanceContacts(contacts);
       if(changes.length){
         for(const c of changes){
           for(const p of active){

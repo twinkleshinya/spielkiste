@@ -18,7 +18,7 @@ export async function mixEnvelope(file:string){
 }
 const limit=SFX_WORKFLOW.independent.mixReviewLimitDb;
 const answer=z.object({moves:z.array(z.tuple([z.number().int(),z.number().finite().min(-limit).max(limit)])).max(64)});
-const prompt=`你负责游戏音效的最终混音。按全片动作、相对强弱与实际初混电平，逐层给最终增益修正。没有原音，勿猜测音色。输入每行[编号,秒,时长,匿名角色,动作,材质,重要性,原设计相对最强点dB,已计入的距离dB,该层短时最大RMS,同期总线前半段与后半段最大RMS]。距离和选材微调已执行，勿重复扣减。总线包含本层，重叠时不能当作单层响度。以真正主击为锚，挥动、蓄力、预警、受击清楚但不掩盖命中。注意主击之后仍有独立动作，不能只剩重击。对当前画面成为主体的拖擦、身体落地、翻滚、起身与UI，结合前后留白和实际能量主动推起被埋没的层，保留自然衰减与强弱，不把所有点拉齐，不用音量填满留白。无须调整就填0。仅返回JSON {"moves":[[编号,相对初混的有符号dB修正]]}，每个指定编号一次，限±${limit} dB。`;
+const prompt=`你负责游戏音效的最终混音。按全片动作、相对强弱与实际初混电平，逐层给最终增益修正。没有原音，勿猜测音色。输入每行[编号,秒,时长,匿名角色,动作,材质,重要性,原设计相对最强点dB,已计入的距离dB,该层短时最大RMS,同期总线前半段与后半段最大RMS]。距离和选材微调已执行，勿重复扣减。总线包含本层，重叠时不能当作单层响度。以真正主击为锚，挥动、蓄力、预警、受击清楚但不掩盖命中。注意主击之后仍有独立动作，不能只剩重击。同一次命中按一个听觉重音处理，受击、材质和发力不争第二次重音。起身、翻滚、落地或 UI 只有在独立成为主体且明显被掩盖时才适度补偿。主击后让尾音自然收束，普通衣甲随动、重复拖擦和余响保持克制，留白无需补偿。无须调整就填0。仅返回JSON {"moves":[[编号,相对初混的有符号dB修正]]}，每个指定编号一次，限±${limit} dB。`;
 
 type Meter=Map<string,{rms90Db:number;peakDb:number}>;
 export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:Meter,envelope:number[],ask=requestPlan){
@@ -45,7 +45,8 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
       for(const [n,db] of moves){
         const {p,e,meter}=rows[n];
         const cap=e.direction!.kind==='warning'?SFX_WORKFLOW.independent.warningBoostDb:12;
-        const gain=round(Math.max(-60,Math.min(p.gainDb+db,Math.max(p.gainDb,Math.min(cap,-2-meter.peakDb+(p.perspective?.distanceGainDb??0))))));
+        const adjustment=['receive','land','recover'].includes(e.direction!.kind) && e.direction!.focus!=='lead' ? Math.min(2,db) : db;
+        const gain=round(Math.max(-60,Math.min(p.gainDb+adjustment,Math.max(p.gainDb,Math.min(cap,-2-meter.peakDb+(p.perspective?.distanceGainDb??0))))));
         p.scoreLevel!.correctionDb=round(gain-p.gainDb);
         if(gain!==p.gainDb)stats.adjusted++;
         p.gainDb=gain;
