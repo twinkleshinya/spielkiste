@@ -1,0 +1,58 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>声音点位</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101417;color:#eff3f2;font:14px/1.6 'Segoe UI','Microsoft YaHei',sans-serif;--accent:#95edcf;--sub:#a5b5bb;--line:#304048;color-scheme:dark}main{max-width:1460px;margin:auto;padding:24px 4vw}header,.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:18px}h1{font-size:clamp(18px,2vw,26px);margin:0;overflow-wrap:anywhere}h2{font-size:15px;margin:20px 0 8px}small,.sub{color:var(--sub)}small,.mono,time{font:12px/1.6 Consolas,monospace;letter-spacing:.02em}a,.accent,time{color:var(--accent)}button,select,input{font:inherit;border:1px solid var(--line);background:#1b242a;color:inherit;border-radius:6px;padding:7px 12px;cursor:pointer;max-width:100%}button:hover,button:focus-visible{border-color:var(--accent)}button[aria-pressed=true],#play{background:var(--accent);color:#0d2925}input{min-width:110px;flex:1;cursor:text}section{min-width:0}.layout{display:grid;grid-template-columns:minmax(290px,34%) minmax(0,1fr);gap:3vw}.player{position:sticky;top:16px;align-self:start}video{display:block;width:100%;height:clamp(230px,59vh,710px);background:#070a0c;border-radius:8px;margin:10px 0}#clock{margin-left:auto;font-size:14px}#wave{display:block;cursor:pointer;width:100%;height:82px;touch-action:none;background:#151e23;border-radius:6px}.axis{display:flex;justify-content:space-between;color:var(--sub);margin-top:4px}#sections button{text-align:left;flex:1 1 120px;min-height:73px}#sections small,.clip small{display:block;overflow-wrap:anywhere}#timeline{display:flex;gap:6px;overflow:auto;margin:8px 0}#timeline button{flex:none;font-size:12px}#count{margin-left:auto}#list{max-height:53vh;overflow:auto;scrollbar-color:#526168 #162025}.clip{text-align:left;display:grid;grid-template-columns:74px minmax(0,1fr) auto;width:100%;gap:8px;background:none;border-radius:0;border-width:0 0 1px;padding:12px 6px}.clip.active{background:#1f3836;box-shadow:inset 3px 0 var(--accent)}.clip b{font-size:15px}.clip .sub{display:block;font-size:12px;overflow-wrap:anywhere}.clip .tag{text-align:right;font-size:12px;color:#eac38b;max-width:100px;overflow-wrap:anywhere}.clip:hover{background:#1f2a30}.filters{margin-bottom:10px}#message{color:#ffb388}#point{font-size:13px;margin-top:9px;min-height:1.6em}#markers{color:#eac38b}.bar{justify-content:space-between}button[hidden]{display:none}@media(max-width:800px){main{padding:14px}.layout{display:block}.player{position:relative;top:0}video{height:39vh}.clip{grid-template-columns:55px minmax(0,1fr) 60px}input{flex-basis:100%}#list{max-height:none}#sections button{flex:1 1 140px}h2{margin-top:13px}#wave{height:55px}#clock{font-size:12px}button,select{padding:6px 8px}header{margin-bottom:12px}}
+</style></head><body><main>
+<header><div><small class="accent">SPIELKISTE　/　SOUND REVIEW</small><h1 id="name"></h1></div><a href="音效点位与素材.csv" download>下载素材表 ↓</a></header>
+<div class="layout"><section class="player"><div class="row"><button id="mix" aria-pressed="true">完整混音</button><button id="solo" aria-pressed="false">仅 Boss</button><small id="info" style="margin-left:auto"></small></div>
+<video id="video" preload="auto" playsinline></video><div class="row"><button id="play">播放</button><button id="back">上一帧</button><button id="step">下一帧</button><time id="clock"></time></div><div id="point" class="sub"></div><div id="message" role="alert"></div></section>
+<section><div class="bar row"><b>总混波形</b><small id="markers"></small></div><canvas id="wave" aria-label="拖动定位总混波形" tabindex="0"></canvas><div class="axis mono"><span>0.000 s</span><span>48 kHz ・ STEREO</span><span id="total"></span></div>
+<div id="timeline"></div><div id="parts"><h2>分段试听</h2><div class="row" id="sections"></div></div><h2 class="row">声音点位 <small id="count"></small></h2>
+<div class="row filters"><select id="actor" aria-label="角色"><option value="">全部角色</option></select><select id="group" aria-label="动作"><option value="">全部动作</option></select><select id="series" aria-label="系列"><option value="">全部系列</option></select><input type="search" id="search" placeholder="搜索编号、动作、原文件名" aria-label="搜索"><button id="reset">清空</button></div><div id="list"></div>
+</section></div></main><script id="data" type="application/json">@@DATA@@</script><script>
+'use strict';
+const $=id=>document.getElementById(id), d=JSON.parse($('data').textContent), v=$('video'), fps=d.video.fps, duration=d.video.duration;
+const el=(tag,text,cls)=>{const n=document.createElement(tag);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n};
+const button=(label,fn)=>{const b=el('button',label);b.onclick=fn;return b};
+const frame=()=>Math.min(d.video.frames-1,Math.floor(v.currentTime*fps+.0001));
+const fmt=s=>s.toFixed(3)+' s', clamp=t=>Math.max(0,Math.min(duration-0.00001,t));
+let stop=null,prev=-1,active=[],raf=0,solo=false;
+document.title=$('name').textContent=d.name;$('info').textContent=`${d.video.frames} 帧 · ${+fps.toFixed(3)} fps`;
+$('total').textContent=fmt(duration);$('solo').hidden=!d.solo;$('markers').textContent=d.markers.length+' 个标记';
+function play(){v.play().catch(e=>{if(e.name!=='AbortError')$('message').textContent='请点击播放，或检查同目录的 MP4 文件。'})}
+function seek(t,run=false,end=null){stop=end;v.pause();v.currentTime=clamp(t);if(run)play();update()}
+function source(next){const time=v.currentTime,resume=!v.paused;solo=next;stop=null;v.pause();
+  $('mix').setAttribute('aria-pressed',!solo);$('solo').setAttribute('aria-pressed',solo);$('message').textContent='';
+  v.onloadedmetadata=()=>{v.currentTime=clamp(time);if(resume)play();update()};
+  v.src=(solo?d.solo:d.preview).split('/').map(encodeURIComponent).join('/');}
+$('mix').onclick=()=>source(false);$('solo').onclick=()=>source(true);
+$('play').onclick=()=>{if(!v.paused)v.pause();else{if(v.ended)v.currentTime=0;play()}};
+$('back').onclick=()=>seek((frame()-1)/fps);$('step').onclick=()=>seek((frame()+1)/fps);
+document.onkeydown=e=>{if(/INPUT|SELECT|BUTTON/.test(e.target.tagName))return;const k={ArrowLeft:'back',ArrowRight:'step',' ':'play'}[e.key];if(k){e.preventDefault();$(k).click()}};
+const canvas=$('wave'),ctx=canvas.getContext('2d'),max=Math.max(...d.peaks,1e-7);
+function paint(){const w=canvas.clientWidth,h=canvas.clientHeight;canvas.width=w*2;canvas.height=h*2;ctx.scale(2,2);
+  const step=w/d.peaks.length;d.peaks.forEach((a,i)=>{const amp=Math.max(1,a/max*h*.83);ctx.fillStyle=i*step<=w*v.currentTime/duration?'#95edcf':'#597882';ctx.fillRect(i*step,(h-amp)/2,Math.max(.75,step*.79),amp)});
+  ctx.fillStyle='#f8c477';for(const m of d.markers)ctx.fillRect(w*m.frame/d.video.frames,0,1,h*.35);ctx.fillStyle='#fff';ctx.fillRect(w*v.currentTime/duration,0,1.5,h)}
+function scrub(e){const r=canvas.getBoundingClientRect();seek((e.clientX-r.left)/r.width*duration)}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);scrub(e)};canvas.onpointermove=e=>{if(canvas.hasPointerCapture(e.pointerId))scrub(e)};window.onresize=paint;
+function update(){const t=v.currentTime;if(stop!==null&&t>=stop){const end=stop;stop=null;v.pause();v.currentTime=clamp(end)}
+  $('play').textContent=v.paused?'播放':'暂停';$('clock').textContent=`F${frame()}  ${fmt(v.currentTime)}`;
+  if(frame()!==prev){prev=frame();const last=d.markers.filter(m=>m.frame<=prev).at(-1);$('point').textContent=last?`F${last.frame}　${last.name}`:'点击波形或点位定位画面';paint()}
+  for(const [b,r] of active)b.classList.toggle('active',t*1000>=r.pos&&t*1000<r.pos+r.length);
+}
+function tick(){update();if(!v.paused)raf=requestAnimationFrame(tick)}v.onplay=()=>{cancelAnimationFrame(raf);tick()};v.onpause=v.onseeked=v.ontimeupdate=update;
+v.onerror=()=>{$('message').textContent='请确认本地视频完整并使用支持该格式的浏览器。'};
+for(const m of d.markers)$('timeline').append(button(`F${m.frame} ${m.name}`,()=>seek(m.frame/fps)));
+$('parts').hidden=!d.sections.length;
+for(const s of d.sections){const b=button('▶ '+s.title,()=>seek(s.start/fps,true,s.end/fps));b.append(el('small',s.points.map(p=>p.name).join(' / ')));$('sections').append(b)}
+const filters=['actor','group','series'];
+for(const key of filters){const values=new Map(d.rows.filter(r=>r[key]).map(r=>[r[key],key==='actor'?r.actorLabel:r[key]]));for(const [val,text] of values)$(key).add(new Option(text,val));$(key).onchange=filter}
+function filter(){const q=$('search').value.toLowerCase().trim();active=[];$('list').replaceChildren();
+  for(const r of d.rows){if(filters.some(k=>$(k).value&&r[k]!==$(k).value)||!Object.values(r).join(' ').toLowerCase().includes(q))continue;
+    const b=button('',()=>seek(r.time));b.className='clip';b.title='定位到同步点 '+fmt(r.time);
+    const a=el('div',r.id,'accent mono');a.append(el('small','F'+r.frame),el('small','轨 '+r.track));
+    const c=el('div');c.append(el('b',r.sound),el('div',r.proof,'sub'),el('small',r.filename));
+    const z=el('div',r.actorLabel+' · '+r.group,'tag');z.append(el('small',fmt(r.time)),el('small',r.gainDb+' dB'));
+    b.append(a,c,z);$('list').append(b);active.push([b,r]);}
+  $('count').textContent=`${active.length} / ${d.rows.length}`;if(!active.length)$('list').append(el('p','没有符合当前筛选条件的点位。','sub'));update()}
+$('search').oninput=filter;$('reset').onclick=()=>{for(const k of [...filters,'search'])$(k).value='';filter()};filter();source(false);paint();
+</script></body></html>

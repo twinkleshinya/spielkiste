@@ -1,0 +1,188 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "workflow-config",
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "maxLength": 100,
+      "minLength": 1,
+      "pattern": "^[^<>:\"/\\\\|?*\\x00-\\x1f]+$"
+    },
+    "videoPath": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "libraryPaths": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 4000,
+        "minLength": 1
+      },
+      "minItems": 1,
+      "maxItems": 14
+    },
+    "outputDirectory": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "timingScorePath": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "resourceRoot": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "reaperPath": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "preferredKeywords": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "scope": {
+            "enum": [
+              "boss",
+              "all",
+              "ui",
+              "player",
+              "ambience"
+            ]
+          },
+          "purpose": {
+            "const": "material"
+          }
+        },
+        "required": [
+          "keyword",
+          "weight"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0,
+      "maxItems": 12
+    },
+    "additionalKeywords": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 120,
+        "minLength": 1
+      },
+      "minItems": 0,
+      "maxItems": 12
+    },
+    "workflowVersion": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "stereoPolicy": {
+      "enum": [
+        "strict",
+        "convert"
+      ]
+    },
+    "actorLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 100,
+        "minLength": 1
+      }
+    },
+    "groupLabels": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "string",
+        "maxLength": 100,
+        "minLength": 1
+      }
+    },
+    "seriesLabels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 100,
+        "minLength": 1
+      },
+      "minItems": 0
+    },
+    "notes": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "videoDescription": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "soundRequirements": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "generateReviewPage": {
+      "type": "boolean"
+    },
+    "verifyNativeReaper": {
+      "type": "boolean"
+    },
+    "packageZip": {
+      "type": "boolean"
+    },
+    "$schema": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "sampleRate": {
+      "const": 48000
+    },
+    "channels": {
+      "const": 2
+    },
+    "originalMuted": {
+      "const": true
+    },
+    "musicEnabled": {
+      "const": false
+    },
+    "audioOutputMode": {
+      "const": "sfx"
+    },
+    "autoMix": {
+      "const": true
+    },
+    "workflowPreset": {
+      "const": "reference-v6"
+    },
+    "generateReaperProject": {
+      "const": true
+    }
+  },
+  "required": [
+    "name",
+    "videoPath",
+    "libraryPaths",
+    "outputDirectory"
+  ],
+  "additionalProperties": false
+}

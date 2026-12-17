@@ -1,0 +1,365 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "timing-score",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "frames": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "fps": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "videoSha256": {
+      "type": "string",
+      "pattern": "^[a-fA-F0-9]{64}$"
+    },
+    "cues": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "at": {
+            "type": "number",
+            "minimum": 0
+          },
+          "end": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          },
+          "actor": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "kind": {
+            "enum": [
+              "warning",
+              "prepare",
+              "charge",
+              "rush",
+              "swing",
+              "strike",
+              "receive",
+              "land",
+              "recover",
+              "voice",
+              "foley",
+              "ui",
+              "other"
+            ]
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "role": {
+            "enum": [
+              "ambience",
+              "impact",
+              "tail",
+              "texture",
+              "foley",
+              "whoosh"
+            ]
+          },
+          "db": {
+            "type": "number",
+            "minimum": -60,
+            "maximum": 0
+          },
+          "range": {
+            "enum": [
+              "near",
+              "mid",
+              "far",
+              "unknown"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "sound": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "proof": {
+            "type": "string",
+            "maxLength": 400,
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^(?![\\\\/])(?!.*:)(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+\\.[wW][aA][vV]$"
+          },
+          "assetId": {
+            "type": "string",
+            "pattern": "^[a-zA-Z0-9_.-]{1,100}$"
+          },
+          "library": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 13
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "lead": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "src": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sync": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pos": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 10
+          },
+          "fade": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "hit",
+              "uncertain",
+              "miss"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "attackFrame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "motif": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "eventType": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "selection": {
+            "enum": [
+              "pinned",
+              "search",
+              "motif"
+            ]
+          }
+        },
+        "required": [
+          "actor",
+          "kind",
+          "db",
+          "query",
+          "sound",
+          "proof"
+        ],
+        "additionalProperties": false,
+        "anyOf": [
+          {
+            "required": [
+              "frame"
+            ]
+          },
+          {
+            "required": [
+              "at"
+            ]
+          }
+        ],
+        "dependencies": {
+          "library": [
+            "file"
+          ],
+          "sha256": {
+            "anyOf": [
+              {
+                "required": [
+                  "file"
+                ]
+              },
+              {
+                "required": [
+                  "assetId"
+                ]
+              }
+            ]
+          }
+        },
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "kind": {
+                  "const": "strike"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "outcome"
+              ],
+              "properties": {
+                "outcome": {
+                  "enum": [
+                    "hit",
+                    "uncertain"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "required": [
+                "outcome"
+              ],
+              "properties": {
+                "outcome": {
+                  "const": "hit"
+                }
+              }
+            },
+            "then": {
+              "required": [
+                "target"
+              ]
+            }
+          }
+        ]
+      },
+      "minItems": 1,
+      "maxItems": 1000
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "frame",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "cuts": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 0
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "frame",
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "title",
+          "points"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    }
+  },
+  "required": [
+    "cues"
+  ],
+  "additionalProperties": false
+}

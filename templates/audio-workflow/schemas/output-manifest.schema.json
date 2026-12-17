@@ -1,0 +1,483 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "output-manifest",
+  "type": "object",
+  "properties": {
+    "version": {
+      "const": 1
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "tool": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "policy": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "format": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "video": {
+      "type": "object",
+      "properties": {
+        "frames": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "fps": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "duration": {
+          "type": "number",
+          "exclusiveMinimum": 0
+        },
+        "videoSha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$"
+        }
+      },
+      "required": [
+        "frames",
+        "fps",
+        "duration",
+        "videoSha256"
+      ],
+      "additionalProperties": true
+    },
+    "stereoPolicy": {
+      "enum": [
+        "strict",
+        "convert"
+      ]
+    },
+    "master": {
+      "type": "string",
+      "pattern": "^(?![\\\\/])(?!.*:)(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+\\.[wW][aA][vV]$"
+    },
+    "preview": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "project": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "rawProject": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "sourceVideo": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "stems": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": {
+        "type": "string",
+        "pattern": "^(?![\\\\/])(?!.*:)(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+\\.[wW][aA][vV]$"
+      }
+    },
+    "tracks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "enum": [
+              "video",
+              "folder",
+              "placement"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "ref": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "depth": {
+            "enum": [
+              -2,
+              -1,
+              0,
+              1
+            ]
+          },
+          "child": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "depth"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 1
+    },
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "track": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "actor": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "file": {
+            "type": "string",
+            "pattern": "^(?![\\\\/])(?!.*:)(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+\\.[wW][aA][vV]$"
+          },
+          "raw": {
+            "type": "string",
+            "pattern": "^(?![\\\\/])(?!.*:)(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+\\.[wW][aA][vV]$"
+          },
+          "processed": {
+            "type": "string",
+            "pattern": "^(?![\\\\/])(?!.*:)(?!.*(?:^|[\\\\/])\\.\\.(?:[\\\\/]|$)).+\\.[wW][aA][vV]$"
+          },
+          "filename": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "sound": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "proof": {
+            "type": "string",
+            "maxLength": 4000,
+            "minLength": 1
+          },
+          "src": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "pos": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "lead": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sync": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "delta": {
+            "type": "integer"
+          },
+          "gainDb": {
+            "type": "number"
+          },
+          "fade": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "tail": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "highpass": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "duck": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "preparedSha256": {
+            "type": "string",
+            "pattern": "^[a-fA-F0-9]{64}$"
+          },
+          "converted": {
+            "type": "boolean"
+          },
+          "originalChannels": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "originalSampleRate": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "selection": {
+            "enum": [
+              "search",
+              "motif",
+              "pinned"
+            ]
+          },
+          "decision": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "track",
+          "frame",
+          "actor",
+          "file",
+          "raw",
+          "processed",
+          "src",
+          "pos",
+          "length",
+          "lead",
+          "sync",
+          "delta",
+          "gainDb",
+          "fade",
+          "tail",
+          "highpass",
+          "duck",
+          "sha256",
+          "preparedSha256",
+          "converted",
+          "selection"
+        ],
+        "additionalProperties": true
+      },
+      "minItems": 1
+    },
+    "markers": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "frame": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 160,
+            "minLength": 1
+          },
+          "group": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          }
+        },
+        "required": [
+          "frame",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "sections": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "start": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "end": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "frame": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string",
+                  "maxLength": 100,
+                  "minLength": 1
+                }
+              },
+              "required": [
+                "frame",
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "minItems": 1
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "title",
+          "points"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "cuts": {
+      "type": "array",
+      "items": {
+        "type": "integer",
+        "minimum": 1
+      },
+      "minItems": 0
+    },
+    "mix": {
+      "type": "object"
+    },
+    "csv": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "score": {
+      "type": "string",
+      "maxLength": 4000,
+      "minLength": 1
+    },
+    "review": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "solo": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "keywords": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "keyword": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "weight": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "scope": {
+            "enum": [
+              "boss",
+              "all",
+              "ui",
+              "player",
+              "ambience"
+            ]
+          },
+          "purpose": {
+            "const": "material"
+          }
+        },
+        "required": [
+          "keyword",
+          "weight"
+        ],
+        "additionalProperties": false
+      },
+      "minItems": 0
+    },
+    "notes": {
+      "type": "string"
+    },
+    "reconstruction": {
+      "type": "object",
+      "required": [
+        "gainDb",
+        "master",
+        "nullRMS",
+        "similarity"
+      ]
+    }
+  },
+  "required": [
+    "version",
+    "name",
+    "tool",
+    "policy",
+    "format",
+    "video",
+    "stereoPolicy",
+    "master",
+    "preview",
+    "project",
+    "rawProject",
+    "sourceVideo",
+    "stems",
+    "tracks",
+    "rows",
+    "markers",
+    "sections",
+    "cuts",
+    "mix",
+    "csv",
+    "score",
+    "review",
+    "solo",
+    "keywords",
+    "notes",
+    "reconstruction"
+  ],
+  "additionalProperties": true
+}
