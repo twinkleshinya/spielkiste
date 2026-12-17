@@ -441,6 +441,3 @@ console.log('Candidate audition, compact media lookup and playback feedback pass
 
 await (await import('./sfx-audio-workflow.test.js')).testAstraEngineering();
 console.log('Astra frame sync, strict and converted stereo, editable and verified REAPER archives passed');
-
-
-

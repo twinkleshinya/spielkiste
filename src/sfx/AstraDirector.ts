@@ -38,11 +38,12 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
     if(hit&&(!c.target||c.target===c.actor))throw new TimingAnswerError('命中缺少有效受击对象');
     const type=({receive:'target_hit_react',strike:'weapon_hit',swing:'weapon_swing',warning:'ui_warning',recover:'recovery',prepare:'prepare',voice:'vocal'} as Record<string,string>)[c.kind]||c.kind;
     const focus = ['foley','recover','other'].includes(c.kind) ? c.focus || undefined : undefined;
+    const byLevel = c.db <= -18 ? 'detail' : c.db <= -11 && !['warning','voice'].includes(c.kind) ? 'support' : 'key';
     return EventSchema.parse({id:randomUUID(),start:round(c.at),end:round(Math.min(duration,c.end)),type,actor:c.actor,
       category:contact?'impact':motion?'whoosh':['prepare','recover','foley'].includes(c.kind)?'foley':'other',
       phase:contact?'contact':c.kind==='prepare'?'preparation':c.kind==='charge'?'sustain':c.kind==='recover'?'aftermath':'motion',
       description:c.sound,query:c.query,evidence:c.proof,confidence:.8,source:'vision',candidates:[],requiresHumanReview:true,timingPrecision:precision,
-      importance:focus==='lead'?'key':focus==='support'?'support':focus==='detail'||focus==='omit'||c.db<=-18?'detail':c.db<=-11&&!['warning','voice'].includes(c.kind)?'support':'key',
+      importance:focus==='lead'?'key':focus==='omit'?'detail':focus || byLevel,
       distance:{range:c.range,confidence:c.range==='unknown'?0:.75,evidence:c.proof},
       direction:{kind:c.kind,db:c.db,focus,motif:c.kind==='warning'?c.motif||c.query:undefined},
       ...(c.kind==='strike'&&c.outcome?{contactOutcome:c.outcome,targetActor:c.target||undefined,contactTime:round(c.at),contactEvidence:c.proof}:{})});
@@ -81,7 +82,7 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
     const source=frames.filter(f=>f.start>=start-.35&&f.start<end+.35);
     const selected=spreadFrames(source,timing.astraAuditFrames);
     const list=group.map((e,id)=>[id,e.start,e.actor,e.direction?.kind,e.description,e.query,e.direction?.db,e.direction?.focus]);
-    const question=`${prompt}\n全片编排查漏。先单独观察画面中各侧实体的轮廓、角色接近速度、目标倒飞与身体触地、每次亮线和伤害首次出现、最终复位。再对照草稿，修正遗漏和误判，分别检查每个角色每次动作。画面为准，不要为了增加数量重复音效。只输出补充或纠正项，正确点位不复述。JSON {"cues":[按上面格式],"replace":[被纠正的旧编号数字]}。只有同一角色同一时间的纠正有可见依据时才可替换。时间范围[${start},${end})，全长${duration}秒。草稿[编号,秒,角色,用途,意图,检索词,强弱,主次]：${JSON.stringify(list)}。${brief}`;
+    const question=`${prompt}\n全片编排查漏。先单独观察画面中各侧实体的轮廓、角色接近速度、目标倒飞与身体触地、每次亮线和伤害首次出现、最终复位。再对照草稿，修正遗漏和误判，分别检查每个角色每次动作。画面为准，不要为了增加数量重复音效。查漏也要删去无独立听觉意义的重复随动，用对应原编号和原时间复核，不能遗漏真正改变动作的转折。只输出补充或纠正项，正确点位不复述。JSON {"cues":[按上面格式],"replace":[被纠正的旧编号数字]}。只有同一角色同一时间的纠正有可见依据时才可替换。时间范围[${start},${end})，全长${duration}秒。草稿[编号,秒,角色,用途,意图,检索词,强弱,主次]：${JSON.stringify(list)}。${brief}`;
     const reviewed=await adaptive.run(`2/4 全片编排查漏 ${start}–${end} 秒`,selected,async images=>adaptive.verified(images,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(images,question,signal),raw=>{
       const additions=directedEvents(raw,start,end,duration,(end-start)/images.length);
       const {replace}=z.object({replace:z.array(z.number().int().nonnegative()).default([])}).parse(raw);
@@ -92,9 +93,14 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
           (a.direction?.focus!=='omit'||a.direction.kind===e.direction?.kind&&Math.abs(e.start-a.start)<.1&&e.direction.focus!=='lead')&&
           (a.direction?.kind===e.direction?.kind||['swing','rush'].includes(e.direction?.kind||'')&&['swing','rush'].includes(a.direction?.kind||'')));
         if(match<0)return true;
-        used.add(match);return false;
+        used.add(match);
+        if (additions[match].direction?.focus === 'omit') {
+          // Carry the original evidence through the final description check.
+          additions[match] = {...e,direction:{...e.direction!,focus:'omit'}};
+        }
+        return false;
       });
-      const novel=additions.filter((a,j)=>(a.direction?.focus!=='omit'||used.has(j))&&!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
+      const novel=additions.filter((a,j)=>used.has(j)||a.direction?.focus!=='omit'&&!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
       return {raw,events:[...keep,...novel]};
     }));
     await writeJson(path.join(outputDir,`analysis-audit-${start}.json`),{list,result:reviewed.raw});

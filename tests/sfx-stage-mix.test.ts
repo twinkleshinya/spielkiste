@@ -413,9 +413,13 @@ export function testDirectorFocusSeparatesVisibleMotionFromForeground() {
     {description:'再次拖擦铠甲'},{description:'持续摩擦布料',query:'cloth scrape'},{candidates:[{assetId:'chosen',score:1,reason:'已选'}]}]) {
     assert.equal(applyDirectorFocus([drag,{...next,...separate}]).events.length,2);
   }
+  const extra = {...next,direction:{...next.direction,focus:'omit' as const},description:'衣甲轻响'};
+  assert.deepEqual(applyDirectorFocus([extra]).omitted,[extra.id]);
+  for (const keep of [{source:'manual' as const},{locked:true},{descriptionRequirementIds:['keep']},{evidence:'镜头主体'},
+    {description:'主角挥击'},{category:'impact' as const},{sourceAttackEventId:'a'}]) {
+    assert.equal(applyDirectorFocus([{...extra,...keep}]).events.length,1);
+  }
   const chain = {...drag,description:'链节展开',query:'chain rattle'};
   const settle = {...next,description:'链节绷紧',query:'chain rattle'};
   assert.equal(applyDirectorFocus([chain,settle]).events.length,2,'材质相同但转折不同');
 }
-
-

@@ -85,7 +85,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     ...(mix?.scoreReview?[{id:'score',status:mix.scoreReview.unresolved?'review' as const:'pass' as const,count:mix.scoreReview.unresolved,
       detail:`已复测 ${mix.scoreReview.contacts.length} 个主击的短时电平，混音 ${mix.scoreReview.passes} 轮，仍需核对强弱 ${mix.scoreReview.unresolved} 处。`}]:[]),
     {id:"mix-density",status:mix?.peakConcurrency==null||mix.peakConcurrency>SFX_WORKFLOW.mix.density.foregroundConcurrencyReview?"review":"pass",count:mix?.peakConcurrency,
-      detail:mix?.peakConcurrency==null?"尚无实际密度报告":mix.peakConcurrency>SFX_WORKFLOW.mix.density.foregroundConcurrencyReview?`前景峰值并发 ${mix.peakConcurrency}，超过${SFX_WORKFLOW.mix.density.foregroundConcurrencyReview}层；需先试听并减少装饰层，避免Boss主线被淹没`:`前景峰值并发 ${mix.peakConcurrency}，未超过密度阈值`},
+      detail:mix?.peakConcurrency==null?"尚无实际密度报告":mix.peakConcurrency>SFX_WORKFLOW.mix.density.foregroundConcurrencyReview?`音效峰值并发 ${mix.peakConcurrency}，超过${SFX_WORKFLOW.mix.density.foregroundConcurrencyReview}层；请试听重叠处，确认辅助层未盖住主动作`:`音效峰值并发 ${mix.peakConcurrency}，未超过密度阈值`},
     {id:"render",status:run.render&&run.render.revision===run.revision?"pass":"review",detail:run.render&&run.render.revision===run.revision?"已有与保存清单一致的预览":"预览缺失或需重新生成"},
     {id:"original-audio",status:run.originalMuted||run.originalGainDb<=-60?"pass":"review",detail:run.originalMuted?"原视频音轨数字静音，仅使用素材库音频":`原视频音轨 ${run.originalGainDb} dB${run.originalGainDb<=-60?"（历史版本近似静音）":"，可能叠加原有效果"}`}
   ];

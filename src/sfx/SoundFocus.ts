@@ -14,14 +14,14 @@ const ACTION = /attack|strike|swing|slash|rush|charge|warning|telegraph|release|
 function editableMotion(e: SoundEvent) {
   if (e.source !== 'vision' || e.locked || e.muted || e.descriptionRequirementIds?.length || e.sourceAttackEventId
     || e.contactOutcome || e.phase === 'contact' || !['foley','other'].includes(e.category)
-    || /^(?:ui|hud)$/i.test(e.actor || '') || isIncidentalDebris(e)) return false;
+    || /^(?:ui|hud)$/i.test(e.actor || '') || isIncidentalDebris(e) || e.layers?.length || e.candidates.length) return false;
   return e.direction ? ['foley','recover','other','prepare'].includes(e.direction.kind) : !ACTION.test(e.type + ' ' + e.description);
 }
 
 // Distinguish changes of state (unlock, extend, tension, release) from the
 // repeated description of a single motion. Never cluster on proximity alone.
 function motionFamily(e: SoundEvent) {
-  if (!editableMotion(e) || !e.actor || e.layers?.length || e.candidates.length) return;
+  if (!editableMotion(e) || !e.actor) return;
   const text = [e.type, e.description, e.query].join(' ');
   const material = /链|chain/i.test(text) ? 'chain' : /甲|armou?r|plate/i.test(text) ? 'armor'
     : /衣|布|cloth/i.test(text) ? 'cloth' : /刀|剑|blade|sword/i.test(text) ? 'blade' : /盾|shield/i.test(text) ? 'shield' : '';
@@ -41,8 +41,8 @@ export function applyDirectorFocus(events: SoundEvent[]) {
   const omitted: string[] = [];
   for (const original of [...events].sort((a,b) => a.start - b.start)) {
     const event = {...original};
-    if (event.direction?.focus === 'omit' && editableMotion(event) && !event.layers?.length && !event.candidates.length
-        && !ACTION.test(event.description) && !SUBJECT.test(event.evidence || '')) {
+    if (event.direction?.focus === 'omit' && editableMotion(event)
+        && !ACTION.test(event.description) && !SUBJECT.test(event.description + ' ' + (event.evidence || ''))) {
       omitted.push(event.id);
       continue;
     }
@@ -55,6 +55,7 @@ export function applyDirectorFocus(events: SoundEvent[]) {
       for (const [k, item] of recent) if (item.actor === event.actor) recent.delete(k);
     }
     if (previous && !RESTART.test(text) && previous.distance?.range === event.distance?.range &&
+        (event.start < previous.end || event.direction?.focus !== 'lead' && previous.direction?.focus !== 'lead') &&
         event.start - previous.end <= SFX_WORKFLOW.director.mergeWindowSeconds &&
         (event.query === previous.query || CONTINUOUS.test(text) && CONTINUOUS.test(previous.description + ' ' + previous.evidence))) {
       previous.end = Math.max(previous.end,event.end);
