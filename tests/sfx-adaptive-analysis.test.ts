@@ -22,14 +22,18 @@ export async function testAdaptiveAnalysis(){
       calls.push(images.length);
       if(calls.length===2)throw modelGatewayError('测试',{error:{code:'upstream_overloaded'}},503);
       if(prompt.includes('先理解完整视频'))return {events:[],context:'动作'};
+      if(prompt.startsWith('相邻帧独立核对')){
+        assert.ok(images.length>=4&&images.length<=9);
+        return {visible:true,start:images[2].start,end:3,evidence:'相邻帧独立确认'};
+      }
       if(prompt.includes('逐帧复核'))return {visible:true,start:2.9,end:3,evidence:'接触'};
       return {cues:images[0].start===0?[]:[impact]};
     });
     assert.deepEqual(calls.slice(0,3),[18,90,57]);
-    assert.equal(recovered.events[0].start,2.9);assert.equal(recovered.report.refinedContacts,1);
+    assert.equal(recovered.events[0].evidence,'相邻帧独立确认');assert.equal(recovered.report.refinedContacts,1);
     assert.equal(recovered.report.model,ASTRA_MODEL);
     const resumed=await analyzeTemporal('fixture',3,path.join(root,'retry'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('should reuse successful visual answers');}},{musicEnabled:false,audioOutputMode:'sfx',resumeDir:root});
-    assert.equal(resumed.events[0].start,2.9);assert.match(resumed.report.timingNote,/复用 5 项/);
+    assert.equal(resumed.events[0].start,recovered.events[0].start);assert.match(resumed.report.timingNote,/复用 6 项/);
     await assert.rejects(analyzeTemporal('fixture',3,path.join(root,'changed'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('new answer required');}},{musicEnabled:true,audioOutputMode:'all',resumeDir:root}),/new answer required/);
     const original=globalThis.fetch;
     try{
