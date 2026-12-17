@@ -13,14 +13,50 @@ export function installLibraryHistory() {
   let paths = [], matches = [], active = null, cursor = -1, dismissed = false;
   let pending = Promise.resolve();
 
-  // Serialize writes and focus refreshes so quick switches between rows keep the latest result.
+  // A long-running generation may still be served by the previous backend.
+  // Retain only unsynced choices in this browser until the local service updates.
+  const storageKey = 'sfx-pending-library-history';
+  const key = path => clean(path).toLowerCase().replace(/\\$/, '');
+  function waiting() {
+    try { return JSON.parse(localStorage.getItem(storageKey) || '[]').filter(p => typeof p === 'string' && fullPath(p)); }
+    catch { return []; }
+  }
+  function store(values) {
+    try {
+      if (values.length) localStorage.setItem(storageKey,JSON.stringify(values));
+      else localStorage.removeItem(storageKey);
+    } catch { /* Browser storage is optional. */ }
+  }
+  async function request(change) {
+    const response = await fetch(endpoint, change ? {
+      method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(change), keepalive:true
+    } : {});
+    if (response.status === 404) return null;
+    if (!response.ok) throw new Error('history');
+    return (await response.json()).paths;
+  }
   function refresh(change) {
     pending = pending.then(async () => {
-      const response = await fetch(endpoint, change ? {
-        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(change), keepalive:true
-      } : {});
-      if (!response.ok) throw new Error('history');
-      paths = (await response.json()).paths;
+      const result = await request(change);
+      const local = waiting();
+      if (result === null) {
+        paths = local;
+        if (change) {
+          paths = local.filter(p => key(p) !== key(change.path));
+          if (!change.forget) paths.unshift(change.path);
+          store(paths);
+        }
+      } else {
+        paths = result;
+        for (const path of local.reverse()) {
+          if (!change || key(change.path) !== key(path)) {
+            const updated = await request({path});
+            if (!updated) break;
+            paths = updated;
+          }
+          store(waiting().filter(p => key(p) !== key(path)));
+        }
+      }
       if (active && !dismissed) render();
     }).catch(() => {
       if (change) console.warn('本机路径历史未能更新，仍可继续使用当前路径。');
