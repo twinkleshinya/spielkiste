@@ -1,3 +1,6 @@
+import {reviewAstraMix} from '../src/sfx/AstraMixReview.js';
+import {duckFilter} from '../src/sfx/AutoMix.js';
+import type {SfxRun} from '../src/sfx/models.js';
 import {reconcileObject,verifiedLanding,needsSourceCheck,landingMotion} from '../src/sfx/SequenceComparison.js';
 import {applyStrike,readStrike,strikeView} from '../src/sfx/StrikeReview.js';
 import {lineOnset} from '../src/sfx/WarningTiming.js';
@@ -119,6 +122,29 @@ export async function testIndependentScore(){
     const mixed=planAutoMix({events,placements,assets,duration:3}).placements;
     assert.ok(mixed[4].gainDb>mixed[1].gainDb);
     assert.ok(mixed[1].gainDb>mixed[2].gainDb);
+    // A foreground armour drag must not be reduced again by detail ducking or crowd count.
+    const drag={...events[1],id:'drag',type:'foley',actor:'private_actor',category:'foley' as const,phase:'motion',description:'重甲持续拖擦 private_tag',query:'armor scrape',importance:'key' as const,direction:{kind:'foley' as const,db:-5},layers:[]};
+    const metal={...assets[0],id:'metal',fileName:'metal_armor_scrape.wav'};
+    const clip={...placements[1],id:'drag',eventId:drag.id,assetId:metal.id,category:'foley' as const,role:'foley' as const};
+    const meters=new Map([[clip.id,{rms90Db:-18,peakDb:-9}]]);
+    const mix=planAutoMix({events:[...events,drag],placements:[...placements,clip],assets:[...assets,metal],duration:3},{measuredClips:meters,preserveSourceEdits:true});
+    const scored=mix.placements.at(-1)!;
+    assert.equal(scored.gainDb,-2+(scored.perspective?.distanceGainDb??0));
+    assert.equal(duckFilter(scored,mix.ducks),'');
+    const job={events:[drag],autoMix:true,workflow:{requestedModel:'gpt-6.3-astra'},warnings:[]} as unknown as SfxRun;
+    const initial=scored.gainDb;
+    const review=await reviewAstraMix(job,[scored,{...scored,locked:true},{...scored,enabled:false}],meters,[-25],async message=>{
+      assert.doesNotMatch(message,/private_actor|private_tag|metal_armor_scrape/);
+      return {moves:[[0,4]]};
+    });
+    assert.deepEqual(review,{reviewed:1,adjusted:1,pending:0});
+    assert.equal(scored.gainDb,initial+4);
+    const invalid=await reviewAstraMix(job,[scored],meters,[-25],async()=>({moves:[[0,3],[0,4]]}));
+    assert.equal(invalid?.pending,1);assert.equal(scored.gainDb,initial+4);
+    const privateJob={...job,styleProfile:{projectPolicy:{audioProcessing:'forbidden'}}} as unknown as SfxRun;
+    let sent=false;
+    assert.equal(await reviewAstraMix(privateJob,[scored],meters,[-25],async()=>{sent=true;return {moves:[]};}),undefined);
+    assert.equal(sent,false);
     const miss=structuredClone(score);miss[1].contactOutcome='miss';
     assert.ok(!normalizeContactEvents(linkDirectedReactions(miss),3).some(e=>e.direction?.kind==='receive'&&e.start<1.5));
   }finally{await rm(temp,{recursive:true,force:true});}
