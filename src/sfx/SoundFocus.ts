@@ -38,8 +38,14 @@ export function applyDirectorFocus(events: SoundEvent[]) {
   const kept: SoundEvent[] = [];
   const recent = new Map<string, SoundEvent>();
   const combined: {into:string; from:string}[] = [];
+  const omitted: string[] = [];
   for (const original of [...events].sort((a,b) => a.start - b.start)) {
     const event = {...original};
+    if (event.direction?.focus === 'omit' && editableMotion(event) && !event.layers?.length && !event.candidates.length
+        && !ACTION.test(event.description) && !SUBJECT.test(event.evidence || '')) {
+      omitted.push(event.id);
+      continue;
+    }
     const family = motionFamily(event);
     const text = [event.description, event.evidence].join(' ');
     const previous = family ? recent.get(family) : undefined;
@@ -54,19 +60,19 @@ export function applyDirectorFocus(events: SoundEvent[]) {
       previous.end = Math.max(previous.end,event.end);
       previous.confidence = Math.max(previous.confidence,event.confidence);
       previous.evidence = [previous.evidence,event.evidence].filter(Boolean).join('；').slice(0,2000) || undefined;
-      if (event.importance === 'key' && SUBJECT.test(text)) {
+      if (event.importance === 'key' && (event.direction?.focus === 'lead' || SUBJECT.test(text))) {
         previous.importance = 'key';
         previous.direction = event.direction || previous.direction;
       }
       combined.push({into:previous.id,from:event.id});
       continue;
     }
-    if (editableMotion(event) && event.importance === 'key' && !SUBJECT.test(text)
+    if (editableMotion(event) && event.importance === 'key' && event.direction?.focus !== 'lead' && !SUBJECT.test(text)
         && /轻响|细响|轻微|余波|随动|边缘|点缀|恢复姿态|rustle|rattle/iu.test(event.description)) event.importance = 'support';
     if (family) recent.set(family,event);
     kept.push(event);
   }
-  return {events:kept,merged:combined.length,combined};
+  return {events:kept,merged:combined.length,combined,omitted};
 }
 
 export function isIncidentalDebris(event: SoundEvent | undefined) {

@@ -42,7 +42,7 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
       category:contact?'impact':motion?'whoosh':['prepare','recover','foley'].includes(c.kind)?'foley':'other',
       phase:contact?'contact':c.kind==='prepare'?'preparation':c.kind==='charge'?'sustain':c.kind==='recover'?'aftermath':'motion',
       description:c.sound,query:c.query,evidence:c.proof,confidence:.8,source:'vision',candidates:[],requiresHumanReview:true,timingPrecision:precision,
-      importance:focus==='lead'?'key':focus==='support'?'support':focus||c.db<=-18?'detail':c.db<=-11&&!['warning','voice'].includes(c.kind)?'support':'key',
+      importance:focus==='lead'?'key':focus==='support'?'support':focus==='detail'||focus==='omit'||c.db<=-18?'detail':c.db<=-11&&!['warning','voice'].includes(c.kind)?'support':'key',
       distance:{range:c.range,confidence:c.range==='unknown'?0:.75,evidence:c.proof},
       direction:{kind:c.kind,db:c.db,focus,motif:c.kind==='warning'?c.motif||c.query:undefined},
       ...(c.kind==='strike'&&c.outcome?{contactOutcome:c.outcome,targetActor:c.target||undefined,contactTime:round(c.at),contactEvidence:c.proof}:{})});
@@ -89,12 +89,12 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
       const keep=group.filter((e,i)=>{
         if(!replace.includes(i))return true;
         const match=additions.findIndex((a,j)=>!used.has(j)&&e.actor===a.actor&&Math.abs(e.start-a.start)<(a.direction?.kind===e.direction?.kind&&['recover','prepare'].includes(a.direction!.kind) ? .75 : .4)&&
-          (a.direction?.focus!=='omit'||a.direction.kind===e.direction?.kind&&Math.abs(e.start-a.start)<.1)&&
+          (a.direction?.focus!=='omit'||a.direction.kind===e.direction?.kind&&Math.abs(e.start-a.start)<.1&&e.direction.focus!=='lead')&&
           (a.direction?.kind===e.direction?.kind||['swing','rush'].includes(e.direction?.kind||'')&&['swing','rush'].includes(a.direction?.kind||'')));
         if(match<0)return true;
         used.add(match);return false;
       });
-      const novel=additions.filter(a=>!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
+      const novel=additions.filter((a,j)=>(a.direction?.focus!=='omit'||used.has(j))&&!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
       return {raw,events:[...keep,...novel]};
     }));
     await writeJson(path.join(outputDir,`analysis-audit-${start}.json`),{list,result:reviewed.raw});

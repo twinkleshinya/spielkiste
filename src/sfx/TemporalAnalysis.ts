@@ -431,13 +431,14 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   const directorFocus = applyDirectorFocus(events);
   events = directorFocus.events;
   if (directorFocus.merged) warnings.push(`主线优先：合并 ${directorFocus.merged} 个连续重复的拟音点位，保留独立动作和真实接触。`);
+  if (directorFocus.omitted.length) warnings.push(`声音编排省去 ${directorFocus.omitted.length} 个没有独立声音意义的随动细节，原始识别留在分析记录中。`);
   const focus = consolidateIncidentalDebris(events);
   events = focus.events;
   if (focus.consolidated) warnings.push(`主线优先：合并 ${focus.consolidated} 个同次散落的细碎碎石点位；保留独立关键动作、画面主体及明确要求的细节。`);
   if(adaptive&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
   const report = { descriptionReview, workflow: adaptive?"astra-independent-v3":"d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`Astra 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
-  await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || focus.consolidated ? { beforeFocus, combined: directorFocus.combined } : {}) });
+  await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
 

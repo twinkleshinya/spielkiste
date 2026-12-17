@@ -2,6 +2,7 @@ import type {SoundEvent} from './models.js';
 
 // Only fixed vocabulary from the visual score is ever shared with the selector.
 const families:Record<string,RegExp>={shield:/shield|盾/i,axe:/axe|斧/i,sword:/sword|剑/i,blade:/blade|刀/i,
+  chain:/chain|锁链|铁链|链条|链节|链斧/i,armor:/armou?r|铠甲|盔甲|护甲|甲片/i,scrape:/scrap|drag|slid|拖擦|滚擦|摩擦|拖行/i,
   fist:/punch|fist|拳/i,blunt:/blunt|钝击/i,flesh:/flesh|肉体/i,metal:/metal|金属/i,cloth:/cloth|衣物|布料/i,
   stone:/stone|rock|岩石/i,wood:/wood|木质/i,magic:/magic|spell|法术/i,wind:/wind|风声/i,
   horizontal:/horizontal|横扫|横斩/i,vertical:/vertical|纵劈|下劈/i,heavy:/heavy|重击|重劈/i,light:/light|轻击/i,

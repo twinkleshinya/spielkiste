@@ -48,7 +48,7 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
       const window=options.measurements?.get(JSON.stringify([event.id,layer.id,assetId]));
       return [i,nameLabels(a.fileName),compact(a.duration),compact(a.onset),compact(m?.attackTime),compact(m?.energyEnd),compact(m?.rms90Db),a.peakDb,m?.centroid,m&&spectrum(m.bands),m&&pulse(m.envelope),!!a.pitchSweep,code(numbers,m?.fingerprint||a.id),...(window?[window.sync,compact(window.stereoDelta),compact(window.peak)]:[])];
     });
-    return [{event,layer,decision,features:{intent,...(event.direction?{kind:event.direction.kind,material:palette(event),db:event.direction.db,
+    return [{event,layer,decision,features:{intent,...(event.direction?{kind:event.direction.kind,focus:event.direction.focus,material:palette(event),db:event.direction.db,
       motif:event.direction.kind==='warning'?code(motifs,`${event.actor}:${event.direction.motif||'warning'}`):undefined}:{}),role:layer.role,at:event.start,end:event.end,priority:event.importance,distance:event.distance?.range,choices}}];
   }));
   if(!tasks.length)return report;
@@ -62,7 +62,7 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
     options.signal?.throwIfAborted();
     const batch=tasks.slice(i,i+limit);
     options.progress?.(`Astra 根据名称标签、声学特征和全片设计选材 ${i+1}–${i+batch.length}/${tasks.length}`);
-    const prompt=`为游戏视频选择关键声音，按动作弧线安排动态。每项候选已按本机语义匹配排序，数组依次是编号、从文件名提取的通用声音标签、时长秒、起音秒、强起秒、有效末尾秒、90ms RMS、峰值、频谱重心、低/中低/中/高频占比、包络、是否滑音、同录音匿名序号，若有最后三项则为实测重音毫秒、左右声道差异、剪辑峰值。先按候选标签和动作材质、阶段、轻重配套，再比较声学表现。同一连段的轻重受击选同系列不同力度；预警优先单一、短亮且不滑音，重复提示必须保持同一录音。优先在下一次主动作前让出尾部空间。按全片独立声音设计方案选材。kind为声音层用途，material为意图，db为已安排的相对最强声的响度，勿重复扣减。相同motif统一提示音，同角色仅方向不同的同类提示音优先用同一录音；对比前后力度与频段，攻击主体和受击互补，落地与收势克制。连续命中、不同材质与强弱尽量选不同录音，终击最有重量。按特征判断，未提供原音。优先清晰主击、格挡、闪避和反击，持续蓄力连贯，细节退后。距离另由本机处理。每个task选其choices中的一个编号pick。trimDb为相对本地目标的额外衰减，主击0，次要0到-9。只返回JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}。\n`+(tasks.length>batch.length?'全片设计[秒,用途,材质,强弱,提示组]'+JSON.stringify(overview)+'\n':'')+JSON.stringify(batch.map(({features},task)=>({task,...features})));
+    const prompt=`为游戏视频选择关键声音，按动作弧线安排动态。每项候选已按本机语义匹配排序，数组依次是编号、从文件名提取的通用声音标签、时长秒、起音秒、强起秒、有效末尾秒、90ms RMS、峰值、频谱重心、低/中低/中/高频占比、包络、是否滑音、同录音匿名序号，若有最后三项则为实测重音毫秒、左右声道差异、剪辑峰值。先按候选标签和动作材质、阶段、轻重配套，再比较声学表现。同一连段的轻重受击选同系列不同力度；预警优先单一、短亮且不滑音，重复提示必须保持同一录音。同一动作只需一个清楚的起音，单次接触避开有多次分离强峰的连击或碎响录音。持续拖擦或摩擦优先有效时长能覆盖该段、能量连贯的录音，勿用连续短撞击拼接。focus=lead 的标志性材质保留清晰变化，support/detail 不另造重音，优先在下一次主动作前让出尾部空间。按全片独立声音设计方案选材。kind为声音层用途，material为意图，db为已安排的相对最强声的响度，勿重复扣减。相同motif统一提示音，同角色仅方向不同的同类提示音优先用同一录音；对比前后力度与频段，攻击主体和受击互补，落地与收势克制。连续命中、不同材质与强弱尽量选不同录音，终击最有重量。按特征判断，未提供原音。优先清晰主击、格挡、闪避和反击，持续蓄力连贯，细节退后。距离另由本机处理。每个task选其choices中的一个编号pick。trimDb为相对本地目标的额外衰减，主击0，次要0到-9。只返回JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}。\n`+(tasks.length>batch.length?'全片设计[秒,用途,材质,强弱,提示组]'+JSON.stringify(overview)+'\n':'')+JSON.stringify(batch.map(({features},task)=>({task,...features})));
     let result;
     try{result=answer.safeParse(await ask(prompt,effort,options.signal));}
     catch(error){
