@@ -115,3 +115,105 @@ export function applyAccents(run:SfxRun,data?:Measurements){
       accent:{assetId:p.assetId,frame,sync,lead,sha256,converted},sourceEdit:{assetId:p.assetId,sourceOffset:src/1000,duration:length/1000,basis:'local-bounded',reason:'重音对齐画面第 '+frame+' 帧，保留前沿 '+lead+' ms'}});
   }
 }
+
+const text=(s:string,n=100)=>s.replace(/[\x00-\x1F"<>]/g,' ').trim().slice(0,n)||'声音';
+const label=(s:string)=>text(s,48).replace(/[\\/:*?|]/g,'_').replace(/[. ]+$/,'')||'Spielkiste';
+const title=(s:string)=>/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\.|$)/i.test(label(s))?'Spielkiste_'+label(s):label(s);
+const types:Record<string,string>={warning:'预警',prepare:'起手',charge:'蓄力',rush:'冲刺',swing:'挥动',strike:'命中',receive:'受击',land:'落地',recover:'收势',voice:'发声',foley:'动作',ui:'界面',ambience:'环境',other:'其他'};
+const actors:Record<string,string>={boss:'Boss',player:'玩家',environment:'环境',ui:'界面'};
+function currentPlacements(run:SfxRun){
+  const muted=new Set(run.events.filter(e=>e.muted).map(e=>e.id));
+  return placementsForOutputMode(run,run.placements).filter(p=>!muted.has(p.eventId));
+}
+export function buildScore(run:SfxRun,v:Clock,active:SoundPlacement[]){
+  const libraries=roots(run),events=new Map(run.events.map(e=>[e.id,e])),assets=new Map(run.assets.map(a=>[a.id,a]));
+  const options=active.map(p=>{
+    const a=assets.get(p.assetId)!;
+    const library=libraries.findIndex(root=>{const rel=path.relative(root,a.path);return rel&&!rel.startsWith('..'+path.sep)&&rel!=='..'&&!path.isAbsolute(rel);});
+    if(library<0)throw new Error('素材超出当前素材库 '+a.fileName);
+    const relativePath=path.relative(libraries[library],a.path).split(path.sep).join('/');
+    return {pinned:true,choices:[{id:a.id,file:a.path,library,relativePath,reason:p.locked?'已锁定贴片':'预览实际使用素材'}]};
+  });
+  const cues=active.map((p,i)=>{
+    if(p.loop)throw new Error('循环片段请先改为实际长度，再生成工作流工程');
+    const e=events.get(p.eventId)!,layer=e.layers?.find(l=>l.id===p.layerId);
+    const pos=ms(p.start),src=ms(p.sourceOffset),length=ms(p.duration);
+    const accent=p.accent?.assetId===p.assetId?p.accent:undefined;
+    const target=ms(e.start+(layer?.offset||0));
+    // A moved edit carries its own sync. A replacement must never inherit another file's SHA or accent.
+    const lead=accent?Math.min(length-1,Math.max(0,accent.sync-src)):Math.max(0,Math.min(length-1,target-pos));
+    const frame=frameAt(v,(pos+lead)/1000),at=frame/v.fps;
+    const role=p.role||(['impact','ambience','whoosh'].includes(e.category)?e.category:'foley');
+    const kind=e.direction?.kind||(e.sourceAttackEventId?'receive':role==='impact'?'strike':role==='whoosh'?'swing':'foley');
+    const actor=role==='ambience'?'environment':text(e.actor||(kind==='ui'?'ui':'other'));
+    const group=role==='ambience'?'ambience':kind;
+    const attack=e.sourceAttackEventId&&events.get(e.sourceAttackEventId);
+    const hit=e.contactOutcome==='hit'&&e.targetActor&&e.targetActor!==actor;
+    return {frame,at:+at.toFixed(6),delta:pos+lead-ms(at),pos,src,lead,sync:src+lead,length,end:(pos+length)/1000,
+      fade:ms(p.fadeIn),tail:ms(p.fadeOut),role,actor,kind,group,db:e.direction?.db??Math.min(0,p.gainDb),range:e.distance?.range||'unknown',
+      sound:text(e.description||e.type,200),query:text(layer?.query||e.query||e.type,160),proof:text(e.evidence||e.description||e.type,400),
+      ...(kind==='strike'?{outcome:hit?'hit':e.contactOutcome==='miss'?'miss':'uncertain',...(hit?{target:text(e.targetActor!)}:{})}:{}),
+      ...(kind==='receive'&&attack?{attackFrame:frameAt(v,attack.start)}:{}),...(e.direction?.motif?{motif:text(e.direction.motif,40)}:{}),
+      assetId:p.assetId,file:options[i].choices[0].relativePath,library:options[i].choices[0].library,...(accent?{sha256:accent.sha256}:{})};
+  });
+  const points=[...new Map(cues.filter(c=>c.role!=='ambience').map(c=>[c.frame,{frame:c.frame,name:text(c.sound,120),group:c.group}])).values()].sort((a,b)=>a.frame-b.frame);
+  const cuts=[...new Set(run.scenes.map(s=>frameAt(v,s.start)).filter(f=>f>0))].sort((a,b)=>a-b);
+  const sections=[0,...cuts].flatMap((start,i)=>{
+    const end=cuts[i]??v.frames,local=points.filter(p=>p.frame>=start&&p.frame<end);
+    return local.length?[{title:'镜头 '+(i+1),start,end,points:local}]:[];
+  });
+  const keywords=run.keywordPreferences||[];
+  const config={name:title(run.name),libraryPaths:libraries,stereoPolicy:policy(run),generateReviewPage:true,keywords,preferredKeywords:keywords,
+    actorLabels:Object.fromEntries(cues.map(c=>[c.actor,Object.hasOwn(actors,c.actor)?actors[c.actor]:label(c.actor)])),groupLabels:types};
+  return {config,options,score:{frames:v.frames,fps:v.fps,videoSha256:v.videoSha256,cues,markers:points,cuts,sections}};
+}
+
+type Delivery=NonNullable<NonNullable<SfxRun['render']>['delivery']>;
+export function archiveFile(root:string,run:SfxRun){
+  const d=run.render?.delivery;
+  if(run.status!=='ready'||run.render?.revision!==run.revision||d?.status!=='passed'||d.runId!==run.id||d.revision!==run.revision||!d.key||!/^[a-f0-9-]{36}$/i.test(d.key))throw new SfxError('当前版本没有已校验的工程包，请更新预览或重新生成工程',409);
+  return path.join(root,'deliveries',run.id,d.key,'delivery.zip');
+}
+export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promise<Delivery>{
+  if(!usesScore(run)||!run.render||run.render.revision!==run.revision||!run.originalMuted)throw new SfxError('请先更新仅音效预览，再生成工程包',409);
+  const active=currentPlacements(run);
+  if(!active.length||active.length>1000)throw new SfxError('工程包需要 1 至 1000 个启用的音效片段');
+  const key=randomUUID(),out=path.join(root,'deliveries',run.id,key),dir=path.join(out,'work');
+  const at=(file:string)=>path.join(dir,file);
+  run.progress='正在核对视频与贴片，锁定实际使用的素材';
+  const v=await inspectClock(run,dir),bundle=buildScore(run,v,active);
+  const {normalizeScore}=await import(pathToFileURL(path.join(resources(),'scripts','selection.mjs')).href);
+  bundle.score=normalizeScore(bundle.score,v);
+  await writeJson(at('selection.json'),bundle);
+  await worker('resolve',dir);
+  const resolved=await read(at('resolved.json')) as {assets:{id:string;path:string;fileName:string}[]};
+  const assets=new Map(run.assets.map(a=>[a.id,a]));
+  const placements=active.map((p,i)=>({...p,id:'P'+String(i+1).padStart(4,'0')}));
+  const project={...run,placements,assets:resolved.assets.map(a=>({...assets.get(a.id)!,path:a.path,fileName:a.fileName}))};
+  const plan=run.autoMix?planAutoMix(run,{preserveSourceEdits:true,preserveLevels:true}):undefined;
+  const filters=active.map((p,i)=>{
+    const {duck,highPass}=clipProcessing(run,p,active,plan);
+    return {id:placements[i].id,assetId:p.assetId,highpass:Number(highPass.split('=').at(-1))||0,duck};
+  });
+  await writeJson(at('fx.json'),{filters,policy:SFX_WORKFLOW,format:reaperWaveFormat('wav24'),package:(await read(appResource('package.json'))).version});
+  await writeJson(at('run.json'),{placements,mixReport:run.mixReport||{}});
+  await fs.mkdir(at('engine'));
+  await fs.copyFile(run.render.audio,at('engine/preview.wav'));
+  await fs.copyFile(run.render.video,at('engine/preview.mp4'));
+  await fs.mkdir(at('first-export'));
+  run.progress='生成 REAPER 原始分轨、混音分轨与逐帧试听页';
+  const result=await new ReaperExporter(undefined,at('manifests')).exportRun(project,{outputPath:at('first-export/base.rpp'),channelMode:'preserve',audioFormat:'preserve'});
+  await writeJson(at('export.json'),result.manifest);
+  await worker('projects',dir);
+  if(native){run.progress='在 REAPER 独立实例里读取两份工程并回渲比对';await worker('native',dir);}
+  run.progress='逐条校验声道、重音、工程引用、总混重建与视频音轨';
+  await worker('verify',dir);
+  const q=await read(at('delivery/quality.json'));
+  if(q.status!=='passed'||(native&&q.native?.status!=='passed'))throw new Error('工程校验未通过');
+  run.progress='打包已验证的工程并复查 ZIP 内每个文件';
+  await worker('archive',dir);
+  await fs.rename(at('delivery'),path.join(out,'delivery'));
+  await fs.rename(at('delivery.zip'),path.join(out,'delivery.zip'));
+  await fs.rm(dir,{force:true,recursive:true}).catch(()=>{});
+  return {status:'passed',runId:run.id,revision:run.revision,key,cues:q.cues,tracks:q.tracks,native:q.native.status==='passed',converted:q.convertedFiles,nullRmsDb:q.nullRmsDb,stereoPolicy:policy(run)};
+}
