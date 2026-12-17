@@ -33,6 +33,31 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
   return events;
 }
 
+/** Delivery must reproduce the same filters as the preview, including locked events. */
+export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:SfxRun['placements'],planned:ReturnType<typeof planAutoMix>|undefined){
+  // Short smooth dips keep warnings and contacts readable over a music bed.
+  const duckEvents = p.category === "music" ? run.events.filter(e => !e.muted && e.category !== "music" && e.category !== "ambience" && (e.category === "impact" || /warning|预警|charge_release/.test(e.type)) && e.start >= p.start && e.start < p.start + p.duration).slice(0, 60) : [];
+  const event = run.events.find(e => e.id === p.eventId);
+  const asset = run.assets.find(a => a.id === p.assetId);
+  const primaryVocalDuck = planned && event && isCharacterVocal(event, p, asset)
+    ? duckFilter(p, planned.primaryDucks || [], false)
+    : "";
+  const kind=event?.direction?.kind;
+  const yieldTo=kind==='land'?['warning','strike','recover']:kind==='swing'||kind==='rush'?['strike']:[];
+  const accents=yieldTo.length?active.flatMap(other=>{
+    const cue=run.events.find(e=>e.id===other.eventId);
+    if(!cue?.direction||!yieldTo.includes(cue.direction.kind)||cue.start<=p.start||cue.start>p.start+p.duration+.064)return [];
+    return [{start:cue.start-.064,full:cue.start+.008,hold:cue.start+.14,end:cue.start+.31}];
+  }):[];
+  const accentDuck=accents.length?duckFilter(p,accents,false,kind==='land'?.56:.5):'';
+  const duck = event?.locked ? "" : planned
+    ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
+    : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
+    : "";
+  const {highPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
+  return {duck,highPass,fades};
+}
+
 export class SfxRenderer {
   async renderPreview(run: SfxRun, outputDir: string,options:{astraReview?:boolean;preserveSavedMix?:boolean;reapplySavedMixRules?:boolean;preserveSourceEdits?:boolean;videoSource?:string;preservePlacementIds?:ReadonlySet<string>}={}) {
     const preserveSourceEdits=options.preserveSourceEdits ?? (options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
@@ -77,26 +102,7 @@ export class SfxRenderer {
         const batch = active.slice(i, i + 16); const args: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
         for (const p of batch) args.push(...(p.loop ? ["-stream_loop", "-1"] : []), "-ss", String(p.sourceOffset), "-t", String(p.duration), "-i", run.assets.find(a => a.id === p.assetId)!.path);
         const filters = batch.map((p, j) => {
-          // Short smooth dips keep warnings and contacts readable over a music bed.
-          const duckEvents = p.category === "music" ? run.events.filter(e => !e.muted && e.category !== "music" && e.category !== "ambience" && (e.category === "impact" || /warning|预警|charge_release/.test(e.type)) && e.start >= p.start && e.start < p.start + p.duration).slice(0, 60) : [];
-          const event = run.events.find(e => e.id === p.eventId);
-          const asset = run.assets.find(a => a.id === p.assetId);
-          const primaryVocalDuck = planned && event && isCharacterVocal(event, p, asset)
-            ? duckFilter(p, planned.primaryDucks || [], false)
-            : "";
-          const kind=event?.direction?.kind;
-          const yieldTo=kind==='land'?['warning','strike','recover']:kind==='swing'||kind==='rush'?['strike']:[];
-          const accents=yieldTo.length?active.flatMap(other=>{
-            const cue=run.events.find(e=>e.id===other.eventId);
-            if(!cue?.direction||!yieldTo.includes(cue.direction.kind)||cue.start<=p.start||cue.start>p.start+p.duration+.064)return [];
-            return [{start:cue.start-.064,full:cue.start+.008,hold:cue.start+.14,end:cue.start+.31}];
-          }):[];
-          const accentDuck=accents.length?duckFilter(p,accents,false,kind==='land'?.56:.5):'';
-          const duck = event?.locked ? "" : planned
-            ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
-            : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
-            : "";
-          const {highPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
+          const {duck,highPass,fades}=clipProcessing(run,p,active,planned);
           return `[${j}:a:0]${[`aresample=${rate}`,highPass, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
         });
         // Mixed short inputs can lose continuous timestamps; bound padding and trimming by samples.
@@ -155,9 +161,10 @@ export class SfxRenderer {
         const levels = match ? JSON.parse(match[0]) as Record<string, string> : undefined;
         const finite = levels && ["input_i", "input_tp", "input_lra", "input_thresh", "target_offset"].every(k => Number.isFinite(Number(levels[k])));
         if (finite && levels) {
-          if(verify||planned.report.perspective.knownClips>0) {
+          if(run.workflow?.options.audioWorkflow||verify||planned.report.perspective.knownClips>0) {
             // Fixed gain retains the near/far hierarchy and avoids loudnorm's dynamic fallback.
-            const gainDb=round(Math.min(planned.report.targetLufs-Number(levels.input_i),targetTp-Number(levels.input_tp)));
+            const ceiling=run.workflow?.options.audioWorkflow ? Math.min(targetTp,20*Math.log10(SFX_WORKFLOW.mix.limiter)-.15) : targetTp;
+            const gainDb=round(Math.min(planned.report.targetLufs-Number(levels.input_i),ceiling-Number(levels.input_tp)));
             master=`volume=${gainDb}dB,alimiter=limit=${SFX_WORKFLOW.mix.limiter}:level=0:latency=1`;
             if(run.mixReport)run.mixReport.mastering="linear-distance-headroom";
           } else {

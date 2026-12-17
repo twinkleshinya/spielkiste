@@ -12,7 +12,8 @@ import {isAstra,SFX_WORKFLOW} from './WorkflowPolicy.js';
 import {planSourceEdit} from './ClipEdit.js';
 import {ReaperExporter} from './ReaperExporter.js';
 import {reaperWaveFormat} from './ReaperNative.js';
-import {placementsForOutputMode} from './SfxRenderer.js';
+import {planAutoMix} from './AutoMix.js';
+import {clipProcessing,placementsForOutputMode} from './SfxRenderer.js';
 
 const resources=()=>appResource('templates','audio-workflow');
 export function audioContract(){return JSON.parse(readFileSync(path.join(resources(),'workflow.json'),'utf8'));}
