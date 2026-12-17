@@ -6,80 +6,74 @@ export const SOUND_FOCUS_PROMPT = '先保证预警、持续蓄力、出手/释�
 const DEBRIS = /debris|rubble|pebbles?|(?:rock|stone)[_\s-]*(?:chips?|fragments?|scatter)|碎石|碎屑|碎片|石屑|石子|飞溅/iu;
 const MAIN_ACTION = /ground.?slam|fist.?slam|sword.?hit|weapon.?hit|target.?hit|hit.?reaction|explosion|blast|捶地|砸地|命中|重击|踩踏|爆炸/iu;
 
+const SUBJECT = /特写|画面主体|镜头主体|唯一动作|主要表现|最明显|close[ -]?up|main subject|focal point/iu;
+const CONTINUOUS = /持续|连续|继续|拖擦|拖行|滚擦|滑行|drag|scrap|slid|sustain/iu;
+const RESTART = /再次|第二次|重新|又一次|反向|反手|另一次|second|again|reverse/iu;
+const ACTION = /attack|strike|swing|slash|rush|charge|warning|telegraph|release|cast|slam|smash|roar|growl|grunt|vocal|咆哮|吼叫|蓄力|预警|释放|施法|攻击|挥击|命中|受击|捶胸|捶地|砸地/iu;
 
+function editableMotion(e: SoundEvent) {
+  if (e.source !== 'vision' || e.locked || e.muted || e.descriptionRequirementIds?.length || e.sourceAttackEventId
+    || e.contactOutcome || e.phase === 'contact' || !['foley','other'].includes(e.category)
+    || /^(?:ui|hud)$/i.test(e.actor || '') || isIncidentalDebris(e)) return false;
+  return e.direction ? ['foley','recover','other','prepare'].includes(e.direction.kind) : !ACTION.test(e.type + ' ' + e.description);
+}
 
-const DIRECTOR_HARD_KEY = /charge|charging|warning|telegraph|release|cast|ui_warning|hit|impact|slam|smash|roar|growl|grunt|vocal|咆哮|吼叫|蓄力|预警|释放|施法|命中|受击|捶胸|捶地|砸地|落地/iu;
-const DIRECTOR_DETAIL = /footstep|step|walk|run|debris|rubble|pebble|cloth|breath|idle|recover|aftermath|texture|tail|碎石|碎屑|脚步|走路|奔跑|布料|呼吸|待机|收势|恢复|余波|细节/iu;
+// Distinguish changes of state (unlock, extend, tension, release) from the
+// repeated description of a single motion. Never cluster on proximity alone.
+function motionFamily(e: SoundEvent) {
+  if (!editableMotion(e) || !e.actor || e.layers?.length || e.candidates.length) return;
+  const text = [e.type, e.description, e.query].join(' ');
+  const material = /链|chain/i.test(text) ? 'chain' : /甲|armou?r|plate/i.test(text) ? 'armor'
+    : /衣|布|cloth/i.test(text) ? 'cloth' : /刀|剑|blade|sword/i.test(text) ? 'blade' : /盾|shield/i.test(text) ? 'shield' : '';
+  const motion = /拖擦|滚擦|摩擦|拖行|滑行|scrap|drag|slid/i.test(text) ? 'scrape'
+    : /收势|复位|恢复姿态|recover|settle/i.test(text) ? 'recover'
+    : /轻响|轻晃|随动|细响|rustle|rattle/i.test(text) ? 'rustle' : '';
+  if (!motion || !material || /解扣|展开|收紧|绷紧|上锁|放链|收链|unlock|unfurl|tighten|retract/i.test(text)) return;
+  return [e.actor, e.direction?.kind || e.type, e.phase, material, motion].join('|');
+}
 
-/** Hard keys are events that must occupy a distinct foreground slot. Generic
- * swings and recovery motions remain visible events, yet they do not block the
- * director from merging nearby support detail. */
-function isTargetReactionLike(event: SoundEvent) {
-  return Boolean(event.targetActor && event.sourceAttackEventId) || /hit.?reaction|受击|target.?hit/iu.test(`${event.type} ${event.description}`);
-}
-function isDirectorKey(event: SoundEvent) {
-  if (event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length) return true;
-  if (event.category === 'music' || event.category === 'ambience') return true;
-  if (isTargetReactionLike(event) || (event.contactOutcome === 'hit' && event.contactTime !== undefined)) return true;
-  const text = [event.type, event.phase, event.description, event.query].join(' ');
-  if (DIRECTOR_HARD_KEY.test(text)) return true;
-  if (event.phase === 'contact' && event.category === 'impact') return true;
-  // A visible swing or recovery can still be retained as support. It does not
-  // automatically become an independent foreground sound.
-  return false;
-}
-function sameDirectorCluster(a: SoundEvent, b: SoundEvent) {
-  if (a.actor !== b.actor || isDirectorKey(a) || isDirectorKey(b)) return false;
-  const compatibleCategory = a.category === b.category
-    || [a.category, b.category].every(category => ['foley', 'whoosh', 'other'].includes(category));
-  if (!compatibleCategory) return false;
-  const gap = Math.max(0, b.start - a.end);
-  return gap <= SFX_WORKFLOW.director.mergeWindowSeconds
-    && (DIRECTOR_DETAIL.test([a.type, a.description, a.query].join(' ')) || DIRECTOR_DETAIL.test([b.type, b.description, b.query].join(' ')));
-}
-/**
- * D版导演取舍。识别仍负责覆盖画面，贴片规划前把同一连续动作中的低价值
- * 细节合并成声音弧线，并给关键动作留出清晰的前景。描述必需项、锁定项、
- * 真实命中和发声动作永远不会被这个步骤删掉。
- */
+/** Only new automatic scores pass here, before selecting assets. Keep the
+ * original timestamps and IDs separately so a merge is inspectable. */
 export function applyDirectorFocus(events: SoundEvent[]) {
-  const sorted = [...events].sort((a, b) => a.start - b.start);
   const kept: SoundEvent[] = [];
-  let merged = 0;
-  let pruned = 0;
-  for (const event of sorted) {
-    if (isDirectorKey(event)) { kept.push(event); continue; }
-    // A visible motion may be marked key by the model while still being a
-    // support layer in the final sound design. Demote it before clustering so
-    // every swing and recovery does not become a separate foreground cue.
-    if (event.importance === 'key' && event.source !== 'manual' && !event.locked && !event.descriptionRequirementIds?.length) {
-      event.importance = 'support';
+  const recent = new Map<string, SoundEvent>();
+  const combined: {into:string; from:string}[] = [];
+  for (const original of [...events].sort((a,b) => a.start - b.start)) {
+    const event = {...original};
+    const family = motionFamily(event);
+    const text = [event.description, event.evidence].join(' ');
+    const previous = family ? recent.get(family) : undefined;
+    // A separate hit cannot bridge two scrapes. A landing inside a sustained
+    // drag is a distinct cue, and need not restart the drag underneath it.
+    if (event.actor && (['strike','receive','swing','rush'].includes(event.direction?.kind || '') || event.contactOutcome === 'hit')) {
+      for (const [k, item] of recent) if (item.actor === event.actor) recent.delete(k);
     }
-    const previous = kept.at(-1);
-    if (previous && sameDirectorCluster(previous, event)) {
-      previous.end = Math.max(previous.end, event.end);
-      previous.confidence = Math.max(previous.confidence, event.confidence);
-      previous.evidence = [previous.evidence, event.evidence].filter(Boolean).join('；').slice(0, 2000) || previous.evidence;
-      merged++;
+    if (previous && !RESTART.test(text) && previous.distance?.range === event.distance?.range &&
+        event.start - previous.end <= SFX_WORKFLOW.director.mergeWindowSeconds &&
+        (event.query === previous.query || CONTINUOUS.test(text) && CONTINUOUS.test(previous.description + ' ' + previous.evidence))) {
+      previous.end = Math.max(previous.end,event.end);
+      previous.confidence = Math.max(previous.confidence,event.confidence);
+      previous.evidence = [previous.evidence,event.evidence].filter(Boolean).join('；').slice(0,2000) || undefined;
+      if (event.importance === 'key' && SUBJECT.test(text)) {
+        previous.importance = 'key';
+        previous.direction = event.direction || previous.direction;
+      }
+      combined.push({into:previous.id,from:event.id});
       continue;
     }
-    // D版只保留有独立听觉意义的支持动作。普通脚步、碎屑和重复收势
-    // 继续作为低权重候选参与混音，但不把同一段拆成许多贴片点。
-    if (event.importance === 'detail' && DIRECTOR_DETAIL.test([event.type, event.description, event.query].join(' '))) {
-      const recentSameActor = kept.filter(item => item.actor === event.actor && event.start - item.start < 1.2 && !isDirectorKey(item));
-      const maxDetails = SFX_WORKFLOW.director.maxDetailEventsPerActor;
-      if (recentSameActor.length >= maxDetails) { pruned++; continue; }
-    }
+    if (editableMotion(event) && event.importance === 'key' && !SUBJECT.test(text)
+        && /轻响|细响|轻微|余波|随动|边缘|点缀|恢复姿态|rustle|rattle/iu.test(event.description)) event.importance = 'support';
+    if (family) recent.set(family,event);
     kept.push(event);
   }
-  return { events: kept.sort((a, b) => a.start - b.start), merged, pruned };
+  return {events:kept,merged:combined.length,combined};
 }
 
 export function isIncidentalDebris(event: SoundEvent | undefined) {
   if (!event || event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length
     || ['music', 'ambience'].includes(event.category) || /^(?:ui|hud)$/i.test(event.actor || '')) return false;
   const visual = `${event.description} ${event.evidence || ''}`;
-  if (/特写|画面主体|镜头主体|主要表现|close[ -]?up|main subject|focal point/iu.test(visual)) return false;
+  if (SUBJECT.test(visual)) return false;
   // A ground slam mentioning stones remains the main ground slam.
   if (MAIN_ACTION.test(event.type)) return false;
   return DEBRIS.test(event.type)

@@ -15,10 +15,10 @@ export const SFX_WORKFLOW = {
   keywordPreference:{defaultWeight:3,minWeight:1,maxWeight:10,maxKeywords:12,match:"literal-name-tokens",overlap:"max",sharedPreferenceBudget:true,relevanceFirst:true},
   selection: {scope:"selective",ambiguousEvents:12,maxAudioAssets:160,effectSampleSeconds:6,musicSampleSeconds:24},
   // D版声音导演取舍：关键动作先成片，连续细节合并，允许留白。
-  director: {mode:"sparse-key-points",maxForegroundEventsPerSecond:2.0,mergeWindowSeconds:.95,maxDetailEventsPerActor:1,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true},
+  director: {mode:"sparse-key-points",mergeWindowSeconds:.16,detailCeilingDb:-18,supportCeilingDb:-13,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true},
   editing: {fadeInSeconds:.005,fadeOutSeconds:.08,vocalReleaseSeconds:.35,movementReleaseSeconds:.18,maxModelExtensionSeconds:.5,maxModelReleaseSeconds:.4},
   mix: {addedReverb:false,preservePitch:true,preserveSpeed:true,originalGainDb:-60,originalMuted:true,targetLufs:-20,truePeakDb:-1.5,loudnessRange:11,
-    density:{foregroundConcurrencyReview:5,consecutiveBossGapSeconds:.9,bossSecondaryLayers:0,incidentalDebrisGapSeconds:.9},
+    density:{foregroundConcurrencyReview:5,consecutiveBossGapSeconds:.9,bossSecondaryLayers:1,incidentalDebrisGapSeconds:.9},
     debris:{targetRmsDb:-42,peakCeilingDb:-22,maxBoostDb:0,fallbackGainDb:-30,minPrimaryGapDb:14},
     perspective:{minConfidence:.65,distanceDb:{near:0,mid:-4,far:-10},importanceScale:{key:.8,support:1,detail:1.2}},
     footsteps:{targetRmsDb:-44,peakCeilingDb:-24,maxBoostDb:3,fallbackGainDb:-34},
@@ -28,12 +28,12 @@ export const SFX_WORKFLOW = {
 } as const;
 
 export const WORKFLOW_STAGES = [
-  {id:"timing",name:"画面点位",detail:"全片编排、查漏与接触复核，Astra 逐击核对发力物体及受击后落地，先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
+  {id:"timing",name:"画面点位",detail:"全片编排、查漏与接触复核，Astra 逐击核对发力物体及受击后落地，合并同一动作中重复的拟音，先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
   {id:"retrieval",name:"本地名称与声音意图匹配",detail:"动作阶段只作参考，素材只来自指定目录"},
   {id:"diversity",name:"有差异的备选",detail:"合并编号变体和声学相近录音，不凑满数量"},
   {id:"selection",name:"关键选材",detail:"Astra 根据本地名称提取的通用标签、匿名声学特征和全片强弱关系选材，私有素材按项目策略在本机匹配"},
   {id:"source",name:"源音频段落复核",detail:"角色发声保留主体与短释放，接触素材只保留一次撞击与尾音，不变速变调"},
-  {id:"mix",name:"自动混音",detail:"按画面距离衰减，攻击/命中优先，脚步与碎屑退后，按实际裁剪段测量响度，Astra 根据初混的匿名电平复核全片强弱，成片复测相邻主击，无新增混响"},
+  {id:"mix",name:"自动混音",detail:"按画面距离衰减，攻击/命中优先，普通衣甲、收势与碎屑避让主击，保留主体拟音与必要留白，按实际裁剪段测量响度，Astra 根据初混的匿名电平复核全片强弱，成片复测相邻主击，无新增混响"},
   {id:"delivery",name:"生成与检查",detail:"带音效视频、可编辑清单、实际配置、处理依据与检查报告"}
 ] as const;
 
