@@ -86,6 +86,7 @@
   <dialog id="reaper-export-dialog" class="reaper-export-dialog" aria-labelledby="reaper-export-title">
     <form id="reaper-export-form">
       <div class="panel-heading"><h3 id="reaper-export-title">导出 Reaper 工程</h3><button id="close-reaper-export" type="button" class="text-button" aria-label="关闭导出设置">关闭</button></div>
+      <div id="workflow-delivery-settings" hidden><p id="workflow-delivery-status" role="status"></p><button id="rebuild-workflow-delivery" type="button" class="secondary">重新生成工程包</button> <button id="native-workflow-delivery" type="button" class="secondary">用 REAPER 回渲校验</button></div>
       <div class="reaper-export-settings">
         <p>先将原始素材载入 REAPER，再按下方设置转换并保存成品工程。视频、原素材和转换文件随工程保存，移动整个文件夹即可继续编辑。</p>
         <label>音频格式<select id="reaper-audio-format"><option value="preserve">保留原文件（需转换时使用 WAV 64 位浮点）</option><option value="wav24">WAV · 24 位 PCM</option><option value="wav32f">WAV · 32 位浮点</option><option value="wav64f">WAV · 64 位浮点</option><option value="wav16">WAV · 16 位 PCM</option></select></label>

@@ -102,6 +102,7 @@ function requireUpdatedPreview() {
 function setBusy(value) { busy = value; for (const id of ["refresh-library-index","import-project-style","project-style-file","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "reanalyze-library-path", "reanalyze-music-library-path", "reanalyze-audio-output-mode", "reanalyze-browse-library", "reanalyze-browse-music", "reanalyze-search-library-path", "reanalyze-search-music-path", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPaths.setBusy(value);libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value);for(const control of [reanalyzeLibraryPaths,reanalyzeLibraryPreferences,reanalyzeKeywordPreferences,reanalyzeLibraryExclusions,reanalyzeKeywordExclusions])control.setBusy(value);$("reanalyze-form").inert=value; $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
 function renderAiConfig(snapshot) {
   aiConfig = snapshot;
+  updateWorkflowChoices();
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
   if (!button || !label) return;
   button.dataset.state = snapshot?.ready ? "ready" : "error";
@@ -227,6 +228,28 @@ async function renderWorkflowReport() {
 function selectedEvent() { return run?.events.find(e => e.id === selectedId); }
 function selectedPlacement() { return run?.placements.find(p => p.eventId === selectedId && (p.layerId || "default") === selectedLayerId); }
 function mediaUrl(kind, suffix = "") { return `/api/sfx/runs/${run.id}/media/${kind}${suffix}`; }
+function updateWorkflowChoices(){
+  for(const prefix of ['', 'reanalyze-']){
+    const group=$(prefix+'workflow-choice');
+    if(group) group.hidden=$(prefix+'audio-output-mode')?.value!=='sfx'||!!aiConfig?.model&&aiConfig.model!=='gpt-6.3-astra';
+  }
+}
+function updateDeliveryStatus(stale){
+  const link=$('download-delivery'), settings=$('workflow-delivery-settings');
+  if(!link||!settings)return;
+  const applies=run?.workflow?.options?.audioWorkflow==='1.0.0'&&run.workflow.requestedModel==='gpt-6.3-astra'&&run.audioOutputMode==='sfx';
+  const d=run?.render?.delivery;
+  const current=applies&&!stale&&d?.runId===run.id&&d.revision===run.revision;
+  link.hidden=!(current&&d.status==='passed');
+  link.href=link.hidden?'#':'/api/sfx/runs/'+run.id+'/export/delivery';
+  settings.hidden=!applies;
+  if(!applies)return;
+  const info=$('workflow-delivery-status');
+  info.textContent=stale?'先更新预览，再生成工程包。':!current?'可根据当前预览生成完整工程包。':d.status==='failed'?'预览可用，工程包校验失败。'+d.error:
+    '双声道校验通过 · '+d.cues+' 个贴片 · '+d.tracks+' 轨 · 转换 '+d.converted+' 份 · '+(d.native?'REAPER 回渲通过':'未执行 REAPER 回渲');
+  for(const id of ['rebuild-workflow-delivery','native-workflow-delivery'])$(id).disabled=!!stale||!run.render||busy;
+  if(current&&d.status==='failed')$('preview-state').textContent='预览可用 · 打开“导出 REAPER 工程”查看工程包问题';
+}
 function updatePreviewStatus() {
   if (!dirty) resetDiscardConfirmation();
   const stale = dirty || run?.render && run.render.revision !== run.revision;
@@ -237,6 +260,7 @@ function updatePreviewStatus() {
   $("discard-edits").hidden = !dirty;
   $("discard-edits").disabled = busy;
   $("show-preview").disabled = !run?.render;
+  updateDeliveryStatus(stale);
 }
 function showVideo(preview = false, playback) {
   if (!run || preview && !run.render) return;
@@ -537,7 +561,7 @@ function loadProjectInputs() {
   hideStyleConflict();
   $("name").value=project?.name || run.name;$("video-path").value=run.videoPath;$("library-path").value=run.libraryPath;$("music-library-path").value=run.musicLibraryPath||"";libraryPaths.load(run.libraryPaths||[run.libraryPath]);libraryPreferences.load(run.libraryPreferences||[]);keywordPreferences.load((run.keywordPreferences||[]).filter(p=>p.purpose!=="reference"));
   loadExclusions(run);
-  $("video-description").value=run.videoDescription||"";$("sound-requirements").value=run.soundRequirements||"";$("audio-output-mode").value=run.audioOutputMode||"all";appliedConflictRequirements="";
+  $("video-description").value=run.videoDescription||"";$("sound-requirements").value=run.soundRequirements||"";$("audio-output-mode").value=run.audioOutputMode||"all";if($('stereo-policy'))$('stereo-policy').value=run.workflow?.options?.stereoPolicy||'strict';updateWorkflowChoices();appliedConflictRequirements="";
   $("reference-works").value=referenceWorksFrom(run).join("；");
   loadReanalyzeInputs(true);
   $("sound-style").value=run.style?([...($("sound-style").options||[])].some(option=>option.value===run.style)?run.style:"custom"):"";$("custom-style").value=run.style||"";$("sound-style").onchange();if(run.styleProfile)showStyleProfile(run.styleProfile);for(const [i,reference] of (run.referenceStyles||[]).entries())showStyleProfile(reference.profile,Boolean(run.styleProfile)||i>0);
@@ -555,7 +579,7 @@ async function reanalyzeProject(mode) {
   const libraryPath = cleanPath($("reanalyze-library-path").value);
   if (!libraryPath) throw new Error("请先选择重新分析使用的音效素材库路径。");
   const reanalyzeAudioOutputMode = $("reanalyze-audio-output-mode").value || "all";
-  const input = { mode, libraryPath, libraryPaths:[libraryPath,...reanalyzeLibraryPaths.read()].map(cleanPath).filter(Boolean), libraryPreferences:reanalyzeLibraryPreferences.read(), musicLibraryPath:cleanPath($("reanalyze-music-library-path").value), audioOutputMode:reanalyzeAudioOutputMode, videoDescription:description, soundRequirements, style, referenceWorks, keywordPreferences:reanalyzeKeywordPreferences.read(), excludedKeywords:reanalyzeKeywordExclusions.read(), excludedLibraryPaths:reanalyzeLibraryExclusions.read() };
+  const input = { mode, stereoPolicy:$('reanalyze-stereo-policy')?.value||'strict', libraryPath, libraryPaths:[libraryPath,...reanalyzeLibraryPaths.read()].map(cleanPath).filter(Boolean), libraryPreferences:reanalyzeLibraryPreferences.read(), musicLibraryPath:cleanPath($("reanalyze-music-library-path").value), audioOutputMode:reanalyzeAudioOutputMode, videoDescription:description, soundRequirements, style, referenceWorks, keywordPreferences:reanalyzeKeywordPreferences.read(), excludedKeywords:reanalyzeKeywordExclusions.read(), excludedLibraryPaths:reanalyzeLibraryExclusions.read() };
   const playback = { time: $("video").currentTime || 0, playing: false };
   $("video").pause(); setBusy(true);
   status(mode === "visual" ? "AI 正在重新分析整段画面和声音点位…" : "AI 正在结合新描述要求重新分析画面、点位和音效…");
@@ -722,6 +746,8 @@ function loadReanalyzeInputs(force=false) {
   $("reanalyze-library-path").value=run?.libraryPath||"";
   $("reanalyze-music-library-path").value=run?.musicLibraryPath||"";
   $("reanalyze-audio-output-mode").value=run?.audioOutputMode||"all";
+  if($('reanalyze-stereo-policy'))$('reanalyze-stereo-policy').value=run?.workflow?.options?.stereoPolicy||'strict';
+  updateWorkflowChoices();
   $("reanalyze-video-description").value=run?.videoDescription||"";
   $("reanalyze-sound-requirements").value=run?.soundRequirements||"";
   $("reanalyze-sound-style").value=run?.style||"";
@@ -762,7 +788,7 @@ function resetToNewProject() {
   loadReanalyzeInputs(true);
   $("history").value = "";
   $("name").value = "";
-  for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="all";$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
+  for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="sfx";if($('stereo-policy'))$('stereo-policy').value='strict';updateWorkflowChoices();$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
   $("video-path").value = "";
   $("library-index-status").textContent="首次扫描自动保存，之后使用相同目录直接读取记录；素材有增删或移动时，点击更新。包含音效、优先目录及音乐目录。";
   $("library-path").value = "";libraryPaths.load([]);
@@ -869,7 +895,7 @@ $("analyze").onclick = guard(async () => {
   if($("sound-style").value==="custom"&&!selectedStyle())throw new Error("请输入自定义风格名称");
   keepDraftBeforeLeaving();
   hideStyleConflict();status("正在检查声音方向…");
-  const input = { parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
+  const input = { stereoPolicy:$('stereo-policy')?.value||'strict',parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
   setBusy(true);
   try {
     await checkGenerationModel(input);
@@ -969,7 +995,24 @@ $("discard-edits").onclick = guard(async () => {
   status("已撤销暂存修改，继续使用已保存的预览。");
 });
 $("show-source").onclick = () => showVideo(false); $("show-preview").onclick = () => showVideo(true);
+for(const id of ['audio-output-mode','reanalyze-audio-output-mode'])$(id)?.addEventListener('change',updateWorkflowChoices);
+for(const id of ['rebuild-workflow-delivery','native-workflow-delivery']){
+  if($(id))$(id).onclick=guard(async()=>{
+    if(!run||busy||dirty||reaperExporting||run.render?.revision!==run.revision)return;
+    const target=run,info=$('workflow-delivery-status');
+    reaperExporting=true;
+    for(const control of $('reaper-export-form').elements)control.disabled=true;
+    info.textContent=id.startsWith('native')?'正在用 REAPER 读取两份工程并回渲比对…':'正在重建分轨并校验工程包…';
+    try{
+      const result=await api('/api/sfx/runs/'+target.id+'/export/delivery',{revision:target.revision,native:id.startsWith('native')});
+      target.render.delivery=result;
+      updatePreviewStatus();
+    }catch(error){info.textContent='工程包未更新。'+error.message;}
+    finally{reaperExporting=false;for(const control of $('reaper-export-form').elements)control.disabled=false;}
+  });
+}
 $("export-reaper").onclick = guard(async () => {
+  updateDeliveryStatus(dirty||run?.render?.revision!==run?.revision);
   if (!run || busy) return;
   $("reaper-export-progress").textContent = dirty ? "有待更新的修改，请先点击“更新视频预览”，完成后再导出。" : "";
   $("reaper-export-result").hidden = true;
