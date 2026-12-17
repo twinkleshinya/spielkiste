@@ -3,7 +3,7 @@ export const ASTRA_MODEL = "gpt-6.3-astra";
 export const isAstra = (model?:string) => model === ASTRA_MODEL;
 export const isSupportedModel = (model:string) => isAstra(model) || /^gemini(?:-|$)/i.test(model);
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.3.1", name: "全片独立声音设计", model: ASTRA_MODEL,
+  id: "reference-v6", version: "1.4.0", name: "全片独立声音设计", model: ASTRA_MODEL,
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain
@@ -15,10 +15,10 @@ export const SFX_WORKFLOW = {
   keywordPreference:{defaultWeight:3,minWeight:1,maxWeight:10,maxKeywords:12,match:"literal-name-tokens",overlap:"max",sharedPreferenceBudget:true,relevanceFirst:true},
   selection: {scope:"selective",ambiguousEvents:12,maxAudioAssets:160,effectSampleSeconds:6,musicSampleSeconds:24},
   // D版声音导演取舍：关键动作先成片，连续细节合并，允许留白。
-  director: {mode:"sparse-key-points",maxForegroundEventsPerSecond:2.4,mergeWindowSeconds:.75,maxDetailEventsPerActor:2,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true},
+  director: {mode:"sparse-key-points",maxForegroundEventsPerSecond:2.0,mergeWindowSeconds:.95,maxDetailEventsPerActor:1,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true},
   editing: {fadeInSeconds:.005,fadeOutSeconds:.08,vocalReleaseSeconds:.35,movementReleaseSeconds:.18,maxModelExtensionSeconds:.5,maxModelReleaseSeconds:.4},
   mix: {addedReverb:false,preservePitch:true,preserveSpeed:true,originalGainDb:-60,originalMuted:true,targetLufs:-20,truePeakDb:-1.5,loudnessRange:11,
-    density:{foregroundConcurrencyReview:6,consecutiveBossGapSeconds:.75,bossSecondaryLayers:1,incidentalDebrisGapSeconds:.75},
+    density:{foregroundConcurrencyReview:5,consecutiveBossGapSeconds:.9,bossSecondaryLayers:0,incidentalDebrisGapSeconds:.9},
     debris:{targetRmsDb:-42,peakCeilingDb:-22,maxBoostDb:0,fallbackGainDb:-30,minPrimaryGapDb:14},
     perspective:{minConfidence:.65,distanceDb:{near:0,mid:-4,far:-10},importanceScale:{key:.8,support:1,detail:1.2}},
     footsteps:{targetRmsDb:-44,peakCeilingDb:-24,maxBoostDb:3,fallbackGainDb:-34},

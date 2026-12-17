@@ -35,7 +35,7 @@ import { buildSkillSheetRowsForTest, parseSheetIdsFromSheetInfoOutput, parseSkil
 import { markdownToBlocks } from "../src/renderers/MarkdownRenderer.js";
 import { AudioDesignPlan, ReferencePack } from "../src/schemas/index.js";
 import { testSfxComparison } from "./sfx-comparison.test.js";
-import { testFilenameStageConstraints, testStaticIdleAndBodyMovementAvoidMetallicFoley, testIdleBreathingAndMaterialEvidenceAreLayered, testNonContactMovementWithUnknownLevelStaysSubtle, testNaturalOneShotTails, testAutoMixHierarchy, testOrdinaryFootstepsStaySecondary, testFootstepGainFollowsMeasuredLoudness, testAutoMixFork, testSelectiveAudioPolicy, testGeminiTimingRequired, testCharacterVocalPriority, testAttackPriorityOverlappingVocal, testLegacyAutomaticMixIsReappliedAfterRuleUpgrade, testBreathingDoesNotBecomeForegroundVocal, testBossLayerBudgetAndDenseChain, testWorkflowDensityReview } from "./sfx-stage-mix.test.js";
+import { testFilenameStageConstraints, testStaticIdleAndBodyMovementAvoidMetallicFoley, testIdleBreathingAndMaterialEvidenceAreLayered, testNonContactMovementWithUnknownLevelStaysSubtle, testNaturalOneShotTails, testAutoMixHierarchy, testOrdinaryFootstepsStaySecondary, testFootstepGainFollowsMeasuredLoudness, testAutoMixFork, testSelectiveAudioPolicy, testGeminiTimingRequired, testCharacterVocalPriority, testAttackPriorityOverlappingVocal, testLegacyAutomaticMixIsReappliedAfterRuleUpgrade, testBreathingDoesNotBecomeForegroundVocal, testBossLayerBudgetAndDenseChain, testWorkflowDensityReview, testDirectorFocusSeparatesVisibleMotionFromForeground } from "./sfx-stage-mix.test.js";
 import { testDistanceMixHierarchy, testDistanceAnalysisAndPersistence, testDistanceRenderedHeadroom, testDistanceEditPersistence } from "./sfx-distance-mix.test.js";
 import {testAdaptiveAnalysis} from "./sfx-adaptive-analysis.test.js";
 import { testAstraGatewayRecovery, testGenerationHttpKeepsCallerCancellation, testSfxUsageIsolation } from "./sfx-usage.test.js";
@@ -268,6 +268,7 @@ testLegacyAutomaticMixIsReappliedAfterRuleUpgrade();
 testBreathingDoesNotBecomeForegroundVocal();
 testBossLayerBudgetAndDenseChain();
 testWorkflowDensityReview();
+testDirectorFocusSeparatesVisibleMotionFromForeground();
 await testAutoMixFork();
 await testIndependentScore();await testAdaptiveAnalysis();await testAstraGatewayRecovery();await testSfxUsageIsolation();await testGenerationHttpKeepsCallerCancellation();
 testSelectiveAudioPolicy();
@@ -440,3 +441,6 @@ console.log('Candidate audition, compact media lookup and playback feedback pass
 
 await (await import('./sfx-audio-workflow.test.js')).testAstraEngineering();
 console.log('Astra frame sync, strict and converted stereo, editable and verified REAPER archives passed');
+
+
+

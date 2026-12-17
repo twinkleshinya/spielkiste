@@ -14,6 +14,7 @@ import { LayerPlanner } from "../src/sfx/LayerPlanner.js";
 import { planAllEventCandidates } from "../src/sfx/CandidatePlanner.js";
 import { buildWorkflowReport } from "../src/sfx/WorkflowReport.js";
 import { mixImportance } from "../src/sfx/MixPerspective.js";
+import { applyDirectorFocus } from "../src/sfx/SoundFocus.js";
 
 const asset = (id: string, fileName: string, duration = 2): AudioAsset => ({ id, fileName, relativePath: fileName,
   path: fileName, size: 100, mtimeMs: 1, tags: [], usable: true, duration, onset: 0, rmsDb: -24, peakDb: -6 });
@@ -381,3 +382,24 @@ export async function testGeminiTimingRequired() {
     await fs.rm(root, { recursive: true, force: true });
   }
 }
+
+export function testDirectorFocusSeparatesVisibleMotionFromForeground() {
+  const make = (id: string, type: string, start: number, category: "foley" | "whoosh", importance: "key" | "support" = "key") => EventSchema.parse({
+    id, start, end: start + .18, type, phase: "motion", actor: "boss", category,
+    description: type === "weapon_swing" ? "Boss连续挥动武器" : "Boss恢复姿态与装甲摩擦",
+    query: type === "weapon_swing" ? "weapon swing" : "armor recovery foley",
+    confidence: .9, source: "vision", candidates: [], requiresHumanReview: true, importance
+  });
+  const events = [
+    make("s1", "weapon_swing", 1, "whoosh"),
+    make("r1", "recover", 1.28, "foley"),
+    make("r2", "recover", 1.56, "foley"),
+    EventSchema.parse({ id: "hit", start: 1.8, end: 2, type: "weapon_hit", phase: "contact", actor: "boss", category: "impact", description: "Boss命中目标", query: "weapon hit", confidence: .9, source: "vision", candidates: [], requiresHumanReview: true, importance: "key", contactOutcome: "hit", contactTime: 1.9 })
+  ];
+  const result = applyDirectorFocus(events);
+  assert.ok(result.merged >= 1, "连续挥动与恢复细节应合并");
+  assert.equal(result.events.filter(e => e.id === "hit").length, 1, "真实命中必须保留");
+  assert.ok(result.events.filter(e => e.actor === "boss" && e.id !== "hit").every(e => e.importance !== "key"), "普通运动不能继续占据前景关键层");
+}
+
+

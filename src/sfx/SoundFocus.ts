@@ -8,30 +8,35 @@ const MAIN_ACTION = /ground.?slam|fist.?slam|sword.?hit|weapon.?hit|target.?hit|
 
 
 
-const DIRECTOR_KEY = /charge|charging|warning|telegraph|release|cast|attack|strike|slash|hit|impact|slam|smash|land|roar|growl|grunt|vocal|咆哮|吼叫|蓄力|预警|释放|施法|攻击|挥击|命中|受击|捶胸|捶地|砸地|落地/iu;
-const DIRECTOR_DETAIL = /footstep|step|walk|run|debris|rubble|pebble|cloth|breath|idle|recover|aftermath|碎石|碎屑|脚步|走路|奔跑|布料|呼吸|待机|收势|恢复|余波/iu;
+const DIRECTOR_HARD_KEY = /charge|charging|warning|telegraph|release|cast|ui_warning|hit|impact|slam|smash|roar|growl|grunt|vocal|咆哮|吼叫|蓄力|预警|释放|施法|命中|受击|捶胸|捶地|砸地|落地/iu;
+const DIRECTOR_DETAIL = /footstep|step|walk|run|debris|rubble|pebble|cloth|breath|idle|recover|aftermath|texture|tail|碎石|碎屑|脚步|走路|奔跑|布料|呼吸|待机|收势|恢复|余波|细节/iu;
 
-function isDirectorKey(event: SoundEvent) {
-  if (event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length) return true;
-  if (event.category === 'music' || event.category === 'ambience') return true;
-  if (event.importance === 'key' || isTargetReactionLike(event)) return true;
-  const text = `${event.type} ${event.phase} ${event.description} ${event.query}`;
-  if (DIRECTOR_KEY.test(text)) return true;
-  // A confirmed contact is always kept even when the model under-ranked it.
-  if (event.contactOutcome === 'hit' && event.contactTime !== undefined) return true;
-  return false;
-}
+/** Hard keys are events that must occupy a distinct foreground slot. Generic
+ * swings and recovery motions remain visible events, yet they do not block the
+ * director from merging nearby support detail. */
 function isTargetReactionLike(event: SoundEvent) {
   return Boolean(event.targetActor && event.sourceAttackEventId) || /hit.?reaction|受击|target.?hit/iu.test(`${event.type} ${event.description}`);
 }
+function isDirectorKey(event: SoundEvent) {
+  if (event.source === 'manual' || event.locked || event.descriptionRequirementIds?.length) return true;
+  if (event.category === 'music' || event.category === 'ambience') return true;
+  if (isTargetReactionLike(event) || (event.contactOutcome === 'hit' && event.contactTime !== undefined)) return true;
+  const text = [event.type, event.phase, event.description, event.query].join(' ');
+  if (DIRECTOR_HARD_KEY.test(text)) return true;
+  if (event.phase === 'contact' && event.category === 'impact') return true;
+  // A visible swing or recovery can still be retained as support. It does not
+  // automatically become an independent foreground sound.
+  return false;
+}
 function sameDirectorCluster(a: SoundEvent, b: SoundEvent) {
-  if (a.actor !== b.actor || a.category !== b.category) return false;
-  if (isDirectorKey(a) || isDirectorKey(b)) return false;
+  if (a.actor !== b.actor || isDirectorKey(a) || isDirectorKey(b)) return false;
+  const compatibleCategory = a.category === b.category
+    || [a.category, b.category].every(category => ['foley', 'whoosh', 'other'].includes(category));
+  if (!compatibleCategory) return false;
   const gap = Math.max(0, b.start - a.end);
   return gap <= SFX_WORKFLOW.director.mergeWindowSeconds
-    && (DIRECTOR_DETAIL.test(`${a.type} ${a.description} ${a.query}`) || DIRECTOR_DETAIL.test(`${b.type} ${b.description} ${b.query}`));
+    && (DIRECTOR_DETAIL.test([a.type, a.description, a.query].join(' ')) || DIRECTOR_DETAIL.test([b.type, b.description, b.query].join(' ')));
 }
-
 /**
  * D版导演取舍。识别仍负责覆盖画面，贴片规划前把同一连续动作中的低价值
  * 细节合并成声音弧线，并给关键动作留出清晰的前景。描述必需项、锁定项、
@@ -44,6 +49,12 @@ export function applyDirectorFocus(events: SoundEvent[]) {
   let pruned = 0;
   for (const event of sorted) {
     if (isDirectorKey(event)) { kept.push(event); continue; }
+    // A visible motion may be marked key by the model while still being a
+    // support layer in the final sound design. Demote it before clustering so
+    // every swing and recovery does not become a separate foreground cue.
+    if (event.importance === 'key' && event.source !== 'manual' && !event.locked && !event.descriptionRequirementIds?.length) {
+      event.importance = 'support';
+    }
     const previous = kept.at(-1);
     if (previous && sameDirectorCluster(previous, event)) {
       previous.end = Math.max(previous.end, event.end);
@@ -54,7 +65,7 @@ export function applyDirectorFocus(events: SoundEvent[]) {
     }
     // D版只保留有独立听觉意义的支持动作。普通脚步、碎屑和重复收势
     // 继续作为低权重候选参与混音，但不把同一段拆成许多贴片点。
-    if (event.importance === 'detail' && DIRECTOR_DETAIL.test(`${event.type} ${event.description} ${event.query}`)) {
+    if (event.importance === 'detail' && DIRECTOR_DETAIL.test([event.type, event.description, event.query].join(' '))) {
       const recentSameActor = kept.filter(item => item.actor === event.actor && event.start - item.start < 1.2 && !isDirectorKey(item));
       const maxDetails = SFX_WORKFLOW.director.maxDetailEventsPerActor;
       if (recentSameActor.length >= maxDetails) { pruned++; continue; }
