@@ -35,6 +35,14 @@ export async function testAdaptiveAnalysis(){
     const resumed=await analyzeTemporal('fixture',3,path.join(root,'retry'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('should reuse successful visual answers');}},{musicEnabled:false,audioOutputMode:'sfx',resumeDir:root});
     assert.equal(resumed.events[0].start,recovered.events[0].start);assert.match(resumed.report.timingNote,/复用 6 项/);
     await assert.rejects(analyzeTemporal('fixture',3,path.join(root,'changed'),media,{model:ASTRA_MODEL,analyzeFrames:async()=>{throw new Error('new answer required');}},{musicEnabled:true,audioOutputMode:'all',resumeDir:root}),/new answer required/);
+    const fallback=await test(async(images,prompt)=>{
+      if(prompt.includes('先理解完整视频'))return {events:[],context:'动作'};
+      if(prompt.startsWith('相邻帧独立核对'))return {};
+      if(prompt.includes('逐帧复核'))return {visible:true,start:2.9,end:3,evidence:'有效密集帧'};
+      return {cues:[impact]};
+    });
+    assert.equal(fallback.events[0].start,2.9);
+    assert.equal(fallback.events[0].evidence,'有效密集帧');
     const original=globalThis.fetch;
     try{
       const stream=(model:string)=>new Response(`data: {"type":"response.output_text.delta","delta":"ignore"}\r\n\r\ndata: {"type":"response.completed","response":{"model":"${model}","output_text":"ok"}}\n\n`,{headers:{'content-type':'text/event-stream'}});
