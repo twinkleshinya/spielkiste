@@ -124,6 +124,8 @@ try{
    await cdp('Page.navigate',{url:base+'/sfx?new=1'});
    let styleAvailable=false;for(let n=0;n<120;n++){styleAvailable=await evaluate(`Array.from(document.getElementById('sound-style')?.options||[]).some(option=>option.value===${JSON.stringify(privateStyle.style)})`);if(styleAvailable)break;await new Promise(r=>setTimeout(r,100));}
    assert.ok(styleAvailable,'the imported private project style is selectable in the actual Electron dropdown');
+   assert.deepEqual(await evaluate("[document.getElementById('audio-output-mode').value,document.getElementById('stereo-policy').value,typeof document.getElementById('native-workflow-delivery').onclick]"),['sfx','strict','function']);
+   report.checks.push('Astra workflow defaults and REAPER readback control in Electron');
    const importVisible=await evaluate(`typeof document.getElementById('project-style-file').onchange==='function'&&!!document.getElementById('import-project-style')`);
    assert.ok(importVisible,'the packaged style import control is wired');report.checks.push('actual Electron style selector lists the locally installed project recipe');
    await cdp('Page.navigate',{url:base+`/sfx?run=${preview.id}`});

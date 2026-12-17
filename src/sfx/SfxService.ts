@@ -1,6 +1,6 @@
 import {selectAstra} from './AstraSelector.js';
 import {isAstra,ASTRA_MODEL} from './WorkflowPolicy.js';
-import {usesScore,inspectClock,measureScore,quantizeScore,applyAccents,deliverWorkflow,archiveFile} from './AudioWorkflow.js';
+import {usesScore,inspectClock,measureScore,quantizeScore,applyAccents,deliverWorkflow,archiveFile,type Reserve} from './AudioWorkflow.js';
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher,sharedProjectStyleDirectory} from "./StyleResearch.js";
 import {assertProjectExternalProcessingAllowed,creativeContext,requiresProjectAudioReview,projectProcessingPolicy,type CreativeBrief} from "./CreativeBrief.js";
@@ -700,8 +700,9 @@ export class SfxService {
     run.aiSelection = true;
     const scope = requiresProjectAudioReview(run)||isAstra(run.workflow?.requestedModel)?"full":run.selectionScope || "full";
     const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
-    await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;}));
-    const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id)):undefined;
+    const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
+    await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve));
+    const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     run.selectionReport = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(reviewed,this.runIndex(run),selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(reviewed,this.runIndex(run), selectionOptions));
     if(measured&&!localOnly&&run.selectionReport.fallbackLayers)throw new SfxError('Astra 尚未完成全部候选选择，请点击继续重试，或调整素材库。');
@@ -727,8 +728,9 @@ export class SfxService {
     if (!events.length) return;
     run.aiSelection = true;
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
-    await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; }));
-    const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id)):undefined;
+    const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
+    await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve));
+    const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={measurements:measured?.valid,
       outputDir: this.store.directory(run.id),
       cacheDir: path.join(this.root, "audio-selection-cache"),

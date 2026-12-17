@@ -9,6 +9,7 @@ import {writeJson} from './SfxRunStore.js';
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
 import {SfxError,type SfxRun,type SoundEvent,type SoundPlacement} from './models.js';
 import {isAstra,SFX_WORKFLOW} from './WorkflowPolicy.js';
+import {measureDiverseShortlist} from './CandidatePreparation.js';
 import {planSourceEdit} from './ClipEdit.js';
 import {ReaperExporter} from './ReaperExporter.js';
 import {reaperWaveFormat} from './ReaperNative.js';
@@ -70,31 +71,55 @@ export function quantizeScore(events:SoundEvent[],clock:Clock){
     }
   }
 }
-export async function measureScore(run:SfxRun,events:SoundEvent[],dir:string){
+export type Reserve=Map<string,SoundEvent['candidates']>;
+export async function measureScore(run:SfxRun,events:SoundEvent[],dir:string,reserve?:Reserve){
   const v=await inspectClock(run,dir);
   const assets=new Map(run.assets.map(a=>[a.id,a]));
   const layers=events.filter(e=>!e.locked&&!e.muted).flatMap(e=>(e.layers||[]).map(l=>({e,l})));
-  const items=layers.flatMap(({e,l})=>l.candidates.flatMap(({assetId})=>{
-    const a=assets.get(assetId);if(!a?.usable)return [];
-    const frame=frameAt(v,e.start+l.offset),at=frame/v.fps;
-    const span=Math.max(40,ms(planSourceEdit(e,l.role,a,v.duration,at).duration));
-    return [{key:key(e.id,l.id,a.id),file:a.path,frame,at,delta:0,role:l.role,span}];
-  }));
-  run.progress='校验候选声道与实际剪辑段，测量素材重音';
-  await writeJson(path.join(dir,'candidates.json'),{items,video:v,policy:policy(run),roots:roots(run)});
-  await worker('measure',dir);
-  const cuts:Record<string,Cut|{error:string}>=await read(path.join(dir,'measured.json'));
   const valid=new Map<string,Cut>();
-  for(const {e,l} of layers){
-    l.candidates=l.candidates.filter(c=>{
-      const id=key(e.id,l.id,c.assetId),cut=cuts[id];
-      if(!cut||'error' in cut)return false;
-      valid.set(id,cut);return true;
-    });
-    l.alternatives=[...l.candidates];
+  let rejected=0;
+  const pending=new Map(layers.map(({l})=>[l,l.candidates]));
+  for(;;){
+    const items=layers.flatMap(({e,l})=>(pending.get(l)||[]).flatMap(({assetId})=>{
+      const a=assets.get(assetId);if(!a?.usable)return [];
+      const frame=frameAt(v,e.start+l.offset),at=frame/v.fps;
+      const span=Math.max(40,ms(planSourceEdit(e,l.role,a,v.duration,at).duration));
+      return [{key:key(e.id,l.id,a.id),file:a.path,frame,at,delta:0,role:l.role,span}];
+    }));
+    if(!items.length)break;
+    run.progress=valid.size?'补查其余素材的可用片段':'校验候选声道与实际剪辑段，测量素材重音';
+    await writeJson(path.join(dir,'candidates.json'),{items,video:v,policy:policy(run),roots:roots(run)});
+    await worker('measure',dir);
+    const cuts:Record<string,Cut|{error:string}>=await read(path.join(dir,'measured.json'));
+    for(const {e,l} of layers){
+      const batch=pending.get(l);
+      if(!batch)continue;
+      pending.delete(l);
+      const eligible=batch.filter(c=>{
+        const id=key(e.id,l.id,c.assetId),cut=cuts[id];
+        if(!cut||'error' in cut)return false;
+        valid.set(id,cut);return true;
+      });
+      rejected+=batch.length-eligible.length;
+      l.candidates=eligible;
+      l.alternatives=[...eligible];
+      if(eligible.length)continue;
+      const remaining=reserve?.get(JSON.stringify([e.id,l.id]));
+      if(!remaining?.length)continue;
+      const source=remaining.flatMap(c=>{
+        const asset=assets.get(c.assetId);
+        return asset?.usable&&(policy(run)!=='strict'||/\.wav$/i.test(asset.fileName))?[{asset,...c}]:[];
+      });
+      const pool=await measureDiverseShortlist(source,dir,taskSignal(),SFX_WORKFLOW.independent.choices);
+      if(!pool.length)continue;
+      const used=new Set(pool.map(r=>r.asset.id));
+      reserve!.set(JSON.stringify([e.id,l.id]),remaining.filter(c=>!used.has(c.assetId)));
+      pending.set(l,pool.map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason})));
+    }
+    if(!pending.size)break;
   }
   for(const e of events)if(!e.locked)e.candidates=(e.layers||[]).flatMap(l=>l.candidates).slice(0,8);
-  if(items.length>valid.size)run.warnings.push('已排除 '+(items.length-valid.size)+' 个格式、声道差异或可用时长不符的候选片段。');
+  if(rejected)run.warnings.push('已排除 '+rejected+' 个格式、声道差异或可用时长不符的候选片段。');
   if(!valid.size&&layers.length&&!events.some(e=>e.locked))throw new SfxError(policy(run)==='strict'?'没有符合要求的原生 48 kHz 双声道 WAV。请增加素材库或选择允许转换后重新分析。':'没有找到可用的非静音素材片段，请检查素材库与筛选条件。');
   return {v,valid};
 }

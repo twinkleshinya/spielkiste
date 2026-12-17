@@ -34,7 +34,8 @@ export async function testAstraEngineering(){
       layers:[{id:'body',role:'impact',query:'body impact',offset:0,candidates}]});
     run.events=[e];
     quantizeScore(run.events,{duration:1.5,frames:45,fps:30,videoSha256:''});
-    const strict=await measureScore(run,run.events,folder);
+    e.layers![0].candidates=candidates.slice(0,2);
+    const strict=await measureScore(run,run.events,folder,new Map([[JSON.stringify([e.id,'body']),[candidates[2]]]]));
     assert.deepEqual(e.layers![0].candidates.map(c=>c.assetId),['stereo']);
     const render=async(data:typeof strict)=>{
       run.placements=createPlacements(run.events,run.assets,run.duration,run);

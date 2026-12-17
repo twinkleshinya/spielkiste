@@ -37,7 +37,7 @@ def source_wave(file, w, strict):
     source=file
     if converted:
         check(not strict,'只允许原生 48 kHz 双声道 WAV')
-        source=w/'normalized'/hashlib.sha256(str(file).encode()).hexdigest()[:16]/(file.stem+'.wav')
+        source=w/'normalized'/hashlib.sha256((str(file)+':'+str(file.stat().st_mtime_ns)+':'+str(file.stat().st_size)).encode()).hexdigest()[:16]/(file.stem+'.wav')
         if not source.exists():
             source.parent.mkdir(exist_ok=True,parents=True)
             cmd([FF,'-v','error','-nostdin','-i',file,'-vn','-ar',RATE,'-ac','2','-c:a','pcm_f32le',source])

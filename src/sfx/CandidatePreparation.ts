@@ -50,7 +50,7 @@ export async function measureShortlist(asset: AudioAsset, outputDir: string, sig
 }
 
 /** Inspect only distinct shortlist families, keeping an explicit current pick first. */
-export async function prepareDiverseCandidates(events: SoundEvent[], index: AudioLibraryIndex, outputDir: string, signal?: AbortSignal, progress?: (text:string)=>void) {
+export async function prepareDiverseCandidates(events: SoundEvent[], index: AudioLibraryIndex, outputDir: string, signal?: AbortSignal, progress?: (text:string)=>void, reserve?:Map<string,Candidate[]>) {
   filterEventCandidates(events.filter(e=>!e.locked),index.assets,index);
   const assets=new Map(eligibleAssets(index.assets,index).map(a=>[a.id,a]));
   const indexer=new AudioLibraryIndexer();
@@ -70,6 +70,10 @@ export async function prepareDiverseCandidates(events: SoundEvent[], index: Audi
       if(independent)layer.candidates.forEach(append);
       const pool=(await measureDiverseShortlist(source,outputDir,signal,independent?SFX_WORKFLOW.independent.measuredFamilies:undefined)).map(r=>{const adj=projectRecipeSearchAdjustment(r.asset,index,event,layer.role);const extra=adj.reasons.filter(msg=>!r.reason.includes(msg));return {...r,score:Math.max(.001,r.score+adj.bonus-adj.penalty),reason:extra.length?`${extra.join("、")}；${r.reason}`:r.reason};}).sort((a,b)=>b.score-a.score);
       layer.candidates=diverseCandidates(pool.filter(r=>r.asset.usable),independent?SFX_WORKFLOW.independent.choices:SFX_WORKFLOW.candidates.alternatives).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason}));
+      if(reserve){
+        const used=new Set(layer.candidates.map(c=>c.assetId));
+        reserve.set(JSON.stringify([event.id,layer.id]),source.filter(r=>r.asset.usable&&!used.has(r.asset.id)).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason})));
+      }
     }
     event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     progress?.(`比较备选音色与衰减：${event.start.toFixed(2)} 秒 ${event.type}`);
