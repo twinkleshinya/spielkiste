@@ -41,10 +41,12 @@ export class SfxRenderer {
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
-    const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds;
+    const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
     const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;
     // Apply the final cuts and fades before metering, even on first generation.
-    if(verify&&!preserveSourceEdits)run.placements=planAutoMix(run,{preserveLevels:true}).placements;
+    const initial=run.placements;
+    const edits=verify&&!preserveSourceEdits?planAutoMix(run,{preserveLevels:true}):undefined;
+    if(edits)run.placements=edits.placements;
     if(verify)await fs.mkdir(outputDir,{recursive:true});
     const measuredClips=verify?await measureEditedClips(run,outputDir):undefined;
     const planned = run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits:verify||preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
@@ -135,6 +137,13 @@ export class SfxRenderer {
           }
         }
         raw=await mixTracks();passes++;
+      }
+      if(verify&&run.mixReport){
+        if(edits){
+          run.mixReport.extendedTails=edits.report.extendedTails;
+          run.mixReport.naturalTailClips=edits.report.naturalTailClips;
+        }
+        run.mixReport.adjustedClips=run.placements.filter((p,i)=>p.gainDb!==initial[i].gainDb||p.duration!==initial[i].duration).length;
       }
       const tempAudio = path.join(temp, "preview.wav"); const tempVideo = path.join(temp, "preview.mp4");
       let master = "alimiter=limit=0.95:level=0:latency=1";
