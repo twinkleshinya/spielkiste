@@ -439,11 +439,11 @@ export class SfxService {
         : `已列动作 ${actionCount} 个；环境 ${ambienceCount} 段；音乐 ${musicEvents.length} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`);
       if (result.report) run.warnings.push(result.report.timingNote);
       run.placements = createPlacements(run.events, run.assets, run.duration,run);
+      applyAccents(run,measured);
       if(parsed.analysisMode==="auto") {
         const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
         run.warnings.push(...reviewed.warnings);
       }
-      applyAccents(run,measured);
       await hydratePlacements(run,{preserveEdits:!!measured});
       const descriptionGaps=run.analysisReport?.descriptionReview?.requirements.filter(r=>r.status!=='located'||!r.eventIds.length||r.eventIds.some(id=>!run.events.some(e=>e.id===id&&!e.muted)||!run.placements.some(p=>p.eventId===id&&p.enabled)));
       if(descriptionGaps?.length)run.warnings.push(`描述要求尚未完整配声：${descriptionGaps.map(r=>r.text).join('；')}。请补充画面说明或更换素材库后重新分析。`);
@@ -809,11 +809,11 @@ export class SfxService {
           const keep = source.placements.filter(p => lockedIds.has(p.eventId) || source.events.find(e => e.id === p.eventId)?.locked);
           const keepIds = new Set(keep.map(p => p.eventId));
           run.placements = [...createPlacements(run.events.filter(e => !keepIds.has(e.id)), run.assets, run.duration,run), ...structuredClone(keep)];
-          await hydratePlacements(run);
+          if(remeasured)applyAccents({...run,placements:run.placements.filter(p=>!keepIds.has(p.eventId))},remeasured);
+          await hydratePlacements(run,{preserveEdits:!!remeasured});
           const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
           run.warnings.push(...reviewed.warnings);
           if(remeasured){
-            applyAccents({...run,placements:run.placements.filter(p=>!keepIds.has(p.eventId))},remeasured);
             run.placements=[...run.placements.filter(p=>!keepIds.has(p.eventId)),...structuredClone(keep)];
           }
           if (input.autoRender && run.placements.length) { run.progress = `${localOnly?'本地':'AI'}选材完成，正在自动混音并生成新的视频预览`; run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:true})); }
@@ -971,9 +971,9 @@ export class SfxService {
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,child);
           child.placements = [...source.placements, ...newPlacements];
           const reviewRun = { ...child, events: addedEvents, placements: newPlacements };
+          applyAccents(reviewRun,measured);
           const reviewed = await usagePhase("audio-source-edit", () => reviewSourceEdits(reviewRun, this.audioProvider(child), new AudioCandidateClips(), this.store.directory(child.id), taskSignal(controller.signal)!));
           child.warnings.push(...reviewed.warnings);
-          applyAccents(reviewRun,measured);
           await hydratePlacements(reviewRun, { preserveEdits: !!measured });
           const reviewedIds = new Set(addedEvents.map(event => event.id));
           child.placements = [...source.placements, ...child.placements.filter(placement => reviewedIds.has(placement.eventId))];

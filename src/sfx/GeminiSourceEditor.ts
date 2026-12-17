@@ -19,6 +19,10 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   for(const p of wanted) {
     signal?.throwIfAborted();
     const a=assets.get(p.assetId)!,e=events.get(p.eventId)!;
+    if(localOnly&&p.accent?.assetId===a.id&&p.sourceEdit?.assetId===a.id){
+      report.decisions.push({placementId:p.id,...p.sourceEdit,sourceOffset:p.sourceOffset,duration:p.duration,basis:'local-bounded'});
+      continue;
+    }
     const local=planSourceEdit(e,p.role,a,run.duration,p.start);
     Object.assign(p,{sourceOffset:local.sourceOffset,duration:local.duration,...edgeFades(local.duration,true)});
     p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:local.reason};

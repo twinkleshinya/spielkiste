@@ -92,7 +92,7 @@ try{
  report.privateStyle={style:privateStyle.style,revision:privateStyle.projectPolicy.revision,audioProcessing:privateStyle.projectPolicy.audioProcessing,externalProcessing:privateStyle.projectPolicy.externalProcessing};
  report.checks.push('generic package excludes private styles; local import and cross-workspace recipe parity preserve privacy');
  const runtime=boot.runtime,ffmpeg=path.join(runtime,'ffmpeg.exe'),ffprobe=path.join(runtime,'ffprobe.exe'),git=path.join(runtime,'git/cmd/git.exe');
- assert.match((await exec(path.join(runtime,'audio-workflow/audio-workflow.exe'),['version'],{windowsHide:true})).stdout,/spielkiste-audio-workflow 1.0.0/);
+ assert.match((await exec(path.join(runtime,'audio-workflow/audio-workflow.exe'),['version'],{windowsHide:true})).stdout,/spielkiste-audio-workflow 1\.0\.0/);
  assert.equal((await api('/api/sfx/workflow')).audioWorkflow.workflow.model,'gpt-6.3-astra');
  report.checks.push('offline native audio worker and Astra delivery resources');
  const tools={};for(const [name,binary,args] of [['ffmpeg',ffmpeg,['-version']],['ffprobe',ffprobe,['-version']],['git',git,['--version']]])tools[name]=(await exec(binary,args,{windowsHide:true})).stdout.split(/\r?\n/)[0];report.tools=tools;report.checks.push('bundled FFmpeg, FFprobe, Git execute');

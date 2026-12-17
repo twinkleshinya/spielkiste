@@ -84,7 +84,7 @@ export class SfxRenderer {
     return this.renderPrepared(run,outputDir,options);
   }
   private async renderPrepared(run:SfxRun,outputDir:string,options:NonNullable<Parameters<SfxRenderer['renderPreview']>[2]>) {
-    const preserveSourceEdits=options.preserveSourceEdits ?? (options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
+    const preserveSourceEdits=options.preserveSourceEdits ?? (run.workflow?.options.audioWorkflow==='1.0.0'||options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
     await hydratePlacements(run,{preserveEdits:preserveSourceEdits});
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
