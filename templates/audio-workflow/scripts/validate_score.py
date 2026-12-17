@@ -20,6 +20,7 @@ def cut(c, x, video, strict):
     check(lead>=0 and min(pos,src)>=0 and c.get('pos',pos)==pos and c.get('src',src)==src,'pos + lead 或 src + lead 对不上同步点')
     room=min(len(x)//48-src,duration-pos)
     default={'ambience':duration,'impact':800,'whoosh':700,'tail':700}.get(c['role'],580)
+    default=c.get('span', default)
     length=c.get('length',min(room,round(c['end']*1000)-pos if 'end' in c else default+lead))
     check(lead<length<=room and pos+length>round(c['at']*1000),'素材或片尾余量不够')
     if 'end' in c and 'length' in c:check(abs(round(c['end']*1000)-pos-length)<=1,'end 与 pos + length 不一致')
@@ -28,6 +29,19 @@ def cut(c, x, video, strict):
     seg=x[src*48:(src+length)*48];info=stereo(seg,strict)
     check(info['peak']>.0003,'裁剪段电平过低');check(not strict or info['stereoDelta']>.01,'裁剪段几乎无立体声差异')
     return dict(pos=pos,lead=lead,sync=sync,src=src,length=length,end=(pos+length)/1000,fade=fade,tail=tail),info
+
+
+def source_wave(file, w, strict):
+    meta=sf.info(file)
+    converted=meta.channels!=2 or meta.samplerate!=RATE or meta.format not in ('WAV','WAVEX','RF64') or file.suffix.lower()!='.wav'
+    source=file
+    if converted:
+        check(not strict,'只允许原生 48 kHz 双声道 WAV')
+        source=w/'normalized'/hashlib.sha256(str(file).encode()).hexdigest()[:16]/(file.stem+'.wav')
+        if not source.exists():
+            source.parent.mkdir(exist_ok=True,parents=True)
+            cmd([FF,'-v','error','-nostdin','-i',file,'-vn','-ar',RATE,'-ac','2','-c:a','pcm_f32le',source])
+    return source,meta,converted
 
 
 def prepare(w):
@@ -44,20 +58,14 @@ def prepare(w):
             check(file.is_relative_to(root) and file.is_file(),'素材缺失或越界')
             if c.get('sha256'):check(sha(file)==c['sha256'].lower(),label+' 指定的文件内容发生变化')
             try:
-                source=file;meta=sf.info(file);converted=meta.channels!=2 or meta.samplerate!=RATE
-                if converted:
-                    check(not strict,'只允许原生 48 kHz 双声道 WAV')
-                    source=w/'normalized'/hashlib.sha256(str(file).encode()).hexdigest()[:16]/file.name
-                    if not source.exists():
-                        source.parent.mkdir(exist_ok=True,parents=True)
-                        cmd([FF,'-v','error','-nostdin','-i',file,'-vn','-ar',RATE,'-ac','2','-c:a','pcm_f32le',source])
+                source,meta,converted=source_wave(file,w,strict)
                 x,master=wav(source,strict); edit,stats=cut(c,x,video,strict)
             except (RuntimeError,ValueError,OSError,subprocess.CalledProcessError) as e:
                 rejects.append(str(e));continue
             aid=by_path.setdefault(str(file),aid)
             check(aid not in assets or assets[aid]['original']==str(file),'同一 assetId 指向多个文件 '+aid)
             if aid not in assets:
-                assets[aid]=dict(id=aid,original=str(file),path=str(source),library=candidate['library'],relativePath=candidate['relativePath'],fileName=file.name,
+                assets[aid]=dict(id=aid,original=str(file),path=str(source),library=candidate['library'],relativePath=candidate['relativePath'],fileName=source.name,
                     originalChannels=meta.channels,originalSampleRate=meta.samplerate,converted=converted,sha256=sha(file),preparedSha256=sha(source),sampleRate=RATE,channels=2,stereoDelta=master['stereoDelta'])
             c.update(edit,assetId=aid,file=candidate['relativePath'],library=candidate['library'],sha256=assets[aid]['sha256'])
             c['selection']='pinned' if opt['pinned'] else 'motif' if motif in motifs else 'search'

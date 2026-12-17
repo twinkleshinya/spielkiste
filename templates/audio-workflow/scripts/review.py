@@ -36,7 +36,7 @@ Spielkiste {m['tool']} · reference-v6 {m['policy']} · 主控 {stats['gainDb']}
     payload['rows']=[{k:r[k] for k in ('id','time','track','frame','sound','proof','series','actor','actorLabel','group','filename','query','pos','length','gainDb')} for r in rows]
     audio,_=wav(dest/m['master'],False)
     payload['peaks']=[round(float(abs(part).max()),5) for part in np.array_split(audio,min(len(audio),640))]
-    html=(Path(__file__).resolve().parent.parent/'templates'/'review.html').read_text('utf-8-sig')
+    html=(Path(os.environ.get('SPIELKISTE_WORKFLOW_ROOT') or Path(__file__).resolve().parent.parent)/'templates'/'review.html').read_text('utf-8-sig')
     data=json.dumps(payload,ensure_ascii=False,allow_nan=False).replace('<',r'\u003c').replace('>',r'\u003e').replace('&',r'\u0026')
     (dest/m['review']).write_text(html.replace('@@DATA@@',data),encoding='utf8')
 
