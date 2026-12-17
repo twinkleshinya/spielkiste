@@ -99,7 +99,7 @@ function keepDraftBeforeLeaving() {
 function requireUpdatedPreview() {
   if (dirty || run?.render && run.render.revision !== run.revision) throw new Error("有待更新的修改，请先点击“更新视频预览”，完成后再操作。");
 }
-function setBusy(value) { busy = value; for (const id of ["refresh-library-index","import-project-style","project-style-file","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "reanalyze-library-path", "reanalyze-music-library-path", "reanalyze-audio-output-mode", "reanalyze-browse-library", "reanalyze-browse-music", "reanalyze-search-library-path", "reanalyze-search-music-path", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPaths.setBusy(value);libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value);for(const control of [reanalyzeLibraryPaths,reanalyzeLibraryPreferences,reanalyzeKeywordPreferences,reanalyzeLibraryExclusions,reanalyzeKeywordExclusions])control.setBusy(value);$("reanalyze-form").inert=value; $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
+function setBusy(value) { busy = value; for (const id of ["refresh-library-index","import-project-style","project-style-file","style-conflict-custom","apply-style-conflict","video-description","sound-requirements","sound-style","custom-style","reference-works","audio-output-mode","stereo-policy","reanalyze-stereo-policy","research-style","refresh-style","search-library-path","search-music-path","discard-edits", "analyze", "reanalyze-visual", "reanalyze-brief", "reanalyze-video-description", "reanalyze-sound-requirements", "reanalyze-sound-style", "reanalyze-reference-works", "reanalyze-library-path", "reanalyze-music-library-path", "reanalyze-audio-output-mode", "reanalyze-browse-library", "reanalyze-browse-music", "reanalyze-search-library-path", "reanalyze-search-music-path", "render", "preserve", "history", "refresh-history", "switch-project", "open-new-project", "add-event", "add-music", "add-described-event", "add-manual-event", "search", "pick-video", "browse-library", "browse-music", "new-project", "name", "video-path", "library-path", "music-library-path", "described-event-description", "ai-reidentify", "apply-timing", "rename-project", "save-as-project", "sync-project", "version-history", "open-version", "restore-version", "export-reaper", "ai-config-open", "video-seek"]) { const el = $(id); if (el) el.disabled = value; } $("style-conflict-options").inert=value;libraryPaths.setBusy(value);libraryPreferences.setBusy(value);keywordPreferences.setBusy(value);libraryExclusions.setBusy(value);keywordExclusions.setBusy(value);for(const control of [reanalyzeLibraryPaths,reanalyzeLibraryPreferences,reanalyzeKeywordPreferences,reanalyzeLibraryExclusions,reanalyzeKeywordExclusions])control.setBusy(value);$("reanalyze-form").inert=value; $("event-editor").inert = value; $("event-list").inert=value; $("timeline").inert=value; $("parent-version").inert=value; for(const kind of ["sfx","music"])$("mute-"+kind+"-group").disabled=value||!run?.events.some(e=>(e.category==="music")===(kind==="music")); }
 function renderAiConfig(snapshot) {
   aiConfig = snapshot;
   updateWorkflowChoices();
@@ -210,6 +210,12 @@ $("ai-config-dialog").onclose = () => { ++aiDialogRevision; $("ai-config-bearer"
 $("ai-config-dialog").oncancel = event => { if (!canCloseAiDialog()) event.preventDefault(); };
 $("test-ai-config").onclick = event => { event?.preventDefault(); void testAiConfigFromDialog(); };
 $("ai-config-form").onsubmit = async event => { event.preventDefault(); await testAiConfigFromDialog(true); };
+function updateWorkflowChoices(){
+  for(const prefix of ['', 'reanalyze-']){
+    const group=$(prefix+'workflow-choice');
+    if(group) group.hidden=$(prefix+'audio-output-mode')?.value!=='sfx'||!!aiConfig?.model&&aiConfig.model!=='gpt-6.3-astra';
+  }
+}
 async function renderWorkflowReport() {
   const id=run.id;
   try {
@@ -228,12 +234,6 @@ async function renderWorkflowReport() {
 function selectedEvent() { return run?.events.find(e => e.id === selectedId); }
 function selectedPlacement() { return run?.placements.find(p => p.eventId === selectedId && (p.layerId || "default") === selectedLayerId); }
 function mediaUrl(kind, suffix = "") { return `/api/sfx/runs/${run.id}/media/${kind}${suffix}`; }
-function updateWorkflowChoices(){
-  for(const prefix of ['', 'reanalyze-']){
-    const group=$(prefix+'workflow-choice');
-    if(group) group.hidden=$(prefix+'audio-output-mode')?.value!=='sfx'||!!aiConfig?.model&&aiConfig.model!=='gpt-6.3-astra';
-  }
-}
 function updateDeliveryStatus(stale){
   const link=$('download-delivery'), settings=$('workflow-delivery-settings');
   if(!link||!settings)return;
