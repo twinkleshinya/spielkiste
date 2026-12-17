@@ -94,7 +94,7 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
           const same=layer.candidates.find(c=>c.assetId===prior);
           if(same&&candidate!==same){candidate=same;note='本地沿用同组预警音色。';}
           motifsUsed.set(String(features.motif),candidate.assetId);
-        }else if(['strike','receive','land'].includes(direction.kind)){
+        }else if(!options.measurements&&['strike','receive','land'].includes(direction.kind)){
           const used=(id:string)=>event.start-(recent.get(key(id))??-Infinity)<6;
           const best=layer.candidates[0].score;
           const alternative=layer.candidates.find(c=>!used(c.assetId)&&c.score>=best*.78);

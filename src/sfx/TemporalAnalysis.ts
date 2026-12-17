@@ -352,8 +352,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       const closeFrames = region&&media.sampleRegionFrames
         ? await media.sampleRegionFrames(video,start,end,SFX_WORKFLOW.timing.contactFps,contactDir,region,signal)
         : await media.sampleFrames!(video,start,end,SFX_WORKFLOW.timing.contactFps,contactDir,signal,1024);
-      const checkContact=async(images:Scene[])=>{
-      const prompt = `逐帧复核这一条接触事件：${JSON.stringify({ id: event.id, start: event.start, end:event.end,type: event.type, description: event.description, actor: event.actor,distance:event.distance,importance:event.importance,contactOutcome:event.contactOutcome,targetActor:event.targetActor,contactTime:event.contactTime })}。${guardrails}\n${region?'这是角色局部放大图，距离仍沿用原全景判断。':''}${adaptive?"区别预警亮线、武器实际挥动与随后命中。不凭预警亮线认定已经出手。若跨段命中，请以当前画面的首次真实接触为准。":""}逐张比较最后一张悬空帧与第一张实际接触帧，在evidence写明两张时间和接触部位。阴影重叠、拳头接近地面、身体最低点或随后压实都不能替代首次接触；无法看到接触时明确visible=false，不沿用原时间猜测。\n返回JSON {"visible":true,"start":0.0,"end":0.0,"confidence":0.8,"evidence":"中文说明最后悬空与首次实际接触/地面破裂/命中闪光证据",${spatialShape}}。攻击结果另返回contactOutcome=hit/miss/uncertain，命中时返回targetActor与targetDistance，contactTime取start；环境接触不填这些角色命中字段。没有看到接触时visible=false；明确挥空写miss，遮挡无法判断写uncertain。不要替换成另一角色的动作。start/end整片绝对时间，精确按画面标签，end>start。`;
+      const checkContact=async(images:Scene[],individual=false)=>{
+      const prompt = (individual?'相邻帧独立核对。逐张看完整图片左上角的绝对时间，比较接触部位和前后间隙，以首次出现的接触而非已经弹离或停止的帧为准。':'')+`逐帧复核这一条接触事件：逐页按每行三帧读取，首次触地闪光与回弹帧要区分。${JSON.stringify({ id: event.id, start: event.start, end:event.end,type: event.type, description: event.description, actor: event.actor,distance:event.distance,importance:event.importance,contactOutcome:event.contactOutcome,targetActor:event.targetActor,contactTime:event.contactTime })}。${guardrails}\n${region?'这是角色局部放大图，距离仍沿用原全景判断。':''}${adaptive?"区别预警亮线、武器实际挥动与随后命中。不凭预警亮线认定已经出手。若跨段命中，请以当前画面的首次真实接触为准。":""}逐张比较最后一张悬空帧与第一张实际接触帧，在evidence写明两张时间和接触部位。阴影重叠、拳头接近地面、身体最低点或随后压实都不能替代首次接触；无法看到接触时明确visible=false，不沿用原时间猜测。\n返回JSON {"visible":true,"start":0.0,"end":0.0,"confidence":0.8,"evidence":"中文说明最后悬空与首次实际接触/地面破裂/命中闪光证据",${spatialShape}}。攻击结果另返回contactOutcome=hit/miss/uncertain，命中时返回targetActor与targetDistance，contactTime取start；环境接触不填这些角色命中字段。没有看到接触时visible=false；明确挥空写miss，遮挡无法判断写uncertain。不要替换成另一角色的动作。start/end整片绝对时间，精确按画面标签，end>start。`;
       const ask=()=>director.analyzeFrames(images,prompt,signal);
       const validate=(result:unknown)=>{
       const review = z.object({ visible: z.boolean(), start: z.number().finite().optional(), end: z.number().finite().optional(), confidence: z.number().min(0).max(1).optional(), evidence: z.string().max(2000),distance:DistanceSchema.optional(),importance:ImportanceSchema.optional(), ...ContactFields }).parse(result);
@@ -362,8 +362,18 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       };
       return adaptive?adaptive.verified(images,SFX_WORKFLOW.version+brief+prompt.replace(event.id,'current'),ask,validate):validate(await ask());
       };
-      const review=adaptive?await adaptive.run(`3/4 接触点复核 ${i+1}/${contacts.length}`,closeFrames,checkContact,{preserveDensity:true}):await checkContact(closeFrames);
-      await writeJson(path.join(outputDir, `analysis-contact-${i + j + 1}.json`), { eventId: event.id, originalStart: event.start, review });
+      let review=adaptive?await adaptive.run(`3/4 接触点复核 ${i+1}/${contacts.length}`,closeFrames,frames=>checkContact(frames),{preserveDensity:true}):await checkContact(closeFrames);
+      // Resolve small disagreements on contact timing with individually labelled images, never a fixed time shift.
+      const initial=review;
+      if(adaptive&&review.visible&&review.start!==undefined&&!attackOutcome&&Math.abs(review.start-contactAnchor)>.012&&Math.abs(review.start-contactAnchor)<.115){
+        const middle=(review.start+contactAnchor)/2;
+        const adjacent=closeFrames.filter(f=>Math.abs(f.start-middle)<.143).slice(0,9);
+        if(adjacent.length>=4){
+          const precise=await adaptive.run('3/4 相邻帧独立核对',adjacent,frames=>checkContact(frames,true),{preserveDensity:true});
+          if(precise.visible&&adjacent.some(f=>Math.abs(f.start-(precise.start??-1))<.002))review=precise;
+        }
+      }
+      await writeJson(path.join(outputDir, `analysis-contact-${i + j + 1}.json`), { eventId: event.id, originalStart: event.start, initial, review });
       if (!review.visible) { event.confidence = Math.min(event.confidence, .35); event.evidence = `密集帧未确认接触：${review.evidence}`; if (event.contactOutcome !== undefined || isAttackEvent(event)) { event.contactOutcome = review.contactOutcome === "miss" ? "miss" : "uncertain"; event.contactEvidence = review.evidence; } return; }
       if (review.start === undefined || review.end === undefined) throw new TimingAnswerError("接触点复核缺少时间");
       const motion = ["motion", "preparation", "sustain"].includes(event.phase || "") && !isTargetReactionEvent(event);

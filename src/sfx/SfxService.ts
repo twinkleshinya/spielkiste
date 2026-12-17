@@ -175,7 +175,7 @@ export class SfxService {
   }
   private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
   private async pinCurrentModel(workflow:NonNullable<SfxRun['workflow']>) {
-    const active = await new AiConfigService().snapshot();
+    const active = await new AiConfigService().snapshot(workflow.options.audioWorkflow?ASTRA_MODEL:undefined);
     if (!active.configured) return;
     if (!active.ready) throw new SfxError(`AI 连接未就绪：${active.error || '请先测试连接'}`,503);
     workflow.requestedModel=active.model;

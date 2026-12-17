@@ -87,8 +87,9 @@ ${CONTACT_ANALYSIS_PROMPT}`;
 
   private async requestFrames(config:CcSwitchConfig,scenes:Scene[],prompt:string,signal?:AbortSignal,adaptive=false){
     const buffers=await Promise.all(scenes.map(s=>fs.readFile(s.thumbnail!)));
-    const tiled=isAstra(config.model)&&buffers.length>1;
-    const detail=tiled&&prompt.startsWith('独立逐击复核');
+    const individual=prompt.startsWith('相邻帧独立核对')&&buffers.length<=9;
+    const tiled=isAstra(config.model)&&buffers.length>1&&!individual;
+    const detail=tiled&&(prompt.startsWith('独立逐击复核')||prompt.startsWith('逐帧复核这一条接触事件'));
     const media=tiled?await contactSheets(buffers,signal,detail):buffers;
     if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${detail?9:buffers.length>48?24:16}帧，${detail?3:buffers.length>48?6:buffers.length<=4?2:4}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
