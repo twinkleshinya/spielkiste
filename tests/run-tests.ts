@@ -437,3 +437,6 @@ for(const test of Object.values(await import('./sfx-project-style-sharing.test.j
 console.log('Shared private styles, local import and desktop discovery passed');
 for(const test of Object.values(await import('./sfx-audition.test.js')))await test();
 console.log('Candidate audition, compact media lookup and playback feedback passed');
+
+await (await import('./sfx-audio-workflow.test.js')).testAstraEngineering();
+console.log('Astra frame sync, strict and converted stereo, editable and verified REAPER archives passed');

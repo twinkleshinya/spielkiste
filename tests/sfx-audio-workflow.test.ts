@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import {promises as fs} from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import {applyAccents,archiveFile,deliverWorkflow,measureScore,usesScore,quantizeScore} from '../src/sfx/AudioWorkflow.js';
+import {SfxRunStore} from '../src/sfx/SfxRunStore.js';
+import {SfxRenderer} from '../src/sfx/SfxRenderer.js';
+import {runFfmpeg} from '../src/sfx/FfmpegBinaries.js';
+import {createPlacements} from '../src/sfx/PlacementEngine.js';
+import {EventSchema} from '../src/sfx/models.js';
+
+export async function testAstraEngineering(){
+  const root=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-score-'));
+  const videoPath=path.join(root,'test.mp4');
+  const store=new SfxRunStore(path.join(root,'runs'));
+  try{
+    const make=(source:string,args:string[],file:string)=>runFfmpeg(['-loglevel','error','-f','lavfi','-i',source,...args,file]);
+    await make('color=c=navy:s=256x144:r=30:d=1.5',['-c:v','libx264'],videoPath);
+    const run=await store.createRun({videoPath,libraryPath:root,workflowPreset:'reference-v6',name:'重音测试',audioOutputMode:'sfx'});
+    assert.equal(usesScore(run),false,'old runs must not migrate on open');
+    run.workflow!.options.audioWorkflow='1.0.0';
+    run.duration=1.5;
+    const folder=store.directory(run.id);
+    for(const [id,channels,rate] of [['mono',1,44100],['dual',2,48000],['stereo',2,48000]] as const){
+      const fileName='impact_'+id+'.wav',file=path.join(root,fileName);
+      const source=id==='stereo'?'aevalsrc=0.35*sin(2*PI*277*t)|0.2*sin(2*PI*593*t):s=48000:d=0.6':'sine=f=444:d=0.6';
+      await make(source,['-af','adelay=180:all=1','-ac',String(channels),'-ar',String(rate),'-c:a','pcm_s24le'],file);
+      const {size,mtimeMs}=await fs.stat(file);
+      run.assets.push({id,path:file,relativePath:fileName,fileName,size,mtimeMs,channels,sampleRate:rate,duration:.78,tags:['impact'],usable:true});
+    }
+    const candidates=run.assets.map(a=>({assetId:a.id,score:1,reason:'impact'}));
+    const e=EventSchema.parse({id:'land',actor:'boss',type:'land',description:'落地',query:'body impact',start:.497,end:.76,
+      confidence:1,source:'vision',category:'impact',direction:{kind:'land',db:-4},requiresHumanReview:true,candidates,
+      layers:[{id:'body',role:'impact',query:'body impact',offset:0,candidates}]});
+    run.events=[e];
+    quantizeScore(run.events,{duration:1.5,frames:45,fps:30,videoSha256:''});
+    const strict=await measureScore(run,run.events,folder);
+    assert.deepEqual(e.layers![0].candidates.map(c=>c.assetId),['stereo']);
+    const render=async(data:typeof strict)=>{
+      run.placements=createPlacements(run.events,run.assets,run.duration,run);
+      applyAccents(run,data);
+      const p=run.placements[0];assert.equal(p.accent?.frame,15);
+      assert.equal(Math.round((p.start+p.accent!.lead/1000)*1000),500);
+      assert.equal(Math.round((p.sourceOffset+p.accent!.lead/1000)*1000),180);
+      run.events=[e,{...e,id:'muted',muted:true}];
+      run.placements.push({...p,id:'muted',eventId:'muted',gainDb:0});
+      run.render=await new SfxRenderer().renderPreview(run,folder,{preserveSavedMix:true});
+      run.status='ready';
+      run.render.delivery=await deliverWorkflow(root,run);
+      assert.equal(run.render.delivery.cues,1);
+      assert.ok(run.render.delivery.nullRmsDb! < -100);
+      await store.save(run);
+      const saved=await store.readRun(run.id);
+      const zip=archiveFile(root,saved);
+      assert.ok((await fs.stat(zip)).size>0);
+      const manifest=JSON.parse(await fs.readFile(path.join(path.dirname(zip),'delivery/output-manifest.json'),'utf8'));
+      assert.equal(manifest.rows[0].sync,180);assert.equal(manifest.rows[0].pos+manifest.rows[0].lead,500);
+      assert.ok(!JSON.stringify(manifest).includes(root.replaceAll('\\','\\\\')));
+      assert.throws(()=>archiveFile(root,{...saved,revision:1}));
+      assert.throws(()=>archiveFile(root,{...saved,id:'other'}));
+      run.events=[e];
+    };
+    await render(strict);
+    assert.equal(run.render?.delivery?.converted,0);
+    await fs.appendFile(run.assets[2].path,'changed');
+    await assert.rejects(deliverWorkflow(root,run),/文件内容发生变化/);
+    run.workflow!.options.stereoPolicy='convert';
+    e.layers![0].candidates=candidates.slice(0,1);
+    await render(await measureScore(run,[e],folder));
+    assert.equal(run.render?.delivery?.converted,1);
+  }finally{await fs.rm(root,{recursive:true,force:true});}
+}
