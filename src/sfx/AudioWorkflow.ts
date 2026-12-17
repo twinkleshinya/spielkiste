@@ -25,7 +25,7 @@ const read=async(file:string)=>JSON.parse(await fs.readFile(file,'utf8'));
 const policy=(run:SfxRun)=>run.workflow?.options.stereoPolicy==='convert'?'convert' as const:'strict' as const;
 const roots=(run:SfxRun)=>[...new Set([run.libraryPath,...run.libraryPaths||[],...(run.libraryPreferences||[]).map(x=>x.path)].map(x=>path.resolve(x)))];
 type Clock={frames:number;fps:number;duration:number;videoSha256:string};
-type Cut={pos:number;length:number;src:number;lead:number;sync:number;converted:boolean;sha256:string;stereoDelta:number;peak:number};
+type Cut={pos:number;length:number;src:number;lead:number;sync:number;converted:boolean;sha256:string;stereoDelta:number;peak:number;nextAttackRemoved?:boolean};
 const frameAt=(v:Clock,t:number)=>Math.max(0,Math.min(v.frames-1,Math.round(t*v.fps)));
 const ms=(t:number)=>Math.round(t*1000);
 const key=(event:string,layer:string,asset:string)=>JSON.stringify([event,layer,asset]);
@@ -84,7 +84,10 @@ export async function measureScore(run:SfxRun,events:SoundEvent[],dir:string,res
       const a=assets.get(assetId);if(!a?.usable)return [];
       const frame=frameAt(v,e.start+l.offset),at=frame/v.fps;
       const span=Math.max(40,ms(planSourceEdit(e,l.role,a,v.duration,at).duration));
-      return [{key:key(e.id,l.id,a.id),file:a.path,frame,at,delta:0,role:l.role,span}];
+      const singleHit = e.source==='vision' && !e.descriptionRequirementIds?.length && l.role==='impact'
+        && ['strike','land','receive'].includes(e.direction?.kind || '')
+        && !/连击|多次|连续|连发|multi.?hit|combo|burst/i.test(e.description+' '+e.query);
+      return [{key:key(e.id,l.id,a.id),file:a.path,frame,at,delta:0,role:l.role,span,singleHit}];
     }));
     if(!items.length)break;
     run.progress=valid.size?'补查其余素材的可用片段':'校验候选声道与实际剪辑段，测量素材重音';
@@ -135,9 +138,9 @@ export function applyAccents(run:SfxRun,data?:Measurements){
     const {pos,src,length,sync,lead,sha256,converted}=edit;
     const frame=frameAt(v,(pos+lead)/1000);
     const fade=Math.min(Math.max(1,ms(p.fadeIn)),Math.floor(length/3),Math.max(5,lead));
-    const tail=Math.min(Math.max(1,ms(p.fadeOut)),Math.floor(length/2),Math.max(1,length-lead-5));
+    const tail=Math.min(Math.max(1,ms(p.fadeOut)),Math.floor(length/2),Math.max(1,length-lead-5),edit.nextAttackRemoved?50:Infinity);
     Object.assign(p,{start:pos/1000,sourceOffset:src/1000,duration:length/1000,loop:false,fadeIn:fade/1000,fadeOut:tail/1000,
-      accent:{assetId:p.assetId,frame,sync,lead,sha256,converted},sourceEdit:{assetId:p.assetId,sourceOffset:src/1000,duration:length/1000,basis:'local-bounded',reason:'重音对齐画面第 '+frame+' 帧，保留前沿 '+lead+' ms'}});
+      accent:{assetId:p.assetId,frame,sync,lead,sha256,converted},sourceEdit:{assetId:p.assetId,sourceOffset:src/1000,duration:length/1000,basis:'local-bounded',reason:'重音对齐画面第 '+frame+' 帧，保留前沿 '+lead+' ms'+(edit.nextAttackRemoved?'，在下一次独立起音前淡出':'')}});
   }
 }
 

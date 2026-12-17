@@ -1020,7 +1020,7 @@ export class SfxService {
       run.workflow.options.autoMix=true;
       run.workflow.options.astraReview=input.astraReview;
       run.workflow.version=SFX_WORKFLOW.version;
-      Object.assign(run.workflow.config,{version:SFX_WORKFLOW.version,independent:SFX_WORKFLOW.independent,mix:SFX_WORKFLOW.mix});
+      Object.assign(run.workflow.config,{version:SFX_WORKFLOW.version,independent:SFX_WORKFLOW.independent,director:SFX_WORKFLOW.director,mix:SFX_WORKFLOW.mix});
       if(!input.reviewSource)try {await fs.copyFile(path.join(this.store.directory(source.id),"source-edit-report.json"),path.join(this.store.directory(run.id),"source-edit-report.json"));}catch { /* legacy source */ }
       run.parentRunId = source.id;
       run.warnings = ["复用上一版点位和选材；名称仅作匹配参考，本次保留实际已选素材并记录名称疑点。自动混音不新增模型请求，选材报告为继承记录。",...source.warnings.filter(w=>/动作查漏部分失败|角色局部复查失败|部分短窗复查失败|局部接触复核失败/.test(w))];

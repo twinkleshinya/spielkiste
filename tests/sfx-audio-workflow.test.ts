@@ -37,6 +37,20 @@ export async function testAstraEngineering(){
     e.layers![0].candidates=candidates.slice(0,2);
     const strict=await measureScore(run,run.events,folder,new Map([[JSON.stringify([e.id,'body']),[candidates[2]]]]));
     assert.deepEqual(e.layers![0].candidates.map(c=>c.assetId),['stereo']);
+    // A library file may be a reel of several hits. The automatic cut must
+    // keep the decay in a continuous take, but not play another isolated hit.
+    assert.equal([...strict.valid.values()][0].length,685);
+    const file=path.join(root,'two-hits.wav');
+    await make('aevalsrc=0.35*sin(2*PI*277*t)|0.2*sin(2*PI*593*t):s=48000:d=0.8',
+      ['-af',"volume='if(between(t,0.21,0.46),0,1)':eval=frame",'-c:a','pcm_s24le'],file);
+    run.assets.push({...run.assets[2],id:'pair',duration:.8,fileName:'two-hits.wav',path:file});
+    const pair=structuredClone(e);
+    pair.layers![0].candidates=[{assetId:'pair',score:1,reason:'impact'}];
+    const first=await measureScore(run,[pair],folder);
+    const isolated=[...first.valid.values()][0];
+    assert.ok(isolated.nextAttackRemoved && isolated.length>300 && isolated.length<=500);
+    pair.description='连续两次击打';
+    assert.equal([...(await measureScore(run,[pair],folder)).valid.values()][0].length,800);
     const render=async(data:typeof strict)=>{
       run.placements=createPlacements(run.events,run.assets,run.duration,run);
       applyAccents(run,data);
