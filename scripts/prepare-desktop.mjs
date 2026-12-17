@@ -43,4 +43,14 @@ catch {
   await fs.rm(archive);await fs.writeFile(path.join(root,'git-runtime-source.json'),JSON.stringify({version:release.tag_name,url:asset.browser_download_url,sha256:asset.digest}));
 }
 await fs.writeFile(path.join(root,'THIRD-PARTY-NOTICES.txt'),'FFmpeg: https://www.gyan.dev/ffmpeg/builds/ (GPL build; license included). Corresponding source: https://github.com/FFmpeg/FFmpeg\nGit for Windows MinGit: https://github.com/git-for-windows/git (GPLv2; licenses included in git/).\nElectron: https://www.electronjs.org (MIT; licenses included).\n');
+// Freeze the local audio worker so end users do not need Python or pip.
+const job=path.resolve('.output/workflow-builder');
+await fs.mkdir(job,{recursive:true});
+const workerPath=path.join('templates','audio-workflow','scripts','worker.py');
+const buildEnv={...process.env,PYTHONDONTWRITEBYTECODE:'1',OPENBLAS_NUM_THREADS:'1'};
+const python=process.env.SPIELKISTE_PYTHON||'py';
+execFileSync(python,[...(python==='py'?['-3.13']:[]),'-B','-m','PyInstaller','--noconfirm','--log-level','WARN','--onedir','--name','audio-workflow','--exclude-module','cv2','--exclude-module','matplotlib','--exclude-module','scipy','--distpath',root,'--workpath',job,'--specpath',job,workerPath],{windowsHide:true,env:buildEnv,stdio:'inherit'});
+const version=execFileSync(path.join(root,'audio-workflow/audio-workflow.exe'),['version'],{windowsHide:true,env:buildEnv,encoding:'utf8'});
+if(!version.includes('spielkiste-audio-workflow 1.0.0'))throw Error('音频工作流组件校验失败');
+await fs.appendFile(path.join(root,'THIRD-PARTY-NOTICES.txt'),'Audio worker: CPython (PSF), NumPy (BSD), SoundFile (BSD), libsndfile (LGPL), PyInstaller (GPL with bootloader exception).\n');
 console.log('Desktop runtime prepared:',root);

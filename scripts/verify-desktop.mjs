@@ -57,7 +57,7 @@ try{
    }
   }
  }
- for(const relative of ['dist/src/sfx','dist/src/ui','src/ui/public','desktop','.agents/skills/video-sfx-workflow','.agents/skills/video-sfx-timing','.agents/skills/video-sfx-selection','.agents/skills/video-sfx-mix-review'])await compareResources(relative);
+ for(const relative of ['dist/src/sfx','dist/src/ui','src/ui/public','desktop','templates/audio-workflow','.agents/skills/video-sfx-workflow','.agents/skills/video-sfx-timing','.agents/skills/video-sfx-selection','.agents/skills/video-sfx-mix-review'])await compareResources(relative);
  report.buildAlignment={appVersion:packagedPackage.version,workflowVersion:SFX_WORKFLOW.version,comparedFiles,sha256:buildHash.digest('hex')};
  report.checks.push('packaged analysis, selection, mixing, UI and workflow resources match the current web build byte for byte');
  async function api(url,body){const response=await fetch(base+url,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const value=await response.json();if(!response.ok)throw new Error(`${url}: ${JSON.stringify(value)}`);return value;}
@@ -92,6 +92,9 @@ try{
  report.privateStyle={style:privateStyle.style,revision:privateStyle.projectPolicy.revision,audioProcessing:privateStyle.projectPolicy.audioProcessing,externalProcessing:privateStyle.projectPolicy.externalProcessing};
  report.checks.push('generic package excludes private styles; local import and cross-workspace recipe parity preserve privacy');
  const runtime=boot.runtime,ffmpeg=path.join(runtime,'ffmpeg.exe'),ffprobe=path.join(runtime,'ffprobe.exe'),git=path.join(runtime,'git/cmd/git.exe');
+ assert.match((await exec(path.join(runtime,'audio-workflow/audio-workflow.exe'),['version'],{windowsHide:true})).stdout,/spielkiste-audio-workflow 1.0.0/);
+ assert.equal((await api('/api/sfx/workflow')).audioWorkflow.workflow.model,'gpt-6.3-astra');
+ report.checks.push('offline native audio worker and Astra delivery resources');
  const tools={};for(const [name,binary,args] of [['ffmpeg',ffmpeg,['-version']],['ffprobe',ffprobe,['-version']],['git',git,['--version']]])tools[name]=(await exec(binary,args,{windowsHide:true})).stdout.split(/\r?\n/)[0];report.tools=tools;report.checks.push('bundled FFmpeg, FFprobe, Git execute');
  const library=path.join(root,'中文音效库');await fs.mkdir(library,{recursive:true});const video=path.join(root,'中文测试视频.mp4'),audio=path.join(library,'boss_charge_cast.wav');
  await exec(ffmpeg,['-y','-f','lavfi','-i','color=c=0x536353:s=640x360:r=24:d=3','-f','lavfi','-i','sine=frequency=220:duration=3','-c:v','libx264','-pix_fmt','yuv420p','-c:a','aac','-shortest',video],{windowsHide:true});

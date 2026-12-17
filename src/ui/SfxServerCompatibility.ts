@@ -1,6 +1,7 @@
 export const SFX_API_VERSION = "2026-12-01";
 
 export const SFX_REQUIRED_CAPABILITIES = [
+  "astra-audio-workflow-v1",
   "astra-mix-review",
   "astra-independent-score",
   "astra-strike-trace",
