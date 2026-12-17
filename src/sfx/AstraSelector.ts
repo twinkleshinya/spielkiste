@@ -16,14 +16,14 @@ import type {SelectionOptions} from './GeminiAudioSelector.js';
 import type {AiReasoningEffort} from './SfxAiConfig.js';
 
 const answer=z.object({picks:z.array(z.object({task:z.number().int(),pick:z.number().int(),trimDb:z.number().min(-9).max(0)})).max(24)});
-async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?:AbortSignal){
+export async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?:AbortSignal,phase="anonymous-selection"){
   const config=await readConfig(undefined,ASTRA_MODEL,effort);
   const headers:Record<string,string>={'content-type':'application/json'};
   if(config.bearer && config.bearer!=='PROXY_MANAGED') headers.authorization=`Bearer ${config.bearer}`;
   const responses=config.wireApi==='responses';
   const payload={model:ASTRA_MODEL,temperature:.1,...(responses?{stream:true,input:[{role:'user',content:prompt}],reasoning:{effort}}:{messages:[{role:'user',content:prompt}],reasoning_effort:effort})};
-  const {response,body}=await withOutboundData('anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,signal,body:JSON.stringify(payload)},'anonymous-selection',ASTRA_MODEL,true));
-  if(!response.ok)throw modelGatewayError("Astra 选材",body,response.status,response.headers);
+  const {response,body}=await withOutboundData('anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:'POST',headers,signal,body:JSON.stringify(payload)},phase,ASTRA_MODEL,true));
+  if(!response.ok)throw modelGatewayError(phase==="astra-mix"?"Astra 混音":"Astra 选材",body,response.status,response.headers);
   return parseModelObject(modelAnswerText(body));
 }
 

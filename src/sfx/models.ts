@@ -67,6 +67,7 @@ export const PlacementSchema = z.object({
   fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),
   category: CategorySchema, enabled: z.boolean(), loop: z.boolean().optional(),
   sourceEdit: z.object({ assetId: z.string(), sourceOffset: z.number().nonnegative(), duration: z.number().positive(), basis: z.enum(["gemini-audio", "local-bounded", "manual"]), reason: z.string().max(2000) }).optional(),
+  scoreLevel: z.object({assetId:z.string(),correctionDb:z.number().finite()}).optional(),
   mixEvidence: z.object({ sourceRmsDb: z.number().optional(), sourcePeakDb: z.number().optional(), targetRmsDb: z.number(), appliedGainDb: z.number(), appliedRmsDb: z.number().optional(), appliedPeakDb: z.number().optional(), maxBoostLimited: z.boolean(), peakLimited: z.boolean(), fallback: z.boolean() }).optional(),
   perspective: PerspectiveSchema.optional()
 });
@@ -100,6 +101,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   mixReport: z.object({ workflow: z.string(), extendedTails: z.number(), naturalTailClips: z.number().optional(), adjustedClips: z.number(), peakConcurrency: z.number(), duckWindows: z.number(), targetLufs: z.number(), truePeakDb: z.number(), measuredLufs: z.number().nullable().optional(), measuredTruePeakDb: z.number().nullable().optional(),
     footsteps:z.object({measured:z.number().int().nonnegative(),maxBoostLimited:z.number().int().nonnegative(),peakLimited:z.number().int().nonnegative(),fallback:z.number().int().nonnegative()}).optional(),
     perspective:z.object({workflow:z.literal("visual-distance-priority-v1"),knownClips:z.number(),attenuatedClips:z.number(),unknownClips:z.number(),exemptClips:z.number(),lockedClips:z.number(),energyReserveDb:z.number(),baseTargetLufs:z.number()}).optional(),
+    astraReview:z.object({reviewed:z.number(),adjusted:z.number(),pending:z.number()}).optional(),
     scoreReview:z.object({passes:z.number(),contacts:z.array(z.object({at:z.number(),targetDb:z.number(),beforeDb:z.number(),afterDb:z.number(),adjustmentDb:z.number()})),unresolved:z.number()}).optional(),
     mastering:z.enum(["linear-distance-headroom","loudnorm-two-pass","peak-only"]).optional()
   }).optional(),
