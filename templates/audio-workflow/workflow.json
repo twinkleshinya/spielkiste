@@ -1,0 +1,125 @@
+{
+  "id": "spielkiste-audio-workflow",
+  "version": "1.0.0",
+  "name": "Spielkiste 视频音效分析、选材、混音与 REAPER 导出工作流",
+  "description": "配置驱动的本地视频音效工作流。支持视频点位、素材库检索、双声道校验、reference-v6 自动混音、试听页、REAPER 工程与可移植交付包。",
+  "entrypoints": {
+    "service": "POST /api/sfx/runs",
+    "worker": "scripts/worker.py",
+    "offline": "scripts/run-offline.mjs",
+    "module": "scripts/workflow-engine.mjs"
+  },
+  "input": {
+    "video": "videoPath",
+    "libraries": "libraryPaths",
+    "manualCandidates": "timing-score.cues[].assetId or file"
+  },
+  "output": {
+    "previewVideo": "<outputDirectory>/<name>.mp4",
+    "previewAudio": "<outputDirectory>/<name>.wav",
+    "reaperProject": "<outputDirectory>/<name>.rpp",
+    "rawReaperProject": "<outputDirectory>/<name>_原始分轨.rpp",
+    "reviewPage": "<outputDirectory>/声音点位.html",
+    "placementCsv": "<outputDirectory>/音效点位与素材.csv",
+    "workflowReport": "<outputDirectory>/quality.json",
+    "zip": "<outputDirectory>.zip",
+    "manifest": "<outputDirectory>/output-manifest.json",
+    "resolvedScore": "<outputDirectory>/timing-score.resolved.json"
+  },
+  "runtime": {
+    "node": ">=20",
+    "python": ">=3.10",
+    "ffmpeg": "required",
+    "reaper": "only for native verification",
+    "spielkiste": {
+      "resourceRootEnv": "SPIELKISTE_RESOURCE_ROOT",
+      "requiredModules": [
+        "AudioCandidateClips",
+        "AstraDirector",
+        "SfxRenderer",
+        "ReaperExporter",
+        "AutoMix",
+        "WorkflowPolicy",
+        "models",
+        "ReaperNative",
+        "IndependentMix",
+        "AudioLibraryIndexer",
+        "FfmpegBinaries",
+        "WorkflowReport"
+      ],
+      "testedVersion": "0.1.20"
+    },
+    "ffprobe": "required"
+  },
+  "workflow": {
+    "preset": "reference-v6",
+    "policyVersion": "1.3.1",
+    "sampleRate": 48000,
+    "channels": 2,
+    "originalMuted": true,
+    "musicEnabled": false,
+    "preservePitch": true,
+    "preserveSpeed": true,
+    "addedReverb": false,
+    "preferredKeywords": [],
+    "stereoPolicy": "strict",
+    "model": "gpt-6.3-astra"
+  },
+  "contracts": {
+    "timingScoreSchema": "schemas/timing-score.schema.json",
+    "configSchema": "schemas/workflow-config.schema.json",
+    "outputSchema": "schemas/output-manifest.schema.json",
+    "allAudioStereo": true,
+    "sourceAudioMustDifferByChannel": true,
+    "reaperMediaPathsRelative": true,
+    "convertAllowsDualMono": true
+  },
+  "skills": [
+    ".agents/skills/video-sfx-workflow",
+    ".agents/skills/video-sfx-timing",
+    ".agents/skills/video-sfx-selection",
+    ".agents/skills/video-sfx-mix-review"
+  ],
+  "stages": [
+    {
+      "id": "inspect",
+      "source": "scripts/video.py"
+    },
+    {
+      "id": "score",
+      "source": "scripts/selection.mjs"
+    },
+    {
+      "id": "select",
+      "source": "scripts/validate_score.py"
+    },
+    {
+      "id": "mix",
+      "source": "scripts/workflow-engine.mjs"
+    },
+    {
+      "id": "reconstruct",
+      "source": "scripts/reconstruct.py"
+    },
+    {
+      "id": "projects",
+      "source": "scripts/deliver.py"
+    },
+    {
+      "id": "review",
+      "source": "scripts/review.py"
+    },
+    {
+      "id": "native",
+      "source": "scripts/native_check.py"
+    },
+    {
+      "id": "verify",
+      "source": "scripts/verify_output.py"
+    },
+    {
+      "id": "archive",
+      "source": "scripts/package_output.py"
+    }
+  ]
+}
