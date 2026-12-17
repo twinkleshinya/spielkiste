@@ -44,6 +44,7 @@ export const SFX_REQUIRED_CAPABILITIES = [
   "style-conflict-clarification",
   "style-conflict-options",
   "folder-keyword-search",
+  "library-path-history",
   "creative-brief",
   "strict-description-coverage",
   "project-git-export",

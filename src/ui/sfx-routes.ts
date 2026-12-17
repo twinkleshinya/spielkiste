@@ -11,6 +11,7 @@ import {workflowResources,workflowBundle,readWorkflowGuide,readWorkflowSkill} fr
 import {SFX_WORKFLOW} from "../sfx/WorkflowPolicy.js";
 import {styleBlendOptions} from "../sfx/CreativeBrief.js";
 import {STYLE_PRESETS} from "../sfx/StyleResearch.js";
+import {LibraryPathHistory} from './LibraryPathHistory.js';
 import {listLocalFolders,searchLocalFolders} from "./LocalFolders.js";
 import {SFX_API_VERSION,SFX_REQUIRED_CAPABILITIES} from "./SfxServerCompatibility.js";
 import { AiConfigService } from "../sfx/SfxAiConfig.js";
@@ -60,6 +61,15 @@ export async function handleSfxRequest(req: http.IncomingMessage, res: http.Serv
     if (!/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host)) throw new SfxError("仅允许本机访问", 403);
     if (req.headers.origin && req.headers.origin !== `http://${host}`) throw new SfxError("不允许跨站访问本地文件", 403);
     if (req.headers["sec-fetch-site"] === "cross-site") throw new SfxError("不允许跨站访问", 403);
+    if (url.pathname === '/api/sfx/library-history') {
+      const history = new LibraryPathHistory();
+      if (req.method === 'POST') {
+        const body = z.object({path:z.string().max(32767),forget:z.boolean().default(false)}).parse(await readJson(req));
+        await history.update(body.path, body.forget);
+      } else if (req.method !== 'GET') throw new SfxError('接口不存在',404);
+      json(res, {paths:await history.list()});
+      return true;
+    }
     if(req.method==='GET'&&url.pathname==='/api/sfx/search-folders') {
       const controller=new AbortController();res.on('close',()=>controller.abort());
       const result=await searchLocalFolders({path:url.searchParams.get('path')||'',query:url.searchParams.get('query')||'',signal:controller.signal});

@@ -1,3 +1,4 @@
+import {installLibraryHistory} from "/sfx-library-history.js";
 import { planSourceEdit, edgeFades } from "/sfx-clip-edit.js";
 import {chooseLocalFolder,searchFolderPaths} from "/sfx-folders.js?v=20261124-native-picker";
 import {createKeywordPreferences,createLibraryPreferences,createLibraryPaths,createLibraryExclusions,createKeywordExclusions} from "/sfx-library-preferences.js";
@@ -858,8 +859,8 @@ $("refresh-library-index").onclick=guard(async()=>{
   }catch(error){output.textContent=error.message;throw error;}
   finally{setBusy(false);}
 });
-$("search-library-path").onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($("library-path").value.trim());if(value){$("library-path").value=value;rememberLibrarySettings();}}finally{setBusy(false);}});
-$("search-music-path").onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($("music-library-path").value.trim()||$("library-path").value.trim());if(value){$("music-library-path").value=value;rememberLibrarySettings();}}finally{setBusy(false);}});
+$("search-library-path").onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($("library-path").value.trim());if(value){setFolderPath($("library-path"),value);rememberLibrarySettings();}}finally{setBusy(false);}});
+$("search-music-path").onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($("music-library-path").value.trim()||$("library-path").value.trim());if(value){setFolderPath($("music-library-path"),value);rememberLibrarySettings();}}finally{setBusy(false);}});
 $("create-form").onsubmit = event => { event.preventDefault(); };
 $("reanalyze-form").onsubmit = event => { event.preventDefault(); };
 $("analyze").onclick = guard(async () => {
@@ -1109,12 +1110,16 @@ $("video-file").onchange = guard(async () => {
   try { const data = await uploadImportedFile(file, "videos"); $("video-path").value = data.path; status("已上传视频副本：" + file.name + "；也可以直接粘贴本机路径。"); }
   finally { setBusy(false); $("video-file").value = ""; }
 });
+function setFolderPath(input,value) {
+  input.value=value;
+  input.dispatchEvent(new Event("change", {bubbles:true}));
+}
 async function browseLocalFolder(target,description) {
   if(busy)return;setBusy(true);status("正在打开 Windows 文件夹窗口，请在系统窗口中选择目录或取消…");
   try {
     const isReanalyze=target.startsWith("reanalyze-"),mainPath=isReanalyze?"reanalyze-library-path":"library-path";
     const directory=await chooseLocalFolder($(target).value.trim()||(target!==mainPath?$(mainPath).value.trim():""),description);
-    if(directory){$(target).value=directory;if(!isReanalyze)rememberLibrarySettings();status("已选择素材目录，直接读取音频，无需上传素材库。");}
+    if(directory){setFolderPath($(target),directory);if(!isReanalyze)rememberLibrarySettings();status("已选择素材目录，直接读取音频，无需上传素材库。");}
     else status("已取消选择，原路径保持不变。");
   }finally {setBusy(false);}
 }
@@ -1123,7 +1128,7 @@ $("browse-music").onclick=guard(()=>browseLocalFolder("music-library-path","选�
 $("reanalyze-browse-library").onclick=guard(()=>browseLocalFolder("reanalyze-library-path","选择重新分析使用的音效素材库路径"));
 $("reanalyze-browse-music").onclick=guard(()=>browseLocalFolder("reanalyze-music-library-path","选择重新分析使用的背景音乐素材库"));
 for(const [button,target] of [["reanalyze-search-library-path","reanalyze-library-path"],["reanalyze-search-music-path","reanalyze-music-library-path"]]){
-  $(button).onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($(target).value.trim()||$("reanalyze-library-path").value.trim());if(value)$(target).value=value;}finally{setBusy(false);}});
+  $(button).onclick=guard(async()=>{if(busy)return;setBusy(true);try{const value=await searchFolderPaths($(target).value.trim()||$("reanalyze-library-path").value.trim());if(value)setFolderPath($(target),value);}finally{setBusy(false);}});
 }
 $("library-path").addEventListener("change",rememberLibrarySettings);$("music-library-path").addEventListener("change",rememberLibrarySettings);
 $("new-project").onclick = guard(() => {
@@ -1143,6 +1148,7 @@ $("open-project-window").onclick = guard(async () => {
 $("switch-project").onclick = () => { $("history").focus(); $("saved-projects").scrollIntoView({behavior:"smooth",block:"center"}); };
 window.addEventListener("beforeunload", event => { if (dirty && !persistDraft()) { event.preventDefault(); event.returnValue = ""; } });
 const initialParams=new URLSearchParams(location.search),initialId = initialParams.get("run");
+installLibraryHistory();
 await loadProjectStyles();
 const historyLoad=refreshHistory();
 if(initialId) {
