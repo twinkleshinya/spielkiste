@@ -63,13 +63,23 @@ try{
  async function api(url,body){const response=await fetch(base+url,body===undefined?{}:{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const value=await response.json();if(!response.ok)throw new Error(`${url}: ${JSON.stringify(value)}`);return value;}
  async function wait(id){for(let i=0;i<360;i++){const status=await api(`/api/sfx/runs/${id}/status`);if(status.status==='failed')throw new Error(status.error);if(status.status==='ready')return api(`/api/sfx/runs/${id}`);await new Promise(resolve=>setTimeout(resolve,500));}throw new Error('render timeout');}
  const health=await api('/api/sfx/health');for(const capability of SFX_REQUIRED_CAPABILITIES)assert.ok(health.capabilities.includes(capability),capability);report.checks.push('all current web API capabilities are present in the packaged backend');
- for(const route of ['/sfx','/sfx.js','/sfx-git.js','/sfx-clip-edit.js','/sfx-asset-exclusions.js','/AssetIntent.js','/WorkflowPolicy.js','/assets/spielkiste.ico','/api/sfx/workflow/guide','/api/sfx/workflow/bundle'])assert.equal((await fetch(base+route)).status,200,route);
+ for(const route of ['/sfx','/sfx.js','/sfx-library-history.js','/sfx-git.js','/sfx-clip-edit.js','/sfx-asset-exclusions.js','/AssetIntent.js','/WorkflowPolicy.js','/assets/spielkiste.ico','/api/sfx/workflow/guide','/api/sfx/workflow/bundle'])assert.equal((await fetch(base+route)).status,200,route);
  report.checks.push('static resources, icon, internal workflow resources');
  for(const route of ['/sfx-three-compare.html','/sfx-method-review.html','/spielkiste-design-preview.html'])assert.equal((await fetch(base+route)).status,404,`private development page omitted: ${route}`);
  const workflow=await api('/api/sfx/workflow');report.workflowVersion=workflow.profile.version;
  assert.deepEqual(workflow.profile,SFX_WORKFLOW,'desktop executes the same complete workflow policy as the web build');assert.equal('maxVideoSeconds' in workflow.profile.timing,false);
  report.checks.push('current workflow, no fixed video duration cap, private historical pages excluded');
  assert.deepEqual(await api('/api/sfx/projects'),[]);assert.equal((await api('/api/sfx/git-config')).configured,false);report.checks.push('fresh user contains no private projects or Git settings');
+ const historyEndpoint='/api/sfx/library-history';
+ assert.deepEqual((await api(historyEndpoint)).paths,[],'fresh user has no previous path history');
+ const share='\\\\fixture-server\\shared\\音频库', drive='Z:\\Library\\金属';
+ await Promise.all([share,drive].map(value=>api(historyEndpoint,{path:value})));
+ assert.deepEqual((await api(historyEndpoint)).paths.sort(),[share,drive].sort());
+ assert.equal((await api(historyEndpoint,{path:'z:/library/金属/'})).paths.length,2);
+ assert.deepEqual((await api(historyEndpoint,{path:drive,forget:true})).paths,[share]);
+ await assert.rejects(api(historyEndpoint,{path:'金属'}));
+ assert.deepEqual((await api(historyEndpoint)).paths,[share]);
+ report.checks.push('local path history: clean profile, drive and UNC, concurrent saves, dedupe, forget, keyword rejection');
  const initialStyles=await api('/api/sfx/styles');
  assert.equal(initialStyles.profiles.some(profile=>profile.projectPolicy),false,'the generic EXE must not bundle private project styles');
  const privateStyle=process.env.SPIELKISTE_TEST_PROJECT_STYLE?JSON.parse(await fs.readFile(process.env.SPIELKISTE_TEST_PROJECT_STYLE,'utf8')):{version:1,style:'Private Acceptance Fixture',researchedAt:'2026-12-12',model:'local-fixture',basis:'document-research',summary:'Synthetic private profile',references:[{title:'Synthetic fixture',url:'https://example.org',excerpt:'Synthetic local evidence'}],palette:[],avoid:[],actionGuidance:[],searchTerms:[],limitations:'Manual audition required',projectPolicy:{id:'private-acceptance-fixture',revision:'1',externalProcessing:'forbidden',audioProcessing:'forbidden',visualProcessing:'company-approved',visualInput:'frames-only',requireAudioReview:true,rules:[{scope:'all',domain:'baseline',requirement:'Local assets only',source:'Fixture'}]}};
