@@ -137,7 +137,36 @@ export class SfxService {
     return {id:job.id};
   }
   libraryIndexStatus(id:string){const job=this.indexJobs.get(id);if(!job)throw new SfxError("索引更新任务不存在或服务已重启，请重新更新",404);return job;}
+  private async buildDelivery(run:SfxRun,native=false){
+    if(!run.render||!usesScore(run)||run.render.revision!==run.revision)return;
+    const status=run.status,progress=run.progress;
+    try{
+      run.status='rendering';
+      run.render.delivery=await deliverWorkflow(this.root,run,native);
+    }catch(error){
+      taskSignal()?.throwIfAborted();
+      const message=String(error instanceof Error?error.message:error).slice(0,450);
+      run.render.delivery={runId:run.id,revision:run.revision,status:'failed',error:message};
+      run.warnings.push('预览已保留，工程包未通过校验。'+message);
+    }finally{run.status=status;run.progress=progress;}
+  }
+  async rebuildDelivery(id:string,body:unknown){
+    const input=z.object({revision:z.number().int(),native:z.boolean().default(false)}).parse(body);
+    if(this.pending.has(id)||this.locks.has(id))throw new SfxError('任务处理中，请稍后再试',409);
+    this.locks.add(id);
+    try{
+      const run=await this.readRun(id);
+      if(run.status!=='ready'||run.revision!==input.revision||!usesScore(run)||run.render?.revision!==run.revision)throw new SfxError('请先更新当前版本预览',409);
+      run.render.delivery=await deliverWorkflow(this.root,run,input.native);
+      await this.store.save(run);
+      return run.render.delivery;
+    }finally{this.locks.delete(id);}
+  }
+  async deliveryFile(id:string){return archiveFile(this.root,await this.readRun(id));}
   private async saveProjectVersion(run: SfxRun, operation = run.workflow?.operation || "save") {
+    if(run.render && !run.render.delivery && run.render.revision===run.revision && usesScore(run)){
+      await this.buildDelivery(run,run.workflow?.options.verifyNativeReaper===true);
+    }
     await taskCheckpoint();
     run.projectId = this.projects.deriveProjectId(run);
     await this.store.save(run);

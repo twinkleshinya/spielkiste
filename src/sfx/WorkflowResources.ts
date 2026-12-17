@@ -1,3 +1,4 @@
+import {audioContract} from './AudioWorkflow.js';
 import { appResource } from "./RuntimePaths.js";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -12,7 +13,7 @@ export const WORKFLOW_SKILLS=[
 ] as const;
 const skillRoot=()=>appResource(".agents/skills");
 export function workflowResources() {
-  return {profile:SFX_WORKFLOW,stages:WORKFLOW_STAGES,skills:WORKFLOW_SKILLS.map(s=>({...s,url:`/api/sfx/workflow/skill/${s.id}`})),guide:"/api/sfx/workflow/guide",bundle:"/api/sfx/workflow/bundle"};
+  return {audioWorkflow:audioContract(),profile:SFX_WORKFLOW,stages:WORKFLOW_STAGES,skills:WORKFLOW_SKILLS.map(s=>({...s,url:`/api/sfx/workflow/skill/${s.id}`})),guide:"/api/sfx/workflow/guide",bundle:"/api/sfx/workflow/bundle"};
 }
 export async function readWorkflowGuide() {return fs.readFile(path.join(skillRoot(),"video-sfx-workflow/references/reference-v6.md"),"utf8");}
 export async function readWorkflowSkill(id:string) {

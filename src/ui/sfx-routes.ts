@@ -182,6 +182,8 @@ export async function handleSfxRequest(req: http.IncomingMessage, res: http.Serv
     else if (id && action === "preserve" && req.method === "POST") json(res, await service.preserve(id, await readJson(req)));
     else if (id && action === "reselect" && req.method === "POST") json(res, await service.reselect(id, await readJson(req)), 202);
     else if (id && action === "automix" && req.method === "POST") json(res, await service.automix(id, await readJson(req)), 202);
+    else if(id && action==='export' && parts[3]==='delivery' && req.method==='GET') await streamSfxFile(req,res,await service.deliveryFile(id),'Spielkiste.zip');
+    else if(id && action==='export' && parts[3]==='delivery' && req.method==='POST') json(res,await service.rebuildDelivery(id,await readJson(req)));
     else if (id && action === "export" && parts[3] === "reaper" && req.method === "POST") json(res, await service.exportReaper(id, await readJson(req)));
     else if(id&&action==="export"&&parts[3]==="workflow"&&req.method==="GET") {
       const run=await service.readRun(id);let usage;
