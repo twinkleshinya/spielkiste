@@ -66,6 +66,7 @@ export const PlacementSchema = z.object({
   sourceOffset: z.number().finite().nonnegative(), gainDb: z.number().finite().min(-60).max(SFX_WORKFLOW.independent.warningBoostDb),
   fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),
   category: CategorySchema, enabled: z.boolean(), loop: z.boolean().optional(),
+  accent:z.object({assetId:z.string(),sha256:z.string().regex(/^[a-f0-9]{64}$/),frame:z.number().int().nonnegative(),sync:z.number().int().nonnegative(),lead:z.number().int().nonnegative(),converted:z.boolean()}).optional(),
   sourceEdit: z.object({ assetId: z.string(), sourceOffset: z.number().nonnegative(), duration: z.number().positive(), basis: z.enum(["gemini-audio", "local-bounded", "manual"]), reason: z.string().max(2000) }).optional(),
   scoreLevel: z.object({assetId:z.string(),correctionDb:z.number().finite()}).optional(),
   mixEvidence: z.object({ sourceRmsDb: z.number().optional(), sourcePeakDb: z.number().optional(), targetRmsDb: z.number(), appliedGainDb: z.number(), appliedRmsDb: z.number().optional(), appliedPeakDb: z.number().optional(), maxBoostLimited: z.boolean(), peakLimited: z.boolean(), fallback: z.boolean() }).optional(),
@@ -106,13 +107,18 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
     mastering:z.enum(["linear-distance-headroom","loudnorm-two-pass","peak-only"]).optional()
   }).optional(),
   analysisReport: z.object({ descriptionReview:DescriptionReviewSchema.optional(), workflow: z.string(), model: z.string(), windows: z.number(), refinedContacts: z.number(), timingNote: z.string() }).optional(),
-  render: z.object({ video: z.string(), audio: z.string(), revision: z.number() }).optional()
+  render: z.object({ video: z.string(), audio: z.string(), revision: z.number(), delivery:z.object({
+    status:z.enum(['passed','failed']), runId:z.string(),revision:z.number(),key:z.string().uuid().optional(),
+    cues:z.number().optional(),tracks:z.number().optional(),native:z.boolean().optional(),error:z.string().optional(),
+    converted:z.number().optional(),nullRmsDb:z.number().optional(),stereoPolicy:z.enum(['strict','convert']).optional()
+  }).optional() }).optional()
 });
 export type SfxRun = z.infer<typeof RunSchema>;
 export const ExpectedAiSchema = z.object({
   model: z.string().trim().min(1).max(200), reasoningEffort: z.enum(["high", "xhigh"])
 }).optional();
 export const CreateRunSchema = z.object({...CreativeFields,
+  stereoPolicy:z.enum(['strict','convert']).default('strict'),verifyNativeReaper:z.boolean().default(false),
   expectedAi: ExpectedAiSchema,
   ...ExclusionFields,
   videoPath: z.string().trim().min(1), libraryPath: z.string().trim().min(1), libraryPaths:z.array(z.string().trim().min(1).max(2000)).max(14).optional(),libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),

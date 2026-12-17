@@ -17,11 +17,11 @@ export interface VideoUnderstandingProvider {
 }
 export class SfxVideoAnalyzer {
   constructor(private media: MediaSource = new MediaTools(), private provider?: VideoUnderstandingProvider) {}
-  async analyze(video: string, outputDir: string, options: AnalysisOptions = {}) {
+  async analyze(video: string, outputDir: string, options: AnalysisOptions & {frameDuration?:number} = {}) {
     if(this.provider?.describeVideo)assertProjectExternalProcessingAllowed(options,'full-video');
     else if(this.provider&&this.provider.kind!=='ollama')assertProjectExternalProcessingAllowed(options,'visual');
     const metadata = await this.media.inspect(video); const warnings: string[] = [];
-    const duration = Math.floor(metadata.duration * 1000) / 1000;
+    const duration = options.frameDuration ?? Math.floor(metadata.duration * 1000) / 1000;
     if (duration < 0.001) throw new Error("视频时长过短");
     if (this.provider?.analyzeFrames && this.media.sampleFrames) {
       const result = await analyzeTemporal(video, duration, outputDir, this.media, this.provider as FrameDirector, options);

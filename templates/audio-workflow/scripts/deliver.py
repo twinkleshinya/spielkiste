@@ -14,7 +14,7 @@ def copy_media(root,dest,export,assets,video):
             directory='Video'; digest=video['videoSha256']
         else:
             a=originals[source]; digest=a['preparedSha256']; directory='Audio/Originals'
-            if names[source.name.casefold()]>1:directory+=f'/{i:04d}' # stable disambiguation
+            if names[source.name.casefold()]>1:directory+=f'/{i:04d}'
         check(sha(f)==digest and sha(source)==digest,'宿主导出发生转码或文件被修改 '+source.name)
         out=dest/directory/source.name
         check(not out.exists() and not re.search(r'["\r\n]',source.name),'文件名冲突或非法 '+source.name)
