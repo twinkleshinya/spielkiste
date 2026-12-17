@@ -136,7 +136,9 @@ export function buildScore(run:SfxRun,v:Clock,active:SoundPlacement[]){
   });
   const cues=active.map((p,i)=>{
     if(p.loop)throw new Error('循环片段请先改为实际长度，再生成工作流工程');
-    const e=events.get(p.eventId)!,layer=e.layers?.find(l=>l.id===p.layerId);
+    const e=events.get(p.eventId);
+    if(!e)throw new Error('贴片缺少对应事件 '+p.id);
+    const layer=e.layers?.find(l=>l.id===p.layerId);
     const pos=ms(p.start),src=ms(p.sourceOffset),length=ms(p.duration);
     const accent=p.accent?.assetId===p.assetId?p.accent:undefined;
     const target=ms(e.start+(layer?.offset||0));

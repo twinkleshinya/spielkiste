@@ -58,7 +58,7 @@ export async function testAstraEngineering(){
       assert.ok(!JSON.stringify(manifest).includes(root.replaceAll('\\','\\\\')));
       assert.throws(()=>archiveFile(root,{...saved,revision:1}));
       assert.throws(()=>archiveFile(root,{...saved,id:'other'}));
-      run.events=[e];
+      run.events=[e];run.placements=run.placements.filter(p=>p.eventId===e.id);
     };
     await render(strict);
     assert.equal(run.render?.delivery?.converted,0);
