@@ -43,7 +43,8 @@ export async function testAstraEngineering(){
     const file=path.join(root,'two-hits.wav');
     await make('aevalsrc=0.35*sin(2*PI*277*t)|0.2*sin(2*PI*593*t):s=48000:d=0.8',
       ['-af',"volume='if(between(t,0.21,0.46),0,1)':eval=frame",'-c:a','pcm_s24le'],file);
-    run.assets.push({...run.assets[2],id:'pair',duration:.8,fileName:'two-hits.wav',path:file});
+    run.assets.push({id:'pair',path:file,relativePath:'two-hits.wav',fileName:'two-hits.wav',size:(await fs.stat(file)).size,mtimeMs:1,
+      channels:2,sampleRate:48000,duration:.8,tags:['impact'],usable:true});
     const pair=structuredClone(e);
     pair.layers![0].candidates=[{assetId:'pair',score:1,reason:'impact'}];
     const first=await measureScore(run,[pair],folder);
