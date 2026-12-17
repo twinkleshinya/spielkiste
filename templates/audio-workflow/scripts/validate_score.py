@@ -3,6 +3,28 @@ import sys
 from audio_io import *
 
 
+def isolated_hit_end(segment, lead):
+    """Find a new attack after a real gap, leaving the decay of the first hit intact."""
+    # 10 ms stereo power. Ignore a second peak in a continuous body or reverb.
+    blocks = len(segment) // 480
+    if blocks < 20:
+        return None
+    power = np.mean(segment[:blocks*480].reshape(blocks, -1)**2, axis=1)
+    first = lead // 10
+    ref = np.max(power[first:first+12])
+    if ref < 1e-8:
+        return None
+    quiet = 0
+    for i in range(first+8, blocks-1):
+        if power[i] < ref * .0063:
+            quiet += 1
+            continue
+        if quiet >= 6 and i >= first+16 and max(power[i:i+2]) >= ref * .16:
+            return i*10
+        quiet = 0
+    return None
+
+
 def cut(c, x, video, strict):
     # The sync accent, not the beginning of the file, meets the chosen picture frame.
     ms=int(c['frame']*1000/video['fps']+.5)+c['delta']
@@ -24,9 +46,18 @@ def cut(c, x, video, strict):
     length=c.get('length',min(room,round(c['end']*1000)-pos if 'end' in c else default+lead))
     check(lead<length<=room and pos+length>round(c['at']*1000),'素材或片尾余量不够')
     if 'end' in c and 'length' in c:check(abs(round(c['end']*1000)-pos-length)<=1,'end 与 pos + length 不一致')
+    # Only the automatic candidate pass sets singleHit. Never revise edited
+    # ranges on delivery, even if the source contains a series of impacts.
+    end = None
+    if c.get('singleHit') and 'length' not in c and 'src' not in c:
+        end = isolated_hit_end(x[src*48:(src+length)*48], lead)
+        if end is not None:
+            length = end
     fade=c.get('fade',min(5,length//4));tail=c.get('tail',min(100,length//3))
     check(fade+tail<=length and length>=10,'淡入淡出或片段长度无效')
     seg=x[src*48:(src+length)*48];info=stereo(seg,strict)
+    if end is not None:
+        info['nextAttackRemoved'] = True
     check(info['peak']>.0003,'裁剪段电平过低');check(not strict or info['stereoDelta']>.01,'裁剪段几乎无立体声差异')
     return dict(pos=pos,lead=lead,sync=sync,src=src,length=length,end=(pos+length)/1000,fade=fade,tail=tail),info
 
