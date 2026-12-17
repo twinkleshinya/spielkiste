@@ -75,7 +75,15 @@ try {
     }
     if (existing.standard?.workflow === "reference-v6") {
       const runs = await fetch(`http://127.0.0.1:${port}/api/sfx/runs`, { signal: AbortSignal.timeout(3000) }).then(response => response.json());
-      if (!Array.isArray(runs) || runs.some(run => ["analyzing", "rendering"].includes(run.status))) throw new Error("Spielkiste 正在处理项目，请等待完成后重新启动以加载更新。");
+      if(!Array.isArray(runs))throw new Error('无法核对现有任务，暂不刷新服务。');
+      // An interrupted run can retain its last on-disk status until it is opened.
+      const checks=await Promise.allSettled(runs.filter(r=>['analyzing','rendering','queued','paused'].includes(r.status)).map(async r=>{
+        const response=await fetch('http://127.0.0.1:'+port+'/api/sfx/runs/'+encodeURIComponent(r.id)+'/status',{signal:AbortSignal.timeout(4000)});
+        if(!response.ok)throw new Error('读取任务状态失败');
+        const live=await response.json();
+        return live.generation?.active===0&&live.generation?.queued===0&&!live.queued&&['ready','failed','paused','cancelled'].includes(live.status);
+      }));
+      if (checks.some(c=>c.status!=='fulfilled'||!c.value)) throw new Error("Spielkiste 正在处理项目，请等待完成后重新启动以加载更新。");
       const stopped = await stopStaleServer();
       if (!stopped) throw new Error(`端口 ${port} 上的旧 Spielkiste 服务无法关闭，请关闭旧启动窗口后再运行。`);
       console.log(`已刷新端口 ${port} 上的 Spielkiste 服务。`);
