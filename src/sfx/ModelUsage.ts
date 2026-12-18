@@ -39,12 +39,24 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
     await delay(1500,undefined,{signal:taskSignal(init.signal||undefined)});
   }
 }
-/** A streamed Responses reply is usable only at the terminal completion event. */
+/**
+ * Read either Responses SSE or OpenAI Chat Completions SSE.
+ * Astra can use the chat-completions wire format through the local CC Switch
+ * gateway. That endpoint streams choices[].delta.content, while Responses
+ * streams response.completed. Normalize both formats to one response shape.
+ */
 async function readReply(response:Response,activity:()=>void){
   if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))return response.json().catch(()=>undefined);
   if(!response.body)throw new ModelAnswerError('网关返回空数据流');
   const reader=response.body.getReader(),decoder=new TextDecoder();
   let buffer='';
+  let chatModel:string|undefined;
+  let chatId:string|undefined;
+  let chatCreated:number|undefined;
+  let chatText='';
+  let chatUsage:any;
+  let chatStream=false;
+  const partText=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(partText).join(''):typeof value?.text==='string'?value.text:'';
   try{
     for(;;){
       const {done,value}=await reader.read();
@@ -55,6 +67,18 @@ async function readReply(response:Response,activity:()=>void){
         if(!text||text==='[DONE]')continue;
         let event;try{event=JSON.parse(text);}catch{throw new ModelAnswerError('网关返回不完整的事件');}
         if(event.type&&event.type!=='ping')activity();
+        if(Array.isArray(event.choices)){
+          chatStream=true;
+          chatId ||= typeof event.id==='string'?event.id:undefined;
+          chatModel ||= typeof event.model==='string'?event.model:undefined;
+          chatCreated ||= typeof event.created==='number'?event.created:undefined;
+          if(event.usage)chatUsage=event.usage;
+          for(const choice of event.choices){
+            const delta=choice?.delta;
+            if(delta?.content!==undefined)chatText+=partText(delta.content);
+          }
+          continue;
+        }
         if(event.type==='response.completed'&&event.response)return event.response;
         if(event.type==='response.failed'||event.type==='error'){
           const error=event.response?.error??event.error??event;
@@ -63,11 +87,13 @@ async function readReply(response:Response,activity:()=>void){
         }
         if(event.type==='response.incomplete')throw new ModelAnswerError('模型回复被截断');
       }
-      if(done)throw new ModelAnswerError('模型连接在返回完整结果前中断');
+      if(done){
+        if(chatStream)return {id:chatId,model:chatModel,created:chatCreated,choices:[{index:0,message:{role:'assistant',content:chatText},finish_reason:'stop'}],usage:chatUsage};
+        throw new ModelAnswerError('模型连接在返回完整结果前中断');
+      }
     }
   }finally{await reader.cancel().catch(()=>undefined);}
-}
-async function modelAttempt(url:string,init:RequestInit,phase:string,model:string,adaptive:boolean){
+}async function modelAttempt(url:string,init:RequestInit,phase:string,model:string,adaptive:boolean){
   const started = Date.now();
   const entry: RequestUsage = { phase, requestedModel: model, returnedReasoningEffort: null, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
   try {
