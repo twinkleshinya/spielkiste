@@ -106,7 +106,7 @@ function renderAiConfig(snapshot) {
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
   if (!button || !label) return;
   button.dataset.state = snapshot?.ready ? "ready" : "error";
-  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? `待测试 · ${snapshot.model}` : "需要配置";
+  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${snapshot.reasoningEffort === "max" ? "Max" : snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? `待测试 · ${snapshot.model}` : "需要配置";
   dot.title = snapshot?.error || snapshot?.baseUrl || "";
 }
 let aiDialogRevision = 0;
