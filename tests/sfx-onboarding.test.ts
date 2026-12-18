@@ -1,3 +1,7 @@
+import { requestPlan } from "../src/sfx/AstraSelector.js";
+import { withModelUsage } from "../src/sfx/ModelUsage.js";
+import { ASTRA_MODEL } from "../src/sfx/WorkflowPolicy.js";
+import { buildWorkflowReport } from "../src/sfx/WorkflowReport.js";
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -183,6 +187,49 @@ export async function testOnboardingReasoningLevelsReachEveryMediaRequest() {
       assert.equal(observed.length, 24);
       await assert.rejects(service.save({...manual, reasoningEffort:"invalid"} as unknown as AiConfigInput), /推理/);
     } finally { globalThis.fetch = previousFetch; }
+  });
+}
+
+export async function testAstraMaxRequestsAndGatewayEvidence() {
+  await isolated(async (service, root) => {
+    const original = globalThis.fetch;
+    const settings = { ...manual, model: ASTRA_MODEL, wireApi: "responses", reasoningEffort: "max" } as const;
+    const thumbnail = path.join(root, "image.jpg");
+    await fs.writeFile(thumbnail, "synthetic");
+    await service.save(settings);
+    const calls: string[] = [];
+    const fixture: typeof fetch = async (_, init) => {
+      const body = JSON.parse(String(init?.body));
+      calls.push(body.reasoning?.effort ?? body.reasoning_effort);
+      const reply = { model: ASTRA_MODEL, output_text: JSON.stringify({color:"green", effort:"max"}) };
+      if (!body.stream) return Response.json({ ...reply, ...(body.messages ? { reasoning_effort: "max" } : {}) });
+      const event = { type: "response.completed", response: { ...reply, reasoning: { effort: "max" } } };
+      return new Response(`data: ${JSON.stringify(event)}\n\n`, {headers: {"content-type":"text/event-stream"}});
+    };
+    try {
+      const test = await service.testConnection(undefined, fixture);
+      assert.equal(test.ok, true);
+      assert.equal(test.returnedReasoningEffort, null, "model-generated text is not a gateway echo");
+      await service.recordTest(test);
+      assert.equal((await service.snapshot()).ready, true);
+      globalThis.fetch = fixture;
+      await withModelUsage("astra-max", root, "analysis", async () => {
+        const provider = new CcSwitchVisionProvider();
+        await provider.analyzeFrames([{start:0,end:1,thumbnail}], "synthetic");
+        await requestPlan("synthetic", "max");
+        await service.save({...settings, wireApi:"chat_completions", reasoningEffort:"high"});
+        await requestPlan("synthetic", "max", undefined, "astra-mix");
+      });
+      assert.deepEqual(calls, ["max","max","max","max"]);
+      const usage = JSON.parse(await fs.readFile(path.join(root,"usage-report.json"),"utf8"));
+      const report = buildWorkflowReport(fixtureRun(root), usage);
+      assert.deepEqual(report.usage?.models?.map(m=>[m.phase,m.requestedEffort,m.returnedEffort]), [
+        ["video-timing","max","max"],["anonymous-selection","max","max"],["astra-mix","max","max"]
+      ]);
+      globalThis.fetch = async () => Response.json({model:ASTRA_MODEL, reasoning:{effort:"high"}, output_text:'{"color":"green"}'});
+      assert.equal((await service.testConnection(settings)).ok, false, "a downgraded probe must not certify Max");
+      await assert.rejects(requestPlan("synthetic","max"),/max.*high/);
+    } finally { globalThis.fetch = original; }
   });
 }
 
