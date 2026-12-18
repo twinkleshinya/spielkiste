@@ -72,9 +72,6 @@ export async function testAiConfigApi() {
     assert.equal(savedBody.ready, false);
     assert.equal(savedBody.model, "gemini-test");
     assert.equal((savedBody as any).reasoningEffort, "xhigh");
-    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
-    assert.equal(maxSaved.status, 200);
-    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
     assert.equal(savedBody.baseUrl, gateway.base + "/v1");
     assert.equal(savedBody.hasBearer, true);
     assert.equal(savedBody.bearer, undefined);
@@ -85,6 +82,9 @@ export async function testAiConfigApi() {
     assert.equal((await tested.json() as { ok: boolean }).ok, true);
     const reopened = await fetch(app.base + "/api/sfx/ai-config");
     assert.equal((await reopened.json() as { ready: boolean }).ready, true);
+    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
+    assert.equal(maxSaved.status, 200);
+    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
 
     const expectedAi = {model:"gpt-6.3-astra", reasoningEffort:"xhigh"};
     const request = {workflowPreset:"reference-v6", videoPath:video, libraryPath:root, expectedAi};
