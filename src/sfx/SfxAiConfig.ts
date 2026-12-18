@@ -4,7 +4,7 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import {modelGatewayError} from './ModelGatewayError.js';
 
-export type AiReasoningEffort = "high" | "xhigh";
+export type AiReasoningEffort = "high" | "xhigh" | "max";
 export type AiWireApi = "responses" | "chat_completions";
 export type AiConfigSource = "env" | "user" | "discovered" | "manual" | "disabled" | "missing";
 
@@ -365,6 +365,6 @@ function safeError(error: unknown): string {
 
 function normalizeReasoning(value: string | undefined): AiReasoningEffort {
   if (!value) return "high";
-  if (value === "high" || value === "xhigh") return value;
-  throw new Error("推理强度只支持 high 或 xhigh（Extreme High）");
+  if (value === "high" || value === "xhigh" || value === "max") return value;
+  throw new Error("推理强度只支持 high、xhigh（Extreme High）或 max（Max）");
 }

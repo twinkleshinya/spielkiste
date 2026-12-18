@@ -96,7 +96,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   autoMix: z.boolean().optional(),
   selectionScope: z.enum(["selective", "full"]).optional(),
   parentRunId: z.string().optional(),
-  workflow: z.object({presetId:z.enum(["reference-v6","custom"]),version:z.string(),name:z.string(),requestedModel:z.string(),reasoningEffort:z.enum(["high","xhigh"]).optional(),operation:z.enum(["create","reselect","automix","edit","reidentify","augment","reanalyze","restore","save","save-as","render","test"]),timing:z.enum(["fresh","reused"]),selection:z.enum(["fresh","reused"]),source:z.enum(["fresh","reused"]).optional(),referenceRunId:z.string(),config:z.record(z.string(),z.unknown()),options:z.record(z.string(),z.unknown())}).optional(),
+  workflow: z.object({presetId:z.enum(["reference-v6","custom"]),version:z.string(),name:z.string(),requestedModel:z.string(),reasoningEffort:z.enum(["high","xhigh","max"]).optional(),operation:z.enum(["create","reselect","automix","edit","reidentify","augment","reanalyze","restore","save","save-as","render","test"]),timing:z.enum(["fresh","reused"]),selection:z.enum(["fresh","reused"]),source:z.enum(["fresh","reused"]).optional(),referenceRunId:z.string(),config:z.record(z.string(),z.unknown()),options:z.record(z.string(),z.unknown())}).optional(),
   originalMuted:z.boolean().optional(),
   sourceReview: z.object({model:z.string(),status:z.enum(["skipped","complete","partial","fallback"]),reviewed:z.number().int().nonnegative()}).optional(),
   mixReport: z.object({ workflow: z.string(), extendedTails: z.number(), naturalTailClips: z.number().optional(), adjustedClips: z.number(), peakConcurrency: z.number(), duckWindows: z.number(), targetLufs: z.number(), truePeakDb: z.number(), measuredLufs: z.number().nullable().optional(), measuredTruePeakDb: z.number().nullable().optional(),
@@ -115,7 +115,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
 });
 export type SfxRun = z.infer<typeof RunSchema>;
 export const ExpectedAiSchema = z.object({
-  model: z.string().trim().min(1).max(200), reasoningEffort: z.enum(["high", "xhigh"])
+  model: z.string().trim().min(1).max(200), reasoningEffort: z.enum(["high", "xhigh", "max"])
 }).optional();
 export const CreateRunSchema = z.object({...CreativeFields,
   stereoPolicy:z.enum(['strict','convert']).default('strict'),verifyNativeReaper:z.boolean().default(false),

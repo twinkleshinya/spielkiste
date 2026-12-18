@@ -73,7 +73,7 @@ async function modelAttempt(url:string,init:RequestInit,phase:string,model:strin
     if(typeof init.body==='string')entry.requestBytes=Buffer.byteLength(init.body);
     const request = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
     const effort = request?.reasoning?.effort || request?.reasoning_effort;
-    if (effort === "high" || effort === "xhigh") entry.reasoningEffort = effort;
+    if (effort === "high" || effort === "xhigh" || effort === "max") entry.reasoningEffort = effort;
   } catch { /* Usage recording must never prevent a model request. */ }
   try {
     // A silent connection can stay established after an upstream failure. Only
