@@ -37,6 +37,7 @@ export const SFX_REQUIRED_CAPABILITIES = [
   "reaper-name-extension",
   "library-exclusions",
   "ai-reasoning-effort",
+  "ai-max-effort-report",
   "style-research",
   "private-project-styles",
   "shared-private-style-import",

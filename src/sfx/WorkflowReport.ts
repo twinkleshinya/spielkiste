@@ -7,7 +7,7 @@ import {chargeContinuityAdvice} from "./SoundIntentReview.js";
 import {hitTime, isConfirmedHit, isTargetReactionEvent, isUncertainContact} from "./ContactOutcome.js";
 
 type Check={id:string;status:"pass"|"review"|"fail";detail:string;count?:number};
-export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?:unknown;requests?:{phase:string;requestedModel:string;returnedModel?:string;status:number|null}[]}) {
+export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?:unknown;requests?:{phase:string;requestedModel:string;returnedModel?:string;reasoningEffort?:string;returnedReasoningEffort?:string|null;status:number|null}[]}) {
   const assets=new Map(run.assets.map(a=>[a.id,a])),events=new Map(run.events.map(e=>[e.id,e]));
   const mutedEvents=run.events.filter(e=>e.muted);
   const enabled=run.placements.filter(p=>p.enabled&&!events.get(p.eventId)?.muted&&(p.category!=="music"||run.musicEnabled!==false));
@@ -97,7 +97,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     legacy:!run.workflow,baseline:run.id===SFX_WORKFLOW.referenceRunId?{reference:true,configurationReconstructed:true,note:"历史⑥版的现有报告与代码复盘，不代表重新执行新标准流程"}:undefined,
     effective:{analysisMode:run.analysisMode,timingModel:run.analysisReport?.model||null,selectionModel:run.selectionReport?.model||null,sourceModel:run.sourceReview?.model||null,reasoningEffort:run.workflow?.reasoningEffort||null,
       descriptionConstraints:run.descriptionConstraints,descriptionReview:described,style:run.style,referenceWorks:run.referenceWorks,styleProfile:run.styleProfile,styleCompatibility:run.styleCompatibility,referenceStyles:run.referenceStyles||[],libraryPath:run.libraryPath,libraryPaths:run.libraryPaths,delivery,libraryPreferences:run.libraryPreferences||[],keywordPreferences:run.keywordPreferences||[],excludedLibraryPaths:run.excludedLibraryPaths||[],excludedKeywords:run.excludedKeywords||[],originalGainDb:run.originalGainDb,originalMuted:run.originalMuted===true,musicEnabled:run.musicEnabled!==false,selectionScope:run.selectionReport?.scope||run.selectionScope||null,autoMix:run.autoMix===true,addedReverb:false,preservePitch:true,preserveSpeed:true},
-    usage:usage?{elapsedMs:usage.elapsedMs,totals:usage.totals,models:usage.requests?.map(r=>({phase:r.phase,requested:r.requestedModel,returned:r.returnedModel||null,status:r.status}))}:null,
+    usage:usage?{elapsedMs:usage.elapsedMs,totals:usage.totals,models:usage.requests?.map(r=>({phase:r.phase,requested:r.requestedModel,returned:r.returnedModel||null,requestedEffort:r.reasoningEffort??null,returnedEffort:r.returnedReasoningEffort??null,status:r.status}))}:null,
     stages:WORKFLOW_STAGES.map(s=>({...s,status:stageStatus(s.id)})),
     quality:{status:checks.some(c=>c.status==="fail")?"failed":checks.some(c=>c.status==="review")?"needs-review":"checks-passed",checks,
       subjective:run.audioOutputMode === "sfx" ? "自动检查通过不代表最终听感已验收。需试听预警、蓄力、吼叫、接触、UI、环境以及裁剪边缘。" : "自动检查通过不代表最终听感已验收。需试听预警、蓄力、吼叫、接触、UI、音乐以及裁剪边缘。"},

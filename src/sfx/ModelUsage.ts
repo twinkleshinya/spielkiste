@@ -1,5 +1,6 @@
 import {setTimeout as delay} from "node:timers/promises";
 import { Agent } from "undici";
+import { checkReportedEffort, ReasoningEffortSchema, reportedEffort, type AiReasoningEffort } from "./ReasoningEffort.js";
 import { isAstra } from "./WorkflowPolicy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -10,7 +11,7 @@ import {ModelAnswerError} from './ModelAnswer.js';
 import {gatewayErrorInfo,modelGatewayError} from './ModelGatewayError.js';
 import {enforceDataBoundary} from './DataBoundary.js';
 
-type RequestUsage = { phase: string; requestedModel: string; reasoningEffort?: string; returnedModel?: string; requestId?: string; startedAt: string; elapsedMs: number; status: number | null; inputTokens: number | null; outputTokens: number | null; cachedInputTokens: number | null;requestBytes?:number;errorCode?:string };
+type RequestUsage = { phase: string; requestedModel: string; reasoningEffort?: AiReasoningEffort; returnedReasoningEffort: string | null; returnedModel?: string; requestId?: string; startedAt: string; elapsedMs: number; status: number | null; inputTokens: number | null; outputTokens: number | null; cachedInputTokens: number | null;requestBytes?:number;errorCode?:string };
 type JobUsage = { version: number; runId: string; operation: string; startedAt: string; elapsedMs: number; success: boolean; phases: { phase: string; elapsedMs: number }[]; requests: RequestUsage[] };
 const context = new AsyncLocalStorage<JobUsage>();
 const count = (value: unknown): number | null => typeof value === "number" && Number.isFinite(value) && value >= 0 ? value : null;
@@ -68,12 +69,12 @@ async function readReply(response:Response,activity:()=>void){
 }
 async function modelAttempt(url:string,init:RequestInit,phase:string,model:string,adaptive:boolean){
   const started = Date.now();
-  const entry: RequestUsage = { phase, requestedModel: model, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
+  const entry: RequestUsage = { phase, requestedModel: model, returnedReasoningEffort: null, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
   try {
     if(typeof init.body==='string')entry.requestBytes=Buffer.byteLength(init.body);
     const request = typeof init.body === "string" ? JSON.parse(init.body) : undefined;
-    const effort = request?.reasoning?.effort || request?.reasoning_effort;
-    if (effort === "high" || effort === "xhigh" || effort === "max") entry.reasoningEffort = effort;
+    const effort = ReasoningEffortSchema.safeParse(request?.reasoning?.effort ?? request?.reasoning_effort);
+    if (effort.success) entry.reasoningEffort = effort.data;
   } catch { /* Usage recording must never prevent a model request. */ }
   try {
     // A silent connection can stay established after an upstream failure. Only
@@ -96,10 +97,12 @@ async function modelAttempt(url:string,init:RequestInit,phase:string,model:strin
     entry.requestId = response.headers.get("x-request-id") || response.headers.get("request-id") || (typeof body?.id === "string" ? body.id : undefined);
     if (typeof body?.model === "string") entry.returnedModel = body.model;
     if (response.ok && isAstra(model) && entry.returnedModel !== model) throw new Error("网关未确认所请求的 gpt-6.3-astra，已停止本次请求");
+    if (response.ok) entry.returnedReasoningEffort = reportedEffort(body);
     const usage = body?.usage || body?.usageMetadata;
     entry.inputTokens = count(usage?.input_tokens ?? usage?.prompt_tokens ?? usage?.promptTokenCount);
     entry.outputTokens = count(usage?.output_tokens ?? usage?.completion_tokens ?? usage?.candidatesTokenCount);
     entry.cachedInputTokens = count(usage?.input_tokens_details?.cached_tokens ?? usage?.prompt_tokens_details?.cached_tokens ?? usage?.cachedContentTokenCount);
+    if (entry.reasoningEffort) checkReportedEffort(entry.reasoningEffort, entry.returnedReasoningEffort);
     await taskCheckpoint();
     return { response, body };
   } finally { entry.elapsedMs = Date.now() - started; context.getStore()?.requests.push(entry); }
@@ -124,7 +127,7 @@ export async function withModelUsage(runId: string, outputDir: string, operation
         requests: report.requests.length, requestsWithUsage: known.length, requestsMissingUsage: report.requests.length - known.length,
         inputTokens: known.reduce((sum, r) => sum + r.inputTokens!, 0), outputTokens: known.reduce((sum, r) => sum + r.outputTokens!, 0),
         cachedInputTokens: report.requests.reduce((sum, r) => sum + (r.cachedInputTokens ?? 0), 0)
-      }, note: "Token来自本任务API响应；未返回usage的请求明确标缺失，不估算为零。缓存token包含在输入token口径中；不代表公司账单。复用点位及音频缓存不会重复计入旧请求。" };
+      }, note: "reasoningEffort 为请求档位，returnedReasoningEffort 为网关回报，null 表示未回报。Token来自本任务API响应；未返回usage的请求明确标缺失，不估算为零。缓存token包含在输入token口径中；不代表公司账单。复用点位及音频缓存不会重复计入旧请求。" };
       await writeJson(path.join(outputDir, "usage-history", `${report.startedAt.replace(/[:.]/g, "-")}-${randomUUID()}.json`), summary);
       await writeJson(path.join(outputDir, "usage-report.json"), summary);
     }

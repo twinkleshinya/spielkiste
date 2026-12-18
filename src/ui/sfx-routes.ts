@@ -15,6 +15,9 @@ import {LibraryPathHistory} from './LibraryPathHistory.js';
 import {listLocalFolders,searchLocalFolders} from "./LocalFolders.js";
 import {SFX_API_VERSION,SFX_REQUIRED_CAPABILITIES} from "./SfxServerCompatibility.js";
 import { AiConfigService } from "../sfx/SfxAiConfig.js";
+import { ReasoningEffortSchema } from "../sfx/ReasoningEffort.js";
+
+const AiConfigBodySchema = z.object({ mode: z.literal("ccswitch").optional(), configPath: z.string().trim().max(2000).optional(), model: z.string().trim().min(1).max(200).optional(), baseUrl: z.string().trim().max(2000).optional(), bearer: z.string().max(4000).optional(), reasoningEffort: ReasoningEffortSchema.optional(), wireApi: z.enum(["responses", "chat_completions"]).optional() });
 
 async function readJson(req: http.IncomingMessage) {
   const chunks: Buffer[] = []; let size = 0;
@@ -116,13 +119,13 @@ export async function handleSfxRequest(req: http.IncomingMessage, res: http.Serv
       const ai = new AiConfigService();
       if (req.method === "GET" && !parts[1]) { json(res, await ai.snapshot()); return true; }
       if (req.method === "POST" && parts[1] === "test") {
-        const body = z.object({ mode: z.literal("ccswitch").optional(), configPath: z.string().trim().max(2000).optional(), model: z.string().trim().min(1).max(200).optional(), baseUrl: z.string().trim().max(2000).optional(), bearer: z.string().max(4000).optional(), reasoningEffort: z.enum(["high", "xhigh", "max"]).optional(), wireApi: z.enum(["responses", "chat_completions"]).optional() }).parse(await readJson(req));
+        const body = AiConfigBodySchema.parse(await readJson(req));
         const result = await ai.testConnection(body);
         await ai.recordTest(result, body);
         json(res, result, result.ok ? 200 : 502); return true;
       }
       if (req.method === "POST" && !parts[1]) {
-        const body = z.object({ mode: z.literal("ccswitch").optional(), configPath: z.string().trim().max(2000).optional(), model: z.string().trim().min(1).max(200).optional(), baseUrl: z.string().trim().max(2000).optional(), bearer: z.string().max(4000).optional(), reasoningEffort: z.enum(["high", "xhigh", "max"]).optional(), wireApi: z.enum(["responses", "chat_completions"]).optional() }).parse(await readJson(req));
+        const body = AiConfigBodySchema.parse(await readJson(req));
         json(res, await ai.save(body)); return true;
       }
       throw new SfxError("接口不存在", 404);

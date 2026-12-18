@@ -4,7 +4,8 @@ import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
 import {modelGatewayError} from './ModelGatewayError.js';
 
-export type AiReasoningEffort = "high" | "xhigh" | "max";
+import { checkReportedEffort, ReasoningEffortSchema, reportedEffort, type AiReasoningEffort } from "./ReasoningEffort.js";
+export type { AiReasoningEffort } from "./ReasoningEffort.js";
 export type AiWireApi = "responses" | "chat_completions";
 export type AiConfigSource = "env" | "user" | "discovered" | "manual" | "disabled" | "missing";
 
@@ -52,6 +53,7 @@ export type AiConnectionResult = {
   model?: string;
   reasoningEffort?: AiReasoningEffort;
   returnedModel?: string;
+  returnedReasoningEffort?: string | null;
   capabilities?: { vision: boolean; audio: boolean };
   error?: string;
 };
@@ -190,6 +192,7 @@ export class AiConfigService {
     ] }] };
     const capabilities = { vision: false, audio: false };
     let returnedModel: string | undefined, status: number | undefined;
+    let returnedReasoningEffort: string | null = null;
     for (const probe of [
       { name: "图片分析", path: config.wireApi === "responses" ? "responses" : "chat/completions", body: imageBody, capability: "vision" as const, field: "color", expected: "green" },
       { name: "音频判断", path: "chat/completions", body: audioBody, capability: "audio" as const, field: "kind", expected: "tone" }
@@ -201,6 +204,8 @@ export class AiConfigService {
         let parsed: any;
         try { parsed = JSON.parse(await response.text()); } catch { throw new Error("网关返回的不是有效 JSON"); }
         if (!response.ok) throw new Error(safeGatewayError(parsed, response.status));
+        returnedReasoningEffort = reportedEffort(parsed);
+        checkReportedEffort(config.reasoningEffort || "high", returnedReasoningEffort);
         returnedModel = typeof parsed?.model === "string" ? parsed.model : returnedModel;
         if (isAstra(config.model) && parsed?.model !== config.model) throw new Error("网关未返回请求的 Astra 型号");
         if (!isAstra(config.model) && returnedModel && !/^gemini(?:-|$)/i.test(returnedModel)) throw new Error("网关返回的模型不是 Gemini");
@@ -210,10 +215,10 @@ export class AiConfigService {
         if (String(answer?.[probe.field]).toLowerCase() !== probe.expected) throw new Error("模型未正确识别测试媒体，请确认网关支持该模型所需的媒体输入");
         capabilities[probe.capability] = true;
       } catch (error) {
-        return { ok: false, status, elapsedMs: Date.now() - started, model: config.model, reasoningEffort: config.reasoningEffort || "high", returnedModel, capabilities, error: `${probe.name}测试失败：${safeError(error)}` };
+        return { ok: false, status, elapsedMs: Date.now() - started, model: config.model, reasoningEffort: config.reasoningEffort || "high", returnedModel, returnedReasoningEffort, capabilities, error: `${probe.name}测试失败：${safeError(error)}` };
       }
     }
-    return { ok: true, status, elapsedMs: Date.now() - started, model: config.model, reasoningEffort: config.reasoningEffort || "high", returnedModel, capabilities };
+    return { ok: true, status, elapsedMs: Date.now() - started, model: config.model, reasoningEffort: config.reasoningEffort || "high", returnedModel, returnedReasoningEffort, capabilities };
   }
 
   async recordTest(result: AiConnectionResult, input?: AiConfigInput): Promise<void> {
@@ -365,6 +370,7 @@ function safeError(error: unknown): string {
 
 function normalizeReasoning(value: string | undefined): AiReasoningEffort {
   if (!value) return "high";
-  if (value === "high" || value === "xhigh" || value === "max") return value;
+  const result = ReasoningEffortSchema.safeParse(value);
+  if (result.success) return result.data;
   throw new Error("推理强度只支持 high、xhigh（Extreme High）或 max（Max）");
 }
