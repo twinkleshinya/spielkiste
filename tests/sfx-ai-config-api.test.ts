@@ -72,6 +72,9 @@ export async function testAiConfigApi() {
     assert.equal(savedBody.ready, false);
     assert.equal(savedBody.model, "gemini-test");
     assert.equal((savedBody as any).reasoningEffort, "xhigh");
+    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
+    assert.equal(maxSaved.status, 200);
+    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
     assert.equal(savedBody.baseUrl, gateway.base + "/v1");
     assert.equal(savedBody.hasBearer, true);
     assert.equal(savedBody.bearer, undefined);

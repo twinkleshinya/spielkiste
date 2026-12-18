@@ -61,6 +61,7 @@ export async function testAiConfigModelSwitchPersistsAndReopens() {
   assert.match(html, /<option\b[^>]*value="gemini-4-hydrogen"/);
   assert.match(html, /id="ai-config-reasoning"/);
   assert.match(html, /value="xhigh">Extreme High/);
+  assert.match(html, /value="max">Max/);
   const elements = new Map<string, any>();
   const $ = (id: string): any => {
     if (!elements.has(id)) elements.set(id, { value: "", textContent: "", className: "", dataset: {}, disabled: false, hidden: false, showModal() {}, close() {} });

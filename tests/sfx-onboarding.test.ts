@@ -164,7 +164,7 @@ export async function testOnboardingReasoningLevelsReachEveryMediaRequest() {
     globalThis.fetch = fakeFetch;
     try {
       for (const model of ["gemini-4-argon", "gemini-4-hydrogen"]) {
-        for (const reasoningEffort of ["high", "xhigh"] as const) {
+        for (const reasoningEffort of ["high", "xhigh", "max"] as const) {
           expected = reasoningEffort;
           await service.save({...manual, model, reasoningEffort} as AiConfigInput);
           assert.equal((await new AiConfigService().snapshot() as any).reasoningEffort, reasoningEffort);
@@ -180,7 +180,7 @@ export async function testOnboardingReasoningLevelsReachEveryMediaRequest() {
           await new CcSwitchVisionProvider().analyzeFrames([{start:0,end:1,thumbnail}], "fixture");
         }
       }
-      assert.equal(observed.length, 16);
+      assert.equal(observed.length, 24);
       await assert.rejects(service.save({...manual, reasoningEffort:"invalid"} as unknown as AiConfigInput), /推理/);
     } finally { globalThis.fetch = previousFetch; }
   });
