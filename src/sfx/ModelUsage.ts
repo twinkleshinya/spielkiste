@@ -66,7 +66,7 @@ async function readReply(response:Response,activity:()=>void){
         const text=part.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
         if(!text||text==='[DONE]')continue;
         let event;try{event=JSON.parse(text);}catch{throw new ModelAnswerError('网关返回不完整的事件');}
-        if(event.type&&event.type!=='ping')activity();
+        if(event.type!=='ping')activity();
         if(Array.isArray(event.choices)){
           chatStream=true;
           chatId ||= typeof event.id==='string'?event.id:undefined;
