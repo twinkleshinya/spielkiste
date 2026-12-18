@@ -128,7 +128,7 @@
         <label>CC Switch 配置文件路径（可留空，自动发现）<input id="ai-config-path" placeholder="例如 C:\Users\你\.codex\config.toml"></label>
         <label>分析模型<select id="ai-config-model-select"><option value="gpt-6.3-astra">gpt-6.3-astra</option><option value="gemini-4-argon">gemini-4-argon</option><option value="gemini-4-hydrogen">gemini-4-hydrogen</option><option value="custom">其他 Gemini 模型</option></select></label>
         <label>推理强度<select id="ai-config-reasoning"><option value="high">High</option><option value="xhigh">Extreme High</option><option value="max">Max</option></select></label>
-        <p id="ai-config-reasoning-note" class="muted">High 为默认档。Extreme High 按 xhigh 请求，Max 按 max 请求；支持情况以网关实测为准，失败时不会自动降档。</p>
+        <p id="ai-config-reasoning-note" class="muted">新安装默认选 High。Max 可能需要更长时间。切换后请保存并测试，失败时不会自动降档。</p>
         <label id="ai-config-custom-model" hidden>其他 Gemini 模型名称<input id="ai-config-model" value="gpt-6.3-astra" placeholder="填写网关提供的准确型号"></label>
         <p class="subtle">选择模型后点“保存并测试”，后续新生成统一使用该模型。切换模型不会修改已有视频；生成结果会记录实际使用的模型，方便对比。</p>
         <details id="ai-config-manual"><summary>手动填写网关（无需安装 CC Switch）</summary><div class="ai-config-manual"><label>网关 Base URL（API 地址，通常以 /v1 结尾）<input id="ai-config-base-url" placeholder="填写管理员提供的 API Base URL，不是登录网页"></label><label>Bearer / API Key（只保存在本机）<input id="ai-config-bearer" type="password" autocomplete="off" placeholder="已保存时留空沿用；切换地址请重新填写"></label><label>图片接口类型<select id="ai-config-wire-api"><option value="responses">Responses</option><option value="chat_completions">Chat Completions</option></select></label><p class="subtle">Astra 按画面、通用名称标签和匿名声学特征选材，音频文件和原始文件名留在本机。Gemini 模式需支持图片和音频，普通项目会提交候选片段。地址、模型名及接口类型由网关管理员提供。</p></div></details>

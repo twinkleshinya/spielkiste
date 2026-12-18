@@ -121,6 +121,15 @@ export async function testAiConfigModelSwitchPersistsAndReopens() {
   await context.checkGenerationModel(request);
   assert.equal(request.expectedAi.model, "gpt-6.3-astra");
   assert.equal(request.expectedAi.reasoningEffort, "xhigh");
+  $("ai-config-reasoning").value = "max";
+  $("ai-config-reasoning").onchange();
+  await $("ai-config-form").onsubmit({ preventDefault() {} });
+  assert.match($("ai-config-message").textContent, /请求 Max，网关未回报档位/);
+  await $("ai-config-open").onclick();
+  assert.equal($("ai-config-reasoning").value, "max");
+  assert.match($("ai-config-status").textContent, /astra · Max/);
+  await context.checkGenerationModel(request);
+  assert.equal(request.expectedAi.reasoningEffort, "max");
   saved = { ...saved, model: "gemini-4-argon" };
   await assert.rejects(context.checkGenerationModel({}), /AI 设置已变化/);
   await $("ai-config-open").onclick();

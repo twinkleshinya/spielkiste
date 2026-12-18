@@ -105,9 +105,11 @@ export async function testAiConfigApi() {
     assert.equal(healthBody.ai.ready, true);
     assert.equal(healthBody.readyForGeneration, true);
     assert.equal(isCurrentSfxHealth(healthBody), true);
-    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
+    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gpt-6.3-astra", bearer: "api-secret", reasoningEffort:"max" });
     assert.equal(maxSaved.status, 200);
-    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
+    const maxProfile = await maxSaved.json() as any;
+    assert.equal(maxProfile.reasoningEffort, "max");
+    assert.equal(maxProfile.ready, false, "another profile cannot certify Max");
   } finally {
     await app.close(); await gateway.close();
     for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }

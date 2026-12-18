@@ -106,8 +106,11 @@ function renderAiConfig(snapshot) {
   const button = $("ai-config-open"), dot = $("ai-config-dot"), label = $("ai-config-status");
   if (!button || !label) return;
   button.dataset.state = snapshot?.ready ? "ready" : "error";
-  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${snapshot.reasoningEffort === "max" ? "Max" : snapshot.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? `待测试 · ${snapshot.model}` : "需要配置";
+  label.textContent = snapshot?.ready ? `已连接 · 下次生成 ${snapshot.model} · ${effortLabel(snapshot.reasoningEffort)}` : snapshot?.source === "disabled" ? "已关闭" : snapshot?.configured ? `待测试 · ${snapshot.model}` : "需要配置";
   dot.title = snapshot?.error || snapshot?.baseUrl || "";
+}
+function effortLabel(value) {
+  return value === "max" ? "Max" : value === "xhigh" ? "Extreme High" : value === "high" || !value ? "High" : value;
 }
 let aiDialogRevision = 0;
 function modelChoice(snapshot) {
@@ -121,7 +124,7 @@ async function checkGenerationModel(input) {
   const current = await api("/api/sfx/ai-config");
   renderAiConfig(current);
   if (!sameChoice(expected, modelChoice(current))) {
-    throw new Error(`AI 设置已变化，页面原选 ${expected?.model || "未配置"}，当前为 ${current.model || "未配置"}。已停止提交，请打开 AI 连接确认后再生成。`);
+    throw new Error(`AI 设置已变化，页面原选 ${expected?.model || "未配置"} / ${effortLabel(expected?.reasoningEffort)}，当前为 ${current.model || "未配置"} / ${effortLabel(current.reasoningEffort)}。已停止提交，请打开 AI 连接确认后再生成。`);
   }
   if (expected) input.expectedAi = expected;
 }
@@ -169,7 +172,8 @@ async function testAiConfigFromDialog(save = false) {
     if (result.model !== input.model) throw new Error(`测试型号与所选的 ${input.model} 不一致。`);
     await loadAiConfig();
     if (save && (!aiConfig?.ready || !sameChoice(input, aiConfig))) throw new Error(`当前配置与测试结果不一致，请重新确认 ${input.model} 和推理强度。`);
-    message.textContent = `${save ? `已保存，下次生成使用 ${input.model}。` : "仅测试，未保存。"}${result.model === "gpt-6.3-astra" ? "画面测试通过，素材按匿名特征选取" : "图片与音频测试通过"} · ${result.returnedModel || result.model} · ${(result.elapsedMs / 1000).toFixed(1)} 秒${save ? "" : "；请点“保存并测试”后用于生成"}`;
+    const effortStatus = result.returnedReasoningEffort ? `网关回报 ${effortLabel(result.returnedReasoningEffort)}` : "网关未回报档位";
+    message.textContent = `${save ? `已保存，下次生成使用 ${input.model}。` : "仅测试，未保存。"}${result.model === "gpt-6.3-astra" ? "画面测试通过，素材按匿名特征选取" : "图片与音频测试通过"} · ${result.returnedModel || result.model} · 请求 ${effortLabel(input.reasoningEffort)}，${effortStatus} · ${(result.elapsedMs / 1000).toFixed(1)} 秒${save ? "" : "；请点“保存并测试”后用于生成"}`;
     status(save ? "AI 配置已保存，连接测试通过。" : "测试通过，请保存配置后开始生成。");
   } catch (error) { message.className = "ai-config-message error"; message.textContent = `${save ? "保存或测试" : "连接测试"}失败：${error.message}`; }
   finally { $("ai-config-bearer").value = ""; controls.forEach(id => { $(id).disabled = false; }); }
@@ -222,7 +226,12 @@ async function renderWorkflowReport() {
     const report=await api(`/api/sfx/runs/${id}/export/workflow`);if(run?.id!==id)return;
     const names={complete:"完成",reused:"复用",partial:"部分完成",fallback:"规则回退",skipped:"无需执行",missing:"缺少依据",pending:"待生成"};
     $("workflow-run-title").textContent=`${report.profile?.name||"历史版本流程复盘"} · ${report.runStatus==="failed"?"生成失败":{"checks-passed":"自动检查通过，待试听","needs-review":"有项目待复核",failed:"发现需要修正的问题"}[report.quality.status]}`;
-    $("workflow-run-note").textContent=report.legacy?"依据历史版本现存报告只读复盘；不代表已重新执行标准流程。":`配置 v${report.profile.version} · ${report.effective.timingModel||"点位模型未完成"}${report.effective.reasoningEffort ? ` / ${report.effective.reasoningEffort === "max" ? "Max" : report.effective.reasoningEffort === "xhigh" ? "Extreme High" : "High"}` : ""} · ${report.effective.addedReverb?"额外混响开启":"无额外混响"} · ${report.effective.originalMuted?"原视频数字静音":`原视频 ${report.effective.originalGainDb} dB`}`;
+    $("workflow-run-note").textContent=report.legacy?"依据历史版本现存报告只读复盘；不代表已重新执行标准流程。":`配置 v${report.profile.version} · ${report.effective.timingModel||"点位模型未完成"}${report.effective.reasoningEffort ? ` / ${effortLabel(report.effective.reasoningEffort)}` : ""} · ${report.effective.addedReverb?"额外混响开启":"无额外混响"} · ${report.effective.originalMuted?"原视频数字静音":`原视频 ${report.effective.originalGainDb} dB`}`;
+    const effortRequests = (report.usage?.models || []).filter(m=>m.requestedEffort && m.status >= 200 && m.status < 300);
+    if (effortRequests.length) {
+      const returned = [...new Set(effortRequests.map(m=>m.returnedEffort ? effortLabel(m.returnedEffort) : "未回报"))];
+      $("workflow-run-note").textContent += ` · 网关档位${returned.length === 1 && returned[0] === "未回报" ? "未回报" : `回报 ${returned.join("、")}`}`;
+    }
     if(report.runStatus==="failed")$("workflow-run-note").textContent=`生成失败：${report.error||report.progress||"任务未完成"}`;
     const stages=$("workflow-run-stages");stages.replaceChildren();
     for(const s of report.stages){const li=text("li",`${s.name}：${names[s.status]||s.status}`);li.dataset.state=s.status;li.title=s.detail;stages.append(li);}

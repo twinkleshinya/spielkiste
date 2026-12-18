@@ -91,7 +91,8 @@ export async function testIndependentScore(){
     for(const event of events)planEventCandidates(event,index);
     assert.equal(events.at(-1)!.candidates[0].assetId,'2');
     assert.ok(!events.at(-1)!.candidates.some(c=>c.assetId==='3'));
-    const report=await selectAstra(events,index,{outputDir:temp,cacheDir:temp,progress:()=>{}},'high',async prompt=>{
+    const report=await selectAstra(events,index,{outputDir:temp,cacheDir:temp,progress:()=>{}},'max',async (prompt,effort)=>{
+      assert.equal(effort,'max');
       assert.doesNotMatch(prompt,/private_folder|private_tag|shield_impact_crunch/);
       return {picks:events.map((_,task)=>({task,pick:task===3?1:0,trimDb:0}))};
     });
@@ -137,9 +138,10 @@ export async function testIndependentScore(){
     assert.ok(background.gainDb<=scored.gainDb-8,'测量后的随动拟音也要让位');
     assert.ok(duckFilter(background,ambientMix.ducks),'普通随动不能绕过主击避让');
     assert.equal(background.scoreLevel,undefined,'后续模型复核不能把普通细节推回前景');
-    const job={events:[drag],autoMix:true,workflow:{requestedModel:'gpt-6.3-astra'},warnings:[]} as unknown as SfxRun;
+    const job={events:[drag],autoMix:true,workflow:{requestedModel:'gpt-6.3-astra',reasoningEffort:'max'},warnings:[]} as unknown as SfxRun;
     const initial=scored.gainDb;
-    const review=await reviewAstraMix(job,[scored,{...scored,locked:true},{...scored,enabled:false}],meters,[-25],async message=>{
+    const review=await reviewAstraMix(job,[scored,{...scored,locked:true},{...scored,enabled:false}],meters,[-25],async (message,effort)=>{
+      assert.equal(effort,'max');
       assert.doesNotMatch(message,/private_actor|private_tag|metal_armor_scrape/);
       return {moves:[[0,4]]};
     });
