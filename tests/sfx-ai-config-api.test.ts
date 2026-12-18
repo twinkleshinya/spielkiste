@@ -99,15 +99,15 @@ export async function testAiConfigApi() {
       assert.match((await reply.json() as any).error,/AI 设置已变化/);
     }
     assert.equal((await service.store.list()).length,1,"rejected requests must not create projects");
-    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
-    assert.equal(maxSaved.status, 200);
-    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
     const health = await fetch(app.base + "/api/sfx/health");
     assert.equal(health.status, 200);
     const healthBody = await health.json() as { ai: { ready: boolean }; readyForGeneration: boolean };
     assert.equal(healthBody.ai.ready, true);
     assert.equal(healthBody.readyForGeneration, true);
     assert.equal(isCurrentSfxHealth(healthBody), true);
+    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
+    assert.equal(maxSaved.status, 200);
+    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
   } finally {
     await app.close(); await gateway.close();
     for (const [key, value] of previous) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
