@@ -82,9 +82,6 @@ export async function testAiConfigApi() {
     assert.equal((await tested.json() as { ok: boolean }).ok, true);
     const reopened = await fetch(app.base + "/api/sfx/ai-config");
     assert.equal((await reopened.json() as { ready: boolean }).ready, true);
-    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
-    assert.equal(maxSaved.status, 200);
-    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
 
     const expectedAi = {model:"gpt-6.3-astra", reasoningEffort:"xhigh"};
     const request = {workflowPreset:"reference-v6", videoPath:video, libraryPath:root, expectedAi};
@@ -102,6 +99,9 @@ export async function testAiConfigApi() {
       assert.match((await reply.json() as any).error,/AI 设置已变化/);
     }
     assert.equal((await service.store.list()).length,1,"rejected requests must not create projects");
+    const maxSaved = await post("/api/sfx/ai-config", { baseUrl: gateway.base + "/v1", model: "gemini-test", bearer: "api-secret", reasoningEffort:"max" });
+    assert.equal(maxSaved.status, 200);
+    assert.equal((await maxSaved.json() as any).reasoningEffort, "max");
     const health = await fetch(app.base + "/api/sfx/health");
     assert.equal(health.status, 200);
     const healthBody = await health.json() as { ai: { ready: boolean }; readyForGeneration: boolean };
