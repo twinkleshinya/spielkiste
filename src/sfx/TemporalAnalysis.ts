@@ -197,7 +197,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, adaptive?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
   const independent=adaptive&&options.audioOutputMode!=='music';
-  let overviewFrames = adaptive?spreadFrames(frames,independent?Math.min(48,Math.max(18,Math.ceil(duration*5))):SFX_WORKFLOW.timing.astraOverviewFrames):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
+  let overviewFrames = adaptive?spreadFrames(frames,independent?Math.min(SFX_WORKFLOW.timing.astraWholeFrames,Math.max(18,Math.ceil(duration*3))):SFX_WORKFLOW.timing.astraOverviewFrames):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
   progress(options.musicEnabled === false? "AI 1/4：理解完整视频、角色和声音事件" : "AI 1/4：理解完整视频、角色和背景音乐结构");
   const priorOverview=(await adaptive?.previousPlan())?.find(s=>s.stage==='1/4 全片理解'&&s.status==='完成');
@@ -206,7 +206,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   const descriptionConstraints=adaptive&&(options.videoDescription?.trim()||options.soundRequirements?.trim())
     ?await adaptive.run('描述要求提取',overviewFrames,extract):await extract(overviewFrames);
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
-  const overviewPrompt = () => `你是游戏视频声音导演，先理解完整视频 ${duration} 秒。${guardrails}
+  const overviewPrompt = (span:Span={start:0,end:duration}) => `你是游戏视频声音导演，先理解完整视频 ${duration} 秒。当前请求只提供时间范围 [${span.start},${span.end}) 的均匀画面；只输出这个范围内能够由画面支持的环境氛围和背景音乐结构，角色、持物和动作提纲写入 context 供后续窗口核对。${guardrails}
 返回JSON {"context":"中文简述角色、场景、武器材质与战斗节奏，角色只确认外形不猜游戏专名","focusRegions":[{"actor":"boss","x":0.1,"y":0.2,"width":0.5,"height":0.5,"reason":"需要放大复查的头口或武器动作"}],"events":[${eventShape}]}。focusRegions最多2个，坐标是原图归一化0..1，覆盖该角色在全片中的移动范围，排除字幕HUD；清晰近景可空数组。
 ${independent?'先从开头、收尾及清晰姿态辨别同一角色各侧不同物体。额外返回objects数组，每项含actor、side、object、shape（实体轮廓和颜色）、at（看清的绝对秒）。区分固定防具、披风、持物和光效。每次独立追踪实际运动的实体和另一侧是否留在身后，不把相似特效当成同一动作。请在context中按时间顺序简短写出全片动作设计提纲，逐次核对角色、武器、攻击方式、横竖预警亮线、冲刺、命中与受击、落地、起身与复位，指出各次力度、最强点和需要统一的声音标识。只写真实可见的动作，区分预警闪线与实际挥动。后续将按此核对完整的声音设计。':''}本轮events只给环境氛围${options.musicEnabled !== false ? "和背景音乐结构" : "，不要音乐"}，不要把具体动作列入events。
 ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到原声：给出进入enter、增强build、高潮climax、收束release、退出exit的实际区间，额外字段musicStage及intensity(0..1)，category=music、type=music_cue、query='music boss battle tension orchestral'等本地音乐文件名词；按画面节奏选择合理阶段，无需硬凑5种，区间连续、顺序明确、最多8段、不重叠。结束前安排淡出；不将每次攻击都切成一首新曲。` : ""}`;
@@ -220,11 +220,35 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     });
   };
   const fullSpan={start:0,end:duration};
-  const overview=adaptive?await adaptive.run('1/4 全片理解',overviewFrames,async images=>{
-    const {raw}=await checked(images,overviewPrompt(),fullSpan,1/fps);
-    overviewFrames=images;
-    return raw;
-  }):await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
+  let overview:unknown;
+  if(adaptive && overviewFrames.length>12){
+    // Two overlapping overview requests preserve full-clip coverage while
+    // avoiding one oversized Astra request that can sit on the gateway for
+    // many minutes. The resulting context and ambience/music intervals are
+    // merged before the independent score windows start.
+    const midpoint=round(duration/2);
+    const parts=[
+      {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),12)},
+      {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),12)}
+    ];
+    const results=await Promise.all(parts.map(part=>adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,async images=>{
+      const {raw}=await checked(images,overviewPrompt(part),{start:part.start,end:part.end},1/fps);
+      return raw;
+    })));
+    const contexts=results.map(value=>typeof (value as any)?.context==='string'?(value as any).context:'').filter(Boolean);
+    const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
+    const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
+    const objects=results.flatMap(value=>Array.isArray((value as any)?.objects)?(value as any).objects:[]);
+    overview={context:contexts.join('\n'),focusRegions:regions,events,objects};
+    overviewFrames=parts.flatMap(part=>part.images);
+    await writeJson(path.join(outputDir,'analysis-overview-parts.json'),{parts:parts.map(({start,end,images})=>({start,end,frames:images.length})),results});
+  }else if(adaptive){
+    overview=await adaptive.run('1/4 全片理解',overviewFrames,async images=>{
+      const checkedResult=await checked(images,overviewPrompt(),fullSpan,1/fps);
+      overviewFrames=images;
+      return checkedResult.raw;
+    });
+  }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
   await writeJson(path.join(outputDir, "analysis-overview.json"), overview);
   const initial = parseEvents(overview,duration,adaptive?Math.max(1/fps,duration/overviewFrames.length):1/fps);
   let overviewEvents = initial.filter(e => e.category === "ambience" || options.musicEnabled !== false && e.category === "music");
@@ -441,4 +465,6 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
+
+
 

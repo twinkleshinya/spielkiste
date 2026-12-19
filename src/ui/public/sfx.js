@@ -908,6 +908,7 @@ $("analyze").onclick = guard(async () => {
   setBusy(true);
   try {
     await checkGenerationModel(input);
+    rememberLibrarySettings();
     const result = await api("/api/sfx/runs", input); localStorage.setItem("sfx-last-input", JSON.stringify(input));
     selectedId = null; reconfigureFailedRun = false; await poll(result.runId, true);
     if(result.reused)status("已打开相同条件下的已有版本；点位、素材、剪辑和混音保持原样。");
@@ -1212,6 +1213,7 @@ if(initialId) {
 }else resetToNewProject();
 await historyLoad;
 await loadAiConfig();
+
 
 
 

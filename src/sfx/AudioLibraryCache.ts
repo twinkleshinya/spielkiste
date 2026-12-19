@@ -21,7 +21,7 @@ export class AudioLibraryCache {
     const queue=[root], snapshot:Record<string,number>=Object.create(null);
     for(let n=0;n<queue.length;){
       signal?.throwIfAborted();
-      const batch=queue.slice(n,n+12);n+=batch.length;
+      const batch=queue.slice(n,n+32);n+=batch.length;
       await Promise.all(batch.map(async directory=>{
         try{
           snapshot[directory]=(await fs.stat(directory)).mtimeMs;
@@ -37,9 +37,9 @@ export class AudioLibraryCache {
       const previous=JSON.parse(await fs.readFile(this.file(root)+'.dirs','utf8')) as Record<string,number>;
       if(!Object.hasOwn(previous,root))return true;
       const entries=Object.entries(previous);
-      for(let n=0;n<entries.length;n+=16){
+      for(let n=0;n<entries.length;n+=32){
         signal?.throwIfAborted();
-        const changes=await Promise.all(entries.slice(n,n+16).map(async ([dir,stamp])=>(await fs.stat(dir)).mtimeMs!==stamp));
+        const changes=await Promise.all(entries.slice(n,n+32).map(async ([dir,stamp])=>{ try { return (await fs.stat(dir)).mtimeMs!==stamp; } catch { return true; } }));
         if(changes.some(Boolean))return true;
       }
       return false;
@@ -90,7 +90,7 @@ export class AudioLibraryCache {
             const snapshot=options.checkChanges||options.refresh?await this.directories(directory,controller.signal):undefined;
             const index=await this.scan(directory,previous,count=>{lastProgress=Date.now();for(const listener of current.listeners)listener(count);},controller.signal);
             controller.signal.throwIfAborted();
-            const raw={version:1,root:index.root,generatedAt:index.generatedAt,assets:index.assets,warnings:index.warnings};
+            const raw={version:1,root:index.root,generatedAt:index.generatedAt,assets:index.assets,warnings:index.warnings,files:index.assets.length};
             await fs.mkdir(this.root,{recursive:true});await fs.writeFile(temporary,JSON.stringify(raw));
             controller.signal.throwIfAborted();await fs.rename(temporary,this.file(directory));
             if(snapshot)await fs.writeFile(this.file(directory)+'.dirs',JSON.stringify(snapshot));
@@ -121,3 +121,10 @@ export class AudioLibraryCache {
     }
   }
 }
+
+
+
+
+
+
+

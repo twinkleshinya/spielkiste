@@ -357,7 +357,11 @@ export class SfxService {
       let lastProgress=0;
       const scan=async(directory:string)=>{
         await taskCheckpoint();
-        const result=await this.libraryCache.get(directory,{checkChanges:true,signal:taskSignal(controller.signal),progress:count=>{
+        // Normal generation reuses the last successful local index. The explicit
+        // “更新素材库索引” action performs the incremental change check; this
+        // keeps generation fast on large or shared libraries without changing
+        // Astra analysis or selection.
+        const result=await this.libraryCache.get(directory,{checkChanges:false,signal:taskSignal(controller.signal),progress:count=>{
           if(Date.now()-lastProgress>300){lastProgress=Date.now();run.progress=`正在核对素材库索引：${directory} · 已扫描 ${count.toLocaleString()} 个音频`;}
         },waiting:minutes=>{run.progress=`仍在扫描：${directory} · ${minutes} 分钟未收到新文件，扫描继续；可检查共享盘连接`;}});
         run.progress=result.source==="cache"?`使用已保存索引：${result.index.assets.length.toLocaleString()} 个音频 · ${result.index.generatedAt}`:`素材库索引已保存：${result.index.assets.length.toLocaleString()} 个音频`;
@@ -1460,3 +1464,5 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
+

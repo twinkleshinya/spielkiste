@@ -53,24 +53,40 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
 
 /** The first pass describes the whole clip. Return an executable score, not unrelated per-frame labels. */
 export async function directSequence(frames:Scene[],context:string,brief:string,duration:number,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
-  const groups:SoundEvent[][]=[];
-  const previousPlan=await adaptive.previousPlan();
-  const read=async(start:number,end:number,attempt=0):Promise<void>=>{
+  /*
+   * Keep the independent Astra score intact while bounding each gateway
+   * request.  A single 12-second contact sheet can make the CC Switch gateway
+   * hold one request for many minutes.  Two overlapping six-second score
+   * windows carry the same whole-clip outline, use denser local frames, and
+   * are independent once the overview has established the actors and objects.
+   * The results are merged and audited in the next stage, so this changes the
+   * transport shape rather than the sound-design rules or required evidence.
+   */
+  const windowSeconds=Math.min(timing.astraWindowSeconds,6);
+  const windows:Array<{start:number;end:number}>=[];
+  for(let start=0;start<duration;start+=windowSeconds){
+    const end=round(Math.min(duration,start+windowSeconds));
+    windows.push({start:round(start),end});
+    if(end>=duration)break;
+  }
+  let scoreNumber=0;
+  const read=async(window:{start:number;end:number}):Promise<SoundEvent[]>=>{
+    const {start,end}=window;
     const source=frames.filter(f=>f.start>=Math.max(0,start-timing.astraOverlapSeconds)&&f.start<end+timing.astraOverlapSeconds);
-    const images=spreadFrames(source,timing.astraWholeFrames);
-    const previous=groups.flat().filter(e=>e.end>=start-1.5||e.direction?.motif).slice(-10).map(e=>[e.start,e.actor,e.type,e.description,e.query,e.direction?.db,e.direction?.motif]);
-    const question=`${prompt}\n全片结构（仅供核对）${context}。前段已编排${JSON.stringify(previous)}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。${brief}`;
-    const midpoint=round((start+end)/2);
-    const split=async(next:number)=>{await read(start,midpoint,next);await read(midpoint,end,next);};
-    if(attempt<2&&previousPlan.some(step=>step.stage===`2/4 独立声音编排 ${start}–${midpoint} 秒`))return split(attempt+1);
-    await adaptive.run(`2/4 独立声音编排 ${start}–${end} 秒`,images,async batch=>{
-      const result=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,start,end,duration,(end-start)/batch.length)}));
-      await writeJson(path.join(outputDir,`analysis-score-${groups.length+1}.json`),{start,end,result:result.raw});
-      groups.push(result.events);
-    },{preserveDensity:true,split},attempt);
+    const images=spreadFrames(source,Math.min(timing.astraWholeFrames,Math.max(18,Math.ceil((end-start)*3))));
+    const question=`${prompt}\n全片结构（仅供核对）${context}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。窗口前后各保留少量画面用于判断连续动作。${brief}`;
+    const result=await adaptive.run(`2/4 独立声音编排 ${start}–${end} 秒`,images,async batch=>{
+      const verified=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,start,end,duration,(end-start)/batch.length)}));
+      const number=++scoreNumber;
+      await writeJson(path.join(outputDir,`analysis-score-${number}.json`),{start,end,result:verified.raw});
+      return verified.events;
+    },{preserveDensity:true});
+    return result;
   };
-  for(let start=0;start<duration;start+=timing.astraWindowSeconds)await read(start,Math.min(duration,start+timing.astraWindowSeconds));
-  return groups;
+  // Run independent windows together.  The model still receives the same
+  // full-clip outline; only the request payload is split for gateway latency.
+  const results=await Promise.all(windows.map(read));
+  return results;
 }
 
 /** Audit the sequence together, using absolute times. Only explicit, evidenced corrections can modify a cue. */

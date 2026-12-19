@@ -9,7 +9,8 @@ export type FfmpegFallbackInvocation = FfmpegProcessInvocation & { windowsHide: 
 const fallbackModeByCommand = new Map<string, number>();
 
 function windowsCandidates(): string[] {
-  const candidates = [process.env.FFMPEG_PATH?.trim()];
+  const localBin = path.resolve(process.cwd(), '.output', 'ffmpeg-bin', 'ffmpeg.exe');
+  const candidates = [process.env.FFMPEG_PATH?.trim(), localBin];
   const wingetRoot = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Packages");
   try {
     for (const packageName of fs.readdirSync(wingetRoot).filter(name => /^Gyan\.FFmpeg[_\.]/i.test(name))) {
@@ -83,7 +84,7 @@ export async function runFfmpeg(args: string[], options?: Options): Promise<{ st
   await taskCheckpoint();
   const invocation = ffmpegInvocation(args);
   const baseOptions = { ...options, cancelSignal:taskSignal(options?.cancelSignal), encoding: "utf8" as const };
-  const run = async (command: string, commandArgs: string[], windowsHide: boolean) => {await taskCheckpoint();const result=await localMediaWork.run(()=>execa(command, commandArgs, { ...baseOptions, windowsHide }),baseOptions.cancelSignal);await taskCheckpoint();return result;};
+  const run = async (command: string, commandArgs: string[], windowsHide: boolean) => {await taskCheckpoint();const result=await localMediaWork.run(()=>execa(command, commandArgs, { ...baseOptions, windowsHide, reject:false }),baseOptions.cancelSignal);if((result as any).failed){throw (result as any).originalMessage ? Object.assign(new Error((result as any).originalMessage),{code:(result as any).code,errno:(result as any).errno}) : new Error(`FFmpeg exit ${(result as any).exitCode}`);}await taskCheckpoint();return result;};
   const knownFallback = fallbackModeByCommand.get(invocation.command);
   if (knownFallback !== undefined) {
     const fallback = ffmpegFallbackInvocations(invocation)[knownFallback];
@@ -110,3 +111,4 @@ export async function runFfmpeg(args: string[], options?: Options): Promise<{ st
       throw lastError;
     }) as Promise<{ stdout: string; stderr: string }>;
 }
+
