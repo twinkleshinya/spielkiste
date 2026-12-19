@@ -207,48 +207,38 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     ?await adaptive.run('描述要求提取',overviewFrames,extract):await extract(overviewFrames);
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
    const overviewPrompt = (span:Span={start:0,end:duration}) => `你是游戏视频声音导演，只做全片结构提纲，不做逐点配音。当前画面范围 [${span.start},${span.end})，请用最短中文概括角色、场景、持物、材质、动作顺序和强弱变化，context最多120个中文字符。不要逐帧解释，不要列具体动作事件，不要输出证据长文；后续动作点位会由独立窗口和接触复核完成。只返回一个完整JSON对象：{"context":"简短提纲","focusRegions":[],"objects":[],"events":[]}。focusRegions最多2个，objects只写可见角色/持物；events只允许环境或背景音乐结构。${options.musicEnabled !== false ? "若画面支持音乐，只给连续的enter/build/climax/release/exit区间，最多4段；不能为每次攻击切歌。" : "不要输出音乐事件。"}`;
-  const checked=async(images:Scene[],prompt:string,span:Span,precision:number)=>{
-    return adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>{
-    const items=z.object({events:z.array(z.record(z.string(),z.unknown())).max(160)}).parse(raw).events;
-    const events=parseEvents(raw,duration,precision);
-    if(items.length!==events.length||events.some(e=>e.start<span.start-.001||e.start>=span.end||
-        e.contactTime!==undefined&&(e.contactTime<span.start-.001||e.contactTime>=span.end)))throw new TimingAnswerError('模型点位超出当前画面时间范围');
-    return {raw,events};
-    });
-  };
-  const fullSpan={start:0,end:duration};
-  let overview:unknown;
-  if(adaptive && overviewFrames.length>12){
-    // Two overlapping overview requests preserve full-clip coverage while
-    // avoiding one oversized Astra request that can sit on the gateway for
-    // many minutes. The resulting context and ambience/music intervals are
-    // merged before the independent score windows start.
-    const midpoint=round(duration/2);
-    const parts=[
-      {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),2)},
-      {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),2)}
-    ];
+   const checked=async(images:Scene[],prompt:string,span:Span,precision:number)=>{
+     return adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>{
+       const items=z.object({events:z.array(z.record(z.string(),z.unknown())).max(160)}).parse(raw).events;
+       const events=parseEvents(raw,duration,precision);
+       if(items.length!==events.length||events.some(e=>e.start<span.start-.001||e.start>=span.end||e.contactTime!==undefined&&(e.contactTime<span.start-.001||e.contactTime>=span.end)))throw new TimingAnswerError("模型点位超出当前画面时间范围");
+       return {raw,events};
+     });
+   };
+   const overviewRaw=async(images:Scene[],prompt:string)=>adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>raw);
+   const fullSpan={start:0,end:duration};
+   let overview:unknown;
+   if(adaptive && overviewFrames.length>12){
+     const midpoint=round(duration/2);
+     const parts=[
+       {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),2)},
+       {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),2)}
+     ];
      const results:unknown[]=[];
      for(const part of parts){
-       results.push(await adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,async images=>{
-         const {raw}=await checked(images,overviewPrompt(part),{start:part.start,end:part.end},1/fps);
-         return raw;
-       }));
+       results.push(await adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,images=>overviewRaw(images,overviewPrompt(part))));
      }
-     const contexts=results.map(value=>typeof (value as any)?.context==='string'?(value as any).context:'').filter(Boolean);
-    const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
-    const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
-    const objects=results.flatMap(value=>Array.isArray((value as any)?.objects)?(value as any).objects:[]);
-    overview={context:contexts.join('\n'),focusRegions:regions,events,objects};
-    overviewFrames=parts.flatMap(part=>part.images);
-    await writeJson(path.join(outputDir,'analysis-overview-parts.json'),{parts:parts.map(({start,end,images})=>({start,end,frames:images.length})),results});
-  }else if(adaptive){
-    overview=await adaptive.run('1/4 全片理解',overviewFrames,async images=>{
-      const checkedResult=await checked(images,overviewPrompt(),fullSpan,1/fps);
-      overviewFrames=images;
-      return checkedResult.raw;
-    });
-  }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
+     const contexts=results.map(value=>typeof (value as any)?.context==="string"?(value as any).context:"").filter(Boolean);
+     const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
+     const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
+     const objects=results.flatMap(value=>Array.isArray((value as any)?.objects)?(value as any).objects:[]);
+     overview={context:contexts.join("\n"),focusRegions:regions,events,objects};
+     overviewFrames=parts.flatMap(part=>part.images);
+     await writeJson(path.join(outputDir,"analysis-overview-parts.json"),{parts:parts.map(({start,end,images})=>({start,end,frames:images.length})),results});
+   }else if(adaptive){
+     overview=await adaptive.run("1/4 全片理解",overviewFrames,images=>overviewRaw(images,overviewPrompt()));
+   }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
+   await writeJson(path.join(outputDir,"analysis-overview.json"),overview);
   await writeJson(path.join(outputDir, "analysis-overview.json"), overview);
   const initial = parseEvents(overview,duration,adaptive?Math.max(1/fps,duration/overviewFrames.length):1/fps);
   let overviewEvents = initial.filter(e => e.category === "ambience" || options.musicEnabled !== false && e.category === "music");
