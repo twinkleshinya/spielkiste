@@ -54,12 +54,15 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
 /** The first pass describes the whole clip. Return an executable score, not unrelated per-frame labels. */
 export async function directSequence(frames:Scene[],context:string,brief:string,duration:number,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
   /*
-   * Astra must see the complete motion arc whenever the clip fits in the
-   * whole-clip budget. Short parallel windows lose the relation between
-   * wind-up, contact, reaction and release. Long clips still use overlapping
-   * windows, with the reference-v6 frame density and ordered requests.
+   * Keep the independent Astra score intact while bounding each gateway
+   * request. A single 12-second contact sheet can make the CC Switch gateway
+   * hold one request for many minutes. Two overlapping six-second score
+   * windows carry the same whole-clip outline, use denser local frames, and
+   * are independent once the overview has established the actors and objects.
+   * The results are merged and audited in the next stage, so this changes the
+   * transport shape rather than the sound-design rules or required evidence.
    */
-  const windowSeconds=duration<=timing.astraWholeSeconds?duration:timing.astraWindowSeconds;
+  const windowSeconds=Math.min(timing.astraWindowSeconds,6);
   const windows:Array<{start:number;end:number}>=[];
   for(let start=0;start<duration;start+=windowSeconds){
     const end=round(Math.min(duration,start+windowSeconds));
@@ -70,7 +73,7 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
   const read=async(window:{start:number;end:number}):Promise<SoundEvent[]>=>{
     const {start,end}=window;
     const source=frames.filter(f=>f.start>=Math.max(0,start-timing.astraOverlapSeconds)&&f.start<end+timing.astraOverlapSeconds);
-    const images=spreadFrames(source,Math.min(timing.astraWholeFrames,Math.max(12,Math.ceil((end-start)*4))));
+    const images=spreadFrames(source,Math.min(12,Math.max(8,Math.ceil((end-start)*2))));
     const question=`${prompt}\n全片结构（仅供核对）${context}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。窗口前后各保留少量画面用于判断连续动作。${brief}`;
     const result=await adaptive.run(`2/4 独立声音编排 ${start}–${end} 秒`,images,async batch=>{
       const verified=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,start,end,duration,(end-start)/batch.length)}));
@@ -80,10 +83,9 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
     },{preserveDensity:true});
     return result;
   };
-  // Keep independent plans ordered to preserve the full-clip narrative and
-  // avoid overloading the local gateway with concurrent visual requests.
-  const results:SoundEvent[][]=[];
-  for(const window of windows) results.push(await read(window));
+  // Run independent windows together. The model still receives the same
+  // full-clip outline; only the request payload is split for gateway latency.
+  const results=await Promise.all(windows.map(read));
   return results;
 }
 
