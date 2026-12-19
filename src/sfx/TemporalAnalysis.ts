@@ -228,8 +228,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     // merged before the independent score windows start.
     const midpoint=round(duration/2);
     const parts=[
-      {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),8)},
-      {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),8)}
+      {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),4)},
+      {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),4)}
     ];
      const results:unknown[]=[];
      for(const part of parts){
@@ -238,7 +238,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
          return raw;
        }));
      }
-    const contexts=results.map(value=>typeof (value as any)?.context==='string'?(value as any).context:'').filter(Boolean);
+     const contexts=results.map(value=>typeof (value as any)?.context==='string'?(value as any).context:'').filter(Boolean);
     const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
     const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
     const objects=results.flatMap(value=>Array.isArray((value as any)?.objects)?(value as any).objects:[]);
@@ -468,6 +468,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
+
+
 
 
 
