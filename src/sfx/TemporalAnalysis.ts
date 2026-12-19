@@ -231,10 +231,13 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
       {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),8)},
       {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),8)}
     ];
-    const results=await Promise.all(parts.map(part=>adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,async images=>{
-      const {raw}=await checked(images,overviewPrompt(part),{start:part.start,end:part.end},1/fps);
-      return raw;
-    })));
+     const results:unknown[]=[];
+     for(const part of parts){
+       results.push(await adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,async images=>{
+         const {raw}=await checked(images,overviewPrompt(part),{start:part.start,end:part.end},1/fps);
+         return raw;
+       }));
+     }
     const contexts=results.map(value=>typeof (value as any)?.context==='string'?(value as any).context:'').filter(Boolean);
     const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
     const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
