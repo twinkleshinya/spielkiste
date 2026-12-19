@@ -220,7 +220,11 @@ export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promi
   const assets=new Map(run.assets.map(a=>[a.id,a]));
   const placements=active.map((p,i)=>({...p,id:'P'+String(i+1).padStart(4,'0')}));
   const project={...run,placements,assets:resolved.assets.map(a=>({...assets.get(a.id)!,path:a.path,fileName:a.fileName}))};
-  const plan=run.autoMix?planAutoMix(run,{preserveSourceEdits:true,preserveLevels:true}):undefined;
+  // Astra owns the complete source and mix plan. Re-planning here would let the
+  // local legacy mixer rewrite the model decision during REAPER export.
+  const plan=!isAstra(run.workflow?.requestedModel) && run.autoMix
+    ? planAutoMix(run,{preserveSourceEdits:true,preserveLevels:true})
+    : undefined;
   const filters=active.map((p,i)=>{
     const {duck,highPass}=clipProcessing(run,p,active,plan);
     return {id:placements[i].id,assetId:p.assetId,highpass:Number(highPass.split('=').at(-1))||0,duck};

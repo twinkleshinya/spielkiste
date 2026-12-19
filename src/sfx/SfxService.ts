@@ -1324,6 +1324,11 @@ export class SfxService {
           const located = applyEventTiming(event, source.placements, { ...result, description: input.description?.trim() }, source.duration);
           child.events = child.events.map(item => item.id === event.id ? located.event : item);
           child.placements = located.placements;
+          if (isAstra(child.workflow?.requestedModel)) {
+            // Moving an event invalidates old absolute model mix times.
+            child.modelMixPlan = await requestAstraMixPlan(child, taskSignal(controller.signal)!);
+            if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
+          }
           await writeJson(path.join(this.store.directory(child.id), "timing-reidentify.json"), {
             version: 1,
             sourceRunId: source.id,
