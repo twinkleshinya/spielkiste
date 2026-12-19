@@ -66,8 +66,11 @@ export function createTargetReactionEvent(attack: SoundEvent, duration: number):
 }
 
 /** Called on fresh analysis after contact refinement, never on saved user edits. */
-export function normalizeContactEvents(events: SoundEvent[], duration: number, options: { synthesize?: boolean } = {}): SoundEvent[] {
+export function normalizeContactEvents(events: SoundEvent[], duration: number, options: { synthesize?: boolean; authoritative?: boolean } = {}): SoundEvent[] {
   const result = structuredClone(events);
+  // Astra owns event existence, contact semantics, reaction links, and ordering.
+  // The local layer only validates and executes the returned plan.
+  if (options.authoritative) return result;
   for (const event of result.filter(event => !isTargetReactionEvent(event))) {
     if (event.contactOutcome === "hit") {
       const time = hitTime(event);
