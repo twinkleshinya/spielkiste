@@ -28,7 +28,8 @@ function anonymousPlacement(run: SfxRun, p: SfxRun['placements'][number], index:
   const asset = run.assets.find(a => a.id === p.assetId);
   if (!event || !asset) throw new Error(`贴片 ${p.id} 缺少事件或素材`);
   return {
-    id: p.id, index, start: p.start, duration: p.duration, sourceOffset: p.sourceOffset,
+    id: p.id, index,
+    // Local shell timing is intentionally omitted; Astra must choose it.
     category: p.category, role: p.role || event.category, enabled: p.enabled,
     event: {
       start: event.start, end: event.end, type: event.type, description: event.description,
