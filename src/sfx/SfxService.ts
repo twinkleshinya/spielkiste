@@ -843,7 +843,7 @@ export class SfxService {
             run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
             if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
           }
-          await hydratePlacements(run,{preserveEdits:!!remeasured});
+          await hydratePlacements(run,{preserveEdits:!!remeasured || isAstra(run.workflow?.requestedModel)});
           const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
           run.warnings.push(...reviewed.warnings);
           if(remeasured){
@@ -1013,7 +1013,7 @@ export class SfxService {
           applyAccents(reviewRun,measured);
           const reviewed = await usagePhase("audio-source-edit", () => reviewSourceEdits(reviewRun, this.audioProvider(child), new AudioCandidateClips(), this.store.directory(child.id), taskSignal(controller.signal)!));
           child.warnings.push(...reviewed.warnings);
-          await hydratePlacements(reviewRun, { preserveEdits: !!measured });
+          await hydratePlacements(reviewRun, { preserveEdits: !!measured || isAstra(reviewRun.workflow?.requestedModel) });
           const reviewedIds = new Set(addedEvents.map(event => event.id));
           child.placements = [...source.placements, ...child.placements.filter(placement => reviewedIds.has(placement.eventId))];
           const activeAdded = () => placementsForOutputMode(child, child.placements).filter(p => reviewedIds.has(p.eventId) && !child.events.find(e => e.id === p.eventId)?.muted);
@@ -1075,7 +1075,7 @@ export class SfxService {
           const advice = assetNameAdvice(e, p.role || p.category, asset);
           if (p.enabled && advice.warnings.length) advisories.push({ eventId: e.id, start: p.start, fileName: asset.fileName, warnings: advice.warnings });
         }
-        await hydratePlacements(run,{preserveEdits:!input.reviewSource});
+        await hydratePlacements(run,{preserveEdits:!input.reviewSource || isAstra(run.workflow?.requestedModel)});
         if(input.refreshAlternatives) {
           for(const e of run.events.filter(e=>!e.locked))for(const layer of e.layers||[]) {
             const selected=run.placements.find(p=>p.enabled&&p.eventId===e.id&&p.layerId===layer.id);
