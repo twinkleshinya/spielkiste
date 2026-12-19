@@ -228,8 +228,8 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
     // merged before the independent score windows start.
     const midpoint=round(duration/2);
     const parts=[
-      {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),12)},
-      {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),12)}
+      {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),8)},
+      {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),8)}
     ];
     const results=await Promise.all(parts.map(part=>adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,async images=>{
       const {raw}=await checked(images,overviewPrompt(part),{start:part.start,end:part.end},1/fps);
@@ -465,6 +465,7 @@ ${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到�
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
+
 
 
 
