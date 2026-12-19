@@ -452,6 +452,7 @@ export class SfxService {
         ? `仅音效模式：已跳过音乐分析、独立音乐目录扫描和音乐候选；已列动作 ${actionCount} 个、环境 ${ambienceCount} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`
         : `已列动作 ${actionCount} 个；环境 ${ambienceCount} 段；音乐 ${musicEvents.length} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`);
       if (result.report) run.warnings.push(result.report.timingNote);
+      if (isAstra(run.workflow?.requestedModel) && run.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成全部候选选材，已保留缺口；不会用本地规则替代。请点击继续重试或调整素材库。");
       run.placements = createPlacements(run.events, run.assets, run.duration,run);
       applyAccents(run,measured);
       if(parsed.analysisMode==="auto") {
@@ -709,7 +710,7 @@ export class SfxService {
     return { runId: child.id, projectId, git: result.git };
   }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
-    const localOnly=projectProcessingPolicy(run).localAudio;
+    const localOnly=projectProcessingPolicy(run).localAudio && !isAstra(run.workflow?.requestedModel);
     if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
     run.aiSelection = true;
     const scope = requiresProjectAudioReview(run)||isAstra(run.workflow?.requestedModel)?"full":run.selectionScope || "full";
@@ -737,7 +738,7 @@ export class SfxService {
 
   /** Run candidate selection only for events introduced by a described-event operation. */
   private async selectAudioForEvents(run: SfxRun, events: SfxRun["events"], signal?: AbortSignal, brief?: CreativeBrief) {
-    const localOnly=projectProcessingPolicy(run).localAudio||Boolean(brief&&projectProcessingPolicy(brief).localAudio);
+    const localOnly=(projectProcessingPolicy(run).localAudio||Boolean(brief&&projectProcessingPolicy(brief).localAudio)) && !isAstra(run.workflow?.requestedModel);
     if(!localOnly){assertProjectExternalProcessingAllowed(run,'audio');if(brief)assertProjectExternalProcessingAllowed(brief,'audio');}
     if (!events.length) return;
     run.aiSelection = true;
@@ -984,6 +985,7 @@ export class SfxService {
             for (const event of uncovered) event.requiresHumanReview = true;
             child.warnings.push(`新增描述事件暂未找到可用素材，已保留事件供人工复核：${uncovered.slice(0, 8).map(event => event.description).join("；")}`);
           }
+          if (isAstra(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。");
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,child);
           child.placements = [...source.placements, ...newPlacements];
           const reviewRun = { ...child, events: addedEvents, placements: newPlacements };
