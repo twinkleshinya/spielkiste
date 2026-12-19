@@ -76,17 +76,18 @@ export const PlacementSchema = z.object({
 export type SoundPlacement = z.infer<typeof PlacementSchema>;
 export const ModelMixPlacementSchema = z.object({
   placementId: z.string().min(1), enabled: z.boolean(),
-  // Astra decides the executable source interval and mix values. These fields
-  // stay optional for reading pre-authority runs; new Astra plans must fill them.
-  start: z.number().finite().nonnegative(),
-  sourceOffset: z.number().finite().nonnegative(),
-  duration: z.number().finite().positive(),
+  // Optional in legacy saved projects; newly requested Astra plans are validated
+  // by AstraMixExecution with required executable source fields.
+  start: z.number().finite().nonnegative().optional(),
+  sourceOffset: z.number().finite().nonnegative().optional(),
+  duration: z.number().finite().positive().optional(),
   loop: z.boolean().optional(),
   gainDb: z.number().finite().min(-60).max(12),
   fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),
   highPassHz: z.number().finite().min(0).max(20000),
   reason: z.string().min(1).max(2000)
-});export const ModelMixDuckSchema = z.object({
+});
+export const ModelMixDuckSchema = z.object({
   sourcePlacementId: z.string().min(1), targetPlacementIds: z.array(z.string().min(1)).max(1000),
   floor: z.number().finite().min(0).max(1),
   attackSeconds: z.number().finite().nonnegative().max(2),

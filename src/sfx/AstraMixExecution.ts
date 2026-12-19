@@ -88,10 +88,12 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan) {
     const asset = assets.get(p.assetId);
     if (!item || !asset) throw new Error(`Astra 混音方案缺少贴片或素材：${p.id}`);
     const loop = item.loop === true;
-    if (item.start + item.duration > run.duration + 0.001) throw new Error(`Astra 贴片超出视频时长：${p.id}`);
-    if (!loop && asset.duration !== undefined && item.sourceOffset + item.duration > asset.duration + 0.001) throw new Error(`Astra 源区间超出素材时长：${p.id}`);
-    if (item.fadeIn + item.fadeOut > item.duration + 0.001) throw new Error(`Astra 淡入淡出超过贴片时长：${p.id}`);
-    Object.assign(p, { start: round(item.start), sourceOffset: round(item.sourceOffset), duration: round(item.duration), loop, enabled: item.enabled, gainDb: round(item.gainDb), fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut) });
+    const start = item.start, sourceOffset = item.sourceOffset, duration = item.duration;
+    if (start === undefined || sourceOffset === undefined || duration === undefined) throw new Error(`Astra 混音方案缺少源区间：${p.id}`);
+    if (start + duration > run.duration + 0.001) throw new Error(`Astra 贴片超出视频时长：${p.id}`);
+    if (!loop && asset.duration !== undefined && sourceOffset + duration > asset.duration + 0.001) throw new Error(`Astra 源区间超出素材时长：${p.id}`);
+    if (item.fadeIn + item.fadeOut > duration + 0.001) throw new Error(`Astra 淡入淡出超过贴片时长：${p.id}`);
+    Object.assign(p, { start: round(start), sourceOffset: round(sourceOffset), duration: round(duration), loop, enabled: item.enabled, gainDb: round(item.gainDb), fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut) });
   }
   return run;
 }
@@ -110,8 +112,9 @@ export function modelDuckFilter(placementId: string, placementStart: number, pla
     const sourcePlacement = source.get(item.start);
     if (!sourcePlacement) return [];
     const full = sourcePlacement.start;
+    if (full === undefined) return [];
     const start = Math.max(0, full - item.attack);
-    const hold = Math.min(full + Math.max(0, sourcePlacement.duration) + item.hold, placementStart + placementDuration + 10);
+    const hold = Math.min(full + Math.max(0, sourcePlacement.duration ?? 0) + item.hold, placementStart + placementDuration + 10);
     const end = hold + item.release;
     if (start >= placementStart + placementDuration || end <= placementStart) return [];
     const [a, f, h, e] = [start, full, hold, end].map(v => round(v - placementStart));
