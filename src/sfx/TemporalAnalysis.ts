@@ -123,6 +123,19 @@ export function mergeWindowEvents(windows: SoundEvent[][]): SoundEvent[] {
   return result.sort((a, b) => a.start - b.start);
 }
 
+/**
+ * Astra returns the semantic event list.  When several model review windows
+ * repeat an event, collapse only the immutable event id; never merge timings,
+ * phases, descriptions or importance with local heuristics.
+ */
+export function preserveModelEvents(windows: SoundEvent[][]): SoundEvent[] {
+  const byId = new Map<string, SoundEvent>();
+  for (const window of windows) {
+    for (const event of window) byId.set(event.id, event);
+  }
+  return [...byId.values()].sort((a, b) => a.start - b.start || a.end - b.end);
+}
+
 const spatialShape = `"distance":{"range":"near/mid/far/unknown","confidence":0.8,"evidence":"声源远近的可见依据，不能确定时写unknown"},"importance":"key/support/detail"`;
 const categoryContract = `category只能是${CategorySchema.options.join('/')}，必须逐字选取一个小写值；foley用于脚步、布料、身体与材质细节，impact用于真实接触/撞击，whoosh用于挥动/破空，ambience用于环境底床，music用于配乐，other用于UI反馈、发声及其他声音。动作/声源名称写入type、actor、description、query，不能把ui、footstep、weapon、debris、cloth、swish当作category；同一武器动作按实际声音阶段判断，不能一律算撞击。`;
 const eventShape = `{"id":"本次返回内唯一编号","start":0.0,"end":1.0,"type":"sword_hit","actor":"player","phase":"contact","description":"中文具体描述","query":"brief English filename keywords","category":"impact","confidence":0.8,"evidence":"可见画面证据，不需要推理过程","contactOutcome":"hit","targetActor":"boss","contactEvidence":"首次接触与目标受击反馈证据","contactTime":0.0,${spatialShape}}`;
@@ -250,15 +263,19 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
      const parsed=EventSchema.safeParse(safe);
      return parsed.success?[parsed.data]:[];
    });
-  let overviewEvents:SoundEvent[] = initial.filter((e:SoundEvent) => e.category === "ambience" || options.musicEnabled !== false && e.category === "music");
-  // Music intervals express a single continuous score, not stacked songs.
-  let musicEnd = 0;
-  overviewEvents = overviewEvents.sort((a:SoundEvent, b:SoundEvent) => a.start - b.start).filter(e => {
-    if (e.category !== "music") return true;
-    e.start = round(Math.max(e.start, musicEnd));
-    if (e.end <= e.start) return false;
-    musicEnd = e.end; return true;
-  });
+   let overviewEvents:SoundEvent[] = initial.filter((e:SoundEvent) => e.category === "ambience" || options.musicEnabled !== false && e.category === "music");
+   // In Astra mode the model owns score timing.  The local workflow may sort
+   // for deterministic rendering, but must not clamp, merge or retime cues.
+   if (!adaptive) {
+     // Music intervals express a single continuous score, not stacked songs.
+     let musicEnd = 0;
+     overviewEvents = overviewEvents.sort((a:SoundEvent, b:SoundEvent) => a.start - b.start).filter(e => {
+       if (e.category !== "music") return true;
+       e.start = round(Math.max(e.start, musicEnd));
+       if (e.end <= e.start) return false;
+       musicEnd = e.end; return true;
+     });
+   } else overviewEvents = overviewEvents.sort((a, b) => a.start - b.start || a.end - b.end);
   const context = typeof (overview as any)?.context === "string" ? (overview as any).context.slice(0, 2000) : "";
   const regionSchema=z.object({actor:z.string().max(100),x:z.number().min(0).max(1),y:z.number().min(0).max(1),width:z.number().min(.05).max(1),height:z.number().min(.05).max(1),reason:z.string().max(1000).optional()});
   const regions=(Array.isArray((overview as any)?.focusRegions)?(overview as any).focusRegions:[]).slice(0,2).flatMap((value:unknown)=>{const r=regionSchema.safeParse(value);return r.success&&r.data.x+r.data.width<=1.001&&r.data.y+r.data.height<=1.001?[r.data]:[];});
@@ -279,7 +296,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     }));
     for (const result of results) { if (result.status === "rejected") throw result.reason; proposed.push(result.value); }
   }
-  let actions = mergeWindowEvents(proposed);
+  let actions = adaptive ? preserveModelEvents(proposed) : mergeWindowEvents(proposed);
   if(independent){
     try{actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive,originalDirector,signal);}
     catch(error){
@@ -301,7 +318,8 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       const result=await director.analyzeFrames(selected,`角色局部动作查漏。这是原画面区域 ${JSON.stringify(region)} 的放大图，角色标识${region.actor}，场景${context}，时间${window.start}–${window.end}。现有清单${JSON.stringify(existing)}。${guardrails} 重点复核头口张合、胸颈用力、预警、蓄力、手臂武器轨迹和真实接触，逐张对照，只补遗漏动作；静态张嘴或露齿不是连续吼叫证据。局部图不能推断画外命中，距离沿用原全景判断，不因放大改成近景。JSON {"events":[${eventShape}]}，不含环境音乐，最多25条。`,signal);
       await writeJson(path.join(outputDir,`analysis-focus-${regionIndex+1}-${i+1}.json`),{region,...window,result});
       focusedWindows++;
-      actions=mergeWindowEvents([actions,parseEvents(result,duration,.2).filter(e=>!["music","ambience"].includes(e.category)&&e.start>=window.start&&e.start<window.end)]);
+      const additions=parseEvents(result,duration,.2).filter(e=>!["music","ambience"].includes(e.category)&&e.start>=window.start&&e.start<window.end);
+      actions=adaptive ? preserveModelEvents([actions, additions]) : mergeWindowEvents([actions, additions]);
     }catch(error){signal?.throwIfAborted();warnings.push(`角色局部复查失败，保留全景点位待复核：${String(error instanceof Error?error.message:error).slice(0,180)}`);}
   }
   // Revisit each section with the current list visible to find omitted secondary actions.
@@ -314,7 +332,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       await writeJson(path.join(outputDir, `analysis-audit-${i + j + 1}.json`), { ...window, result });
       return parseEvents(result, duration, .2).filter(e => !["music", "ambience"].includes(e.category) && e.start >= window.start - .2 && e.start < window.end);
     }));
-    for (const result of results) { if (result.status === "rejected") { signal?.throwIfAborted(); warnings.push("动作查漏部分失败，保留首次分析结果待复核"); } else actions = mergeWindowEvents([actions, result.value]); }
+    for (const result of results) { if (result.status === "rejected") { signal?.throwIfAborted(); warnings.push("动作查漏部分失败，保留首次分析结果待复核"); } else actions = adaptive ? preserveModelEvents([actions, result.value]) : mergeWindowEvents([actions, result.value]); }
   }
   const reviewWindows = adaptive?[]:actionReviewWindows(duration);
   // Short, sharper sequences avoid treating a whole recovery pose as one action.
@@ -335,7 +353,9 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     }));
     for (const result of results) {
       if (result.status === "rejected") { signal?.throwIfAborted(); warnings.push("部分短窗复查失败，保留现有清单待复核"); }
-      else actions = mergeWindowEvents([actions.filter(e => !result.value.replacements.includes(e.id)), result.value.events]);
+      else actions = adaptive
+        ? preserveModelEvents([actions.filter(e => !result.value.replacements.includes(e.id)), result.value.events])
+        : mergeWindowEvents([actions.filter(e => !result.value.replacements.includes(e.id)), result.value.events]);
     }
   }
   const strikes=actions.filter(e=>e.direction?.kind==='strike');
@@ -428,7 +448,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   signal?.throwIfAborted(); progress(options.musicEnabled === false
     ? "AI 4/4：合并跨段事件与画面证据"
     : "AI 4/4：合并跨段事件、整理音乐点位与画面证据");
-  let events = adaptive ? mergeWindowEvents([overviewEvents, actions]) : normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
+  let events = adaptive ? preserveModelEvents([overviewEvents, actions]) : normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
   let descriptionReview:import('./CreativeBrief.js').DescriptionReview|undefined;
   if(descriptionConstraints){
     const reviewed:SoundEvent[][]=[],missing:Array<{requirementId:string;reason:string}>=[];
@@ -441,7 +461,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       if(result.repairCount)warnings.push(`描述逐项复核 ${start}–${end} 秒：首次返回未通过校验，已重新审核该窗口并通过；未放宽描述范围。`);
       reviewed.push(result.events);missing.push(...result.missing);
     }
-    events=adaptive ? mergeWindowEvents(reviewed) : normalizeContactEvents(mergeWindowEvents(reviewed), duration, { synthesize: false });
+    events=adaptive ? preserveModelEvents(reviewed) : normalizeContactEvents(mergeWindowEvents(reviewed), duration, { synthesize: false });
     descriptionReview={constraints:descriptionConstraints,requirements:descriptionConstraints.requirements.filter(r=>r.requiresSound).map(r=>{
       const matches=events.filter(e=>e.descriptionRequirementIds?.includes(r.id));
       return {...r,eventIds:matches.map(e=>e.id),status:matches.length?'located' as const:'not-visible' as const,reason:matches.length?'AI 已按画面定位':missing.filter(m=>m.requirementId===r.id).map(m=>m.reason).join('；')||'未确认对应画面动作，请检查说明或补充定位'};
