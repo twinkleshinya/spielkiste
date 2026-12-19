@@ -72,7 +72,7 @@ export async function planAstraMix(run:SfxRun, ask=requestPlan):Promise<ModelMix
   const rows=run.placements.filter(p=>p.enabled&&!p.locked&&!events.get(p.eventId)?.locked).map(p=>{
     const e=events.get(p.eventId),a=assets.get(p.assetId);
     if(!e||!a)throw new Error('混音方案引用了不存在的事件或素材');
-    return {placementId:p.id,eventId:p.eventId,start:p.start,duration:p.duration,sourceOffset:p.sourceOffset,assetId:p.assetId,assetName:a.fileName,category:p.category,role:p.role,actor:e.actor,type:e.type,description:e.description,phase:e.phase,importance:e.importance,distance:e.distance?.range,direction:e.direction?.kind,designDb:e.direction?.db??null,currentGainDb:p.gainDb,assetRmsDb:a.acoustics?.rms90Db??a.rmsDb??null,assetPeakDb:a.peakDb??null};
+    return {placementId:p.id,eventId:p.eventId,start:p.start,duration:p.duration,sourceOffset:p.sourceOffset,assetId:p.assetId,category:p.category,role:p.role,actor:e.actor,type:e.type,description:e.description,phase:e.phase,importance:e.importance,distance:e.distance?.range,direction:e.direction?.kind,designDb:e.direction?.db??null,currentGainDb:p.gainDb,assetRmsDb:a.acoustics?.rms90Db??a.rmsDb??null,assetPeakDb:a.peakDb??null};
   });
   const prompt=`你是整片视频的最终声音混音导演。工具不替你判断主次、距离、响度、淡入淡出、高通或duck关系。先依据全片事件顺序、动作语义、距离、重要性和实际素材电平设计完整混音，再逐条返回最终执行方案。所有输入placementId必须在placements中出现且只出现一次，不得新增或删除贴片；enabled=false只用于明确没有听觉价值的贴片。关键攻击、命中、预警、蓄力、关键发声和主体动作要清楚；脚步、衣甲、碎屑、收势和细节只能在有画面意义时保留，不能盖住高权重声音。不要重新分析点位，不要修改时间和素材，不加混响，不变速，不变调。gainDb是最终增益，fadeIn/fadeOut为秒且不能超过该贴片duration，highPassHz为0表示不加高通。ducks中sourcePlacementId是主声，targetPlacementIds是要让位的贴片；仅填写真实需要让位的关系。只返回JSON：{"placements":[{"placementId":"...","enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":35,"reason":"..."}],"ducks":[{"sourcePlacementId":"...","targetPlacementIds":["..."],"floor":0.5,"attackSeconds":0.08,"holdSeconds":0.12,"releaseSeconds":0.5,"reason":"..."}],"targetLufs":-20,"truePeakDb":-1.5,"reason":"..."}
 完整贴片数据：${JSON.stringify(rows)}`;
@@ -85,3 +85,4 @@ export async function planAstraMix(run:SfxRun, ask=requestPlan):Promise<ModelMix
   for(const duck of parsed.ducks){if(!ids.has(duck.sourcePlacementId)||duck.targetPlacementIds.some(id=>!ids.has(id)))throw new Error('Astra duck 引用了未知贴片');}
   return {...parsed,model:run.workflow?.requestedModel||'gpt-6.3-astra',status:'complete'};
 }
+
