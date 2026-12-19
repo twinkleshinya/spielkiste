@@ -1079,7 +1079,7 @@ export class SfxService {
           run.warnings.push(...reviewed.warnings);
         }
         await writeJson(path.join(this.store.directory(run.id), "name-stage-review.json"), { sourceRunId: id, policy: "advisory", repairs: [], advisories });
-        if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:input.astraReview,videoSource:source.render?.video}));
+        if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:false,videoSource:source.render?.video}));
         else if (!isAstra(run.workflow?.requestedModel)) { const mixed = planAutoMix(run,{preserveSourceEdits:!input.reviewSource}); run.placements = mixed.placements; run.mixReport = mixed.report; }
         run.status = "ready"; run.progress = "自动混音版本已生成，原版本已保留";
         await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "automix");
