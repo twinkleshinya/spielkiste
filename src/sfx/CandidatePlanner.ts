@@ -1,4 +1,4 @@
-import { AudioLibraryIndexer } from "./AudioLibraryIndexer.js";
+import { AudioLibraryIndexer, isMusicAsset } from "./AudioLibraryIndexer.js";
 import { AudioLibraryIndex, SoundEvent } from "./models.js";
 import { LayerPlanner } from "./LayerPlanner.js";
 import { assetNameAdvice, isChargeSustain, isLoopAsset, isStaticIdleEvent, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
@@ -17,14 +17,25 @@ import { isIncidentalDebris } from './SoundFocus.js';
  */
 export function planModelCandidateManifest(event: SoundEvent, index: AudioLibraryIndex, limit = SFX_WORKFLOW.independent.searchLimit) {
   if (event.descriptionAllowed === false) { event.layers = []; event.candidates = []; return event; }
-  // Astra owns the sound-role decision. The workstation creates one neutral
-  // executable layer only when the model did not return a layer structure.
-  if (!event.layers?.length) event.layers = [{ id: `model-${event.id}`, role: event.category === "music" ? "music" : "foley", query: event.query || event.description, offset: 0, candidates: [] }];
-  const indexer = new AudioLibraryIndexer();
+  // Astra owns all semantic matching. The workstation only exposes an
+  // anonymous bounded pool after hard output-mode and exclusion checks; query
+  // terms and local filename scores never choose, rank or discard a winner.
+  if (!event.layers?.length) {
+    const role = event.category === "music" ? "music" : event.category === "impact" ? "impact" : event.category === "whoosh" ? "whoosh" : event.category === "ambience" ? "ambience" : "foley";
+    event.layers = [{ id: `model-${event.id}`, role, query: event.query || event.description, offset: 0, candidates: [] }];
+  }
+  const music = (asset: AudioLibraryIndex["assets"][number]) => asset.musicOnly === true || isMusicAsset(asset);
+  const pool = eligibleAssets(index.assets, index)
+    .filter(asset => asset.usable)
+    .filter(asset => event.category === "music" ? music(asset) : index.audioOutputMode === "sfx" ? !music(asset) : true)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .slice(0, Math.max(1, limit));
   for (const layer of event.layers || []) {
-    const query = layer.query || event.query || event.description;
-    const rows = indexer.searchNeutral(index, query, limit);
-    layer.candidates = rows.map(row => ({ assetId: row.asset.id, score: row.score, reason: row.reason }));
+    layer.candidates = pool.map((asset, position) => ({
+      assetId: asset.id,
+      score: 0,
+      reason: `硬约束通过；匿名候选 ${position + 1}，由 Astra 根据声学特征和全片设计决定`
+    }));
   }
   event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
   return event;
