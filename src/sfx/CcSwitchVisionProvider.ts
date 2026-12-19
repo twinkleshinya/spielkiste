@@ -95,7 +95,8 @@ ${CONTACT_ANALYSIS_PROMPT}`;
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
-    return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels,adaptive):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels,adaptive),frames);
+    const streamAstra = process.env.SFX_ASTRA_STREAM === '1';
+     return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra),frames);
   }
 
   private headers(config: CcSwitchConfig): Record<string, string> {
@@ -129,3 +130,5 @@ export async function readConfig(file?: string, modelOverride?:string, reasoning
     : await new AiConfigService().resolve(modelOverride, reasoningOverride);
   return { baseUrl: resolved.baseUrl, model: resolved.model, wireApi: resolved.wireApi, reasoningEffort: reasoningOverride || resolved.reasoningEffort || "high", bearer: resolved.bearer };
 }
+
+
