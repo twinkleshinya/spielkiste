@@ -901,6 +901,7 @@ export class SfxService {
         selectionReport: source.selectionReport,
         selectionScope: source.selectionScope,
         sourceReview: source.sourceReview,
+        modelMixPlan: source.modelMixPlan,
         autoMix: source.autoMix,
         musicEnabled: source.musicEnabled,
         musicLibraryPath: source.musicLibraryPath
