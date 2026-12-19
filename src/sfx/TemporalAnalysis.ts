@@ -239,12 +239,21 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
      overview=await adaptive.run("1/4 全片理解",overviewFrames,images=>overviewRaw(images,overviewPrompt()));
    }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
    await writeJson(path.join(outputDir,"analysis-overview.json"),overview);
-  await writeJson(path.join(outputDir, "analysis-overview.json"), overview);
-  const initial = parseEvents(overview,duration,adaptive?Math.max(1/fps,duration/overviewFrames.length):1/fps);
-  let overviewEvents = initial.filter(e => e.category === "ambience" || options.musicEnabled !== false && e.category === "music");
+   const overviewItems=Array.isArray((overview as any)?.events)?(overview as any).events:[];
+   const initial=overviewItems.flatMap((item:unknown)=>{
+     if(!item||typeof item!=="object")return [];
+     const raw=item as Record<string,unknown>,start=Number(raw.start),end=Number(raw.end);
+     if(!Number.isFinite(start)||!Number.isFinite(end)||end<=start)return [];
+     const category=raw.category==="ambience"||raw.category==="music"?raw.category:undefined;
+     if(!category)return [];
+     const safe={...raw,id:typeof raw.id==="string"?raw.id:randomUUID(),start:Math.max(0,Math.min(duration,start)),end:Math.min(duration,Math.max(start+0.001,end)),type:typeof raw.type==="string"?raw.type:category==="music"?"music_cue":"ambience",description:typeof raw.description==="string"?raw.description:"",query:typeof raw.query==="string"?raw.query:"",category,confidence:typeof raw.confidence==="number"?raw.confidence:.5,source:"vision",candidates:[],requiresHumanReview:true};
+     const parsed=EventSchema.safeParse(safe);
+     return parsed.success?[parsed.data]:[];
+   });
+  let overviewEvents:SoundEvent[] = initial.filter((e:SoundEvent) => e.category === "ambience" || options.musicEnabled !== false && e.category === "music");
   // Music intervals express a single continuous score, not stacked songs.
   let musicEnd = 0;
-  overviewEvents = overviewEvents.sort((a, b) => a.start - b.start).filter(e => {
+  overviewEvents = overviewEvents.sort((a:SoundEvent, b:SoundEvent) => a.start - b.start).filter(e => {
     if (e.category !== "music") return true;
     e.start = round(Math.max(e.start, musicEnd));
     if (e.end <= e.start) return false;
@@ -455,6 +464,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
+
 
 
 
