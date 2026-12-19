@@ -39,14 +39,14 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
     const choices=layer.candidates.map(({assetId},i)=>{
       const a=assets.get(assetId); if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
       const m=a.acoustics;
-      return [i,a.fileName,a.relativePath,a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null] as const;
+      return [i,a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null] as const;
     });
     return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:event.query,category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));
   if(!tasks.length){report.status='complete';report.elapsedMs=Date.now()-started;return report;}
   report.status='partial';report.ruleRetainedLayers=0;report.selectedLayers=0;
   const design=tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
-  const promptHead='你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选只提供原始文件名、相对路径和匿名声学数值，文件名不能证明实际音色。不要依赖本地排序。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。全片设计如下：';
+  const promptHead='你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选只提供匿名编号和声学数值，不发送文件名、目录或路径；编号不能证明实际音色。不要依赖本地排序。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。全片设计如下：';
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
     const batch=tasks.slice(offset,offset+24);

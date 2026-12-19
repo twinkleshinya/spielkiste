@@ -17,8 +17,9 @@ import { isIncidentalDebris } from './SoundFocus.js';
  */
 export function planModelCandidateManifest(event: SoundEvent, index: AudioLibraryIndex, limit = SFX_WORKFLOW.independent.searchLimit) {
   if (event.descriptionAllowed === false) { event.layers = []; event.candidates = []; return event; }
-  const planner = new LayerPlanner();
-  if (!event.layers?.length) event.layers = planner.planLayers(event);
+  // Astra owns the sound-role decision. The workstation creates one neutral
+  // executable layer only when the model did not return a layer structure.
+  if (!event.layers?.length) event.layers = [{ id: `model-${event.id}`, role: event.category === "music" ? "music" : "foley", query: event.query || event.description, offset: 0, candidates: [] }];
   const indexer = new AudioLibraryIndexer();
   for (const layer of event.layers || []) {
     const query = layer.query || event.query || event.description;
