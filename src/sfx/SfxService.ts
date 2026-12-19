@@ -728,6 +728,7 @@ export class SfxService {
     run.selectionReport = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(reviewed,this.runIndex(run),selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(reviewed,this.runIndex(run), selectionOptions));
     if(measured&&!localOnly&&run.selectionReport.fallbackLayers)throw new SfxError('Astra 尚未完成全部候选选择，请点击继续重试，或调整素材库。');
     run.selectionReport.scope = scope;
+     if (!isAstra(run.workflow?.requestedModel)) {
     const assetMap=new Map(run.assets.map(a=>[a.id,a]));
     for(const event of run.events.filter(e=>!e.locked)) {
       for(const layer of event.layers||[]) {
@@ -736,6 +737,7 @@ export class SfxService {
       }
       event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     }
+     }
     const reviewedIds = new Set(reviewed.map(e => e.id));
     run.selectionReport.ruleRetainedLayers = (run.selectionReport.ruleRetainedLayers || 0) + run.events.filter(e => !e.locked && !reviewedIds.has(e.id)).reduce((sum, e) => sum + (e.layers?.length || 1), 0);
     run.warnings.push(...run.selectionReport.warnings);
