@@ -13,6 +13,7 @@ import { duckFilter, isCharacterVocal, isForeground, planAutoMix, shouldReapplyS
 import { writeJson } from "./SfxRunStore.js";
 import { edgeFades } from "./ClipEdit.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { modelDuckFilter } from './AstraMixExecution.js';
 
 export function placementsForOutputMode<T extends { enabled: boolean; category: string }>(
   run: Pick<SfxRun, "audioOutputMode" | "musicEnabled">,
@@ -35,7 +36,16 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
 }
 
 /** Delivery must reproduce the same filters as the preview, including locked events. */
+/** Delivery must reproduce the same filters as the preview, including locked events. */
 export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:SfxRun['placements'],planned:ReturnType<typeof planAutoMix>|undefined){
+  if (isAstra(run.workflow?.requestedModel)) {
+    const item = run.modelMixPlan?.placements.find(value => value.placementId === p.id);
+    if (!item) return { duck: '', highPass: '', fades: [] as string[] };
+    const duck = modelDuckFilter(p.id, p.start, p.duration, run.modelMixPlan!);
+    const highPass = item.highPassHz > 0 ? `highpass=f=${item.highPassHz}` : '';
+    const fades = [p.fadeIn > 0 ? `afade=t=in:st=0:d=${p.fadeIn}` : '', p.fadeOut > 0 ? `afade=t=out:st=${Math.max(0,p.duration-p.fadeOut)}:d=${p.fadeOut}` : ''].filter(Boolean);
+    return { duck, highPass, fades };
+  }
   // Short smooth dips keep warnings and contacts readable over a music bed.
   const duckEvents = p.category === "music" ? run.events.filter(e => !e.muted && e.category !== "music" && e.category !== "ambience" && (e.category === "impact" || /warning|预警|charge_release/.test(e.type)) && e.start >= p.start && e.start < p.start + p.duration).slice(0, 60) : [];
   const event = run.events.find(e => e.id === p.eventId);
@@ -171,7 +181,7 @@ export class SfxRenderer {
       };
       let raw=await mixTracks();
       let passes=1;
-      if(askAstra&&run.mixReport&&measuredClips&&active.some(p=>p.scoreLevel)){
+      if(!astraAuthority&&askAstra&&run.mixReport&&measuredClips&&active.some(p=>p.scoreLevel)){
         const review=await reviewAstraMix(run,active,measuredClips,await mixEnvelope(raw));
         run.mixReport.astraReview=review;
         run.progress='正在复测动作层次并生成视频';
@@ -179,7 +189,7 @@ export class SfxRenderer {
       }
       const contacts=verify?await readContacts(run,temp,raw):[];
       const changes=balanceContacts(contacts);
-      if(changes.length){
+      if(!astraAuthority&&changes.length){
         for(const c of changes){
           for(const p of active){
             const e=run.events.find(e=>e.id===p.eventId);
@@ -188,7 +198,7 @@ export class SfxRenderer {
         }
         raw=await mixTracks();passes++;
       }
-      if(verify&&run.mixReport){
+      if(!astraAuthority&&verify&&run.mixReport){
         if(edits){
           run.mixReport.extendedTails=edits.report.extendedTails;
           run.mixReport.naturalTailClips=edits.report.naturalTailClips;
