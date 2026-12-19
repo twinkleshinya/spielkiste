@@ -304,9 +304,11 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       if(!recovery(error)||!actions.length)throw error;
       warnings.push('动作查漏部分失败，保留独立编排并继续密集接触复核，预警、材质与落地需人工确认。');
     }
-    if (!adaptive) actions=linkDirectedReactions(actions);
-    try{await refineWarnings(actions,frames,outputDir,signal);}
-    catch(error){signal?.throwIfAborted();warnings.push('亮线首帧复核失败，保留模型提示时间供核对。');}
+    if (!adaptive) {
+      actions=linkDirectedReactions(actions);
+      try{await refineWarnings(actions,frames,outputDir,signal);}
+      catch(error){signal?.throwIfAborted();warnings.push('亮线首帧复核失败，保留模型提示时间供核对。');}
+    }
   }
   // Re-read distant faces and weapon gestures at their native detail instead of
   // relying on one compressed whole-frame view for all subsequent passes.

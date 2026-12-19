@@ -159,7 +159,8 @@ export async function compareStrikes(actions:SoundEvent[],opts:Settings){
         for(const item of items){
           const e=group[item.index],at=verifiedLanding(rows[item.index],item);
           if(at===undefined){warnings.push(`${e.start} 秒身体落地仍需核对。`);continue;}
-          const motion=await localLanding(rows[item.index],at,signal).catch(()=>{signal?.throwIfAborted();return undefined;});
+          // Astra already chose the settling frame. Pixel tracking is a local heuristic and must not overwrite a model time in Astra mode.
+          const motion=opts.adaptive ? undefined : await localLanding(rows[item.index],at,signal).catch(()=>{signal?.throwIfAborted();return undefined;});
           const time=motion??at;
           e.end=round(Math.min(duration,time+e.end-e.start));e.start=time;e.timingPrecision=1/30;
           e.evidence=motion===undefined?item.proof:`局部前景下落转为贴地 ${motion} 秒，模型估计 ${at} 秒。`;
