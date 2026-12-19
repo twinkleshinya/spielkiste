@@ -73,7 +73,7 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
   const read=async(window:{start:number;end:number}):Promise<SoundEvent[]>=>{
     const {start,end}=window;
     const source=frames.filter(f=>f.start>=Math.max(0,start-timing.astraOverlapSeconds)&&f.start<end+timing.astraOverlapSeconds);
-    const images=spreadFrames(source,Math.min(timing.astraWholeFrames,Math.max(18,Math.ceil((end-start)*3))));
+    const images=spreadFrames(source,Math.min(12,Math.max(8,Math.ceil((end-start)*2))));
     const question=`${prompt}\n全片结构（仅供核对）${context}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。窗口前后各保留少量画面用于判断连续动作。${brief}`;
     const result=await adaptive.run(`2/4 独立声音编排 ${start}–${end} 秒`,images,async batch=>{
       const verified=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,start,end,duration,(end-start)/batch.length)}));
@@ -141,3 +141,4 @@ export function linkDirectedReactions(actions:SoundEvent[]){
   // An orphan receiving layer must not survive a disproved or missing attack.
   return actions.filter(e=>e.direction?.kind!=='receive'||e.sourceAttackEventId);
 }
+
