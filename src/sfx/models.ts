@@ -78,8 +78,9 @@ export const ModelMixPlacementSchema = z.object({
   placementId: z.string().min(1), enabled: z.boolean(),
   // Astra decides the executable source interval and mix values. These fields
   // stay optional for reading pre-authority runs; new Astra plans must fill them.
-  sourceOffset: z.number().finite().nonnegative().optional(),
-  duration: z.number().finite().positive().optional(),
+  start: z.number().finite().nonnegative(),
+  sourceOffset: z.number().finite().nonnegative(),
+  duration: z.number().finite().positive(),
   loop: z.boolean().optional(),
   gainDb: z.number().finite().min(-60).max(12),
   fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),

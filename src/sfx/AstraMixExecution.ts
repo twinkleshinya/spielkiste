@@ -1,38 +1,121 @@
 import { isAstra } from './WorkflowPolicy.js';
-import type { ModelMixPlan, SfxRun } from './models.js';
-import { round } from './models.js';
+import { requestPlan } from './AstraSelector.js';
+import { taskSignal } from './TaskControl.js';
+import { z } from 'zod';
+import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
+import type { AiReasoningEffort } from './SfxAiConfig.js';
 
 /**
- * Executes the relative levels returned by Astra. The workstation performs only
- * technical RMS calibration and range checks; it does not infer roles or choose
- * a sound hierarchy.
+ * Astra is the only authority for source ranges and mix decisions. This module
+ * validates and applies that answer; it never invents a gain, crop, layer or
+ * duck relationship.
  */
+const executionPlacement = ModelMixPlanSchema.shape.placements.element.extend({
+  start: z.number().finite().nonnegative(),
+  sourceOffset: z.number().finite().nonnegative(),
+  duration: z.number().finite().positive(),
+  loop: z.boolean().optional()
+});
+const executionPlan = ModelMixPlanSchema.extend({
+  placements: z.array(executionPlacement).min(1).max(1000)
+}).superRefine((value, ctx) => {
+  const ids = new Set(value.placements.map(item => item.placementId));
+  if (ids.size !== value.placements.length) ctx.addIssue({ code: 'custom', message: '混音方案包含重复贴片编号' });
+});
+
+function anonymousPlacement(run: SfxRun, p: SfxRun['placements'][number], index: number) {
+  const event = run.events.find(e => e.id === p.eventId);
+  const asset = run.assets.find(a => a.id === p.assetId);
+  if (!event || !asset) throw new Error(`贴片 ${p.id} 缺少事件或素材`);
+  return {
+    id: p.id, index, start: p.start, duration: p.duration, sourceOffset: p.sourceOffset,
+    category: p.category, role: p.role || event.category, enabled: p.enabled,
+    event: {
+      start: event.start, end: event.end, type: event.type, description: event.description,
+      actor: event.actor || '', phase: event.phase || '', category: event.category,
+      importance: event.importance || 'detail', direction: event.direction?.kind || 'other',
+      designDb: event.direction?.db ?? null, focus: event.direction?.focus || null,
+      distance: event.distance?.range || 'unknown', distanceDb: p.perspective?.distanceGainDb ?? 0,
+      contactOutcome: event.contactOutcome || null, targetActor: event.targetActor || null
+    },
+    asset: {
+      duration: asset.duration ?? null, onset: asset.onset ?? null, peakDb: asset.peakDb ?? null,
+      rmsDb: asset.rmsDb ?? null, attackTime: asset.acoustics?.attackTime ?? null,
+      energyEnd: asset.acoustics?.energyEnd ?? null, rms90Db: asset.acoustics?.rms90Db ?? null,
+      centroid: asset.acoustics?.centroid ?? null, bands: asset.acoustics?.bands ?? null,
+      envelope: asset.acoustics?.envelope ?? null
+    }
+  };
+}
+
+const planPrompt = `你是本片唯一的声音设计与混音决策者。工具不会替你判断、补层、改点位、改素材或推断响度。
+请根据整片动作关系和每个贴片的匿名声学特征，返回可直接执行的完整混音方案：
+1. 每个未锁定贴片必须返回且只能返回一次；placementId 必须原样复制。
+2. 你决定 start、sourceOffset、duration、是否 loop、gainDb、fadeIn、fadeOut 和 highPassHz。start 是贴片真正开始播放的绝对秒数，不要用工具默认值。
+3. sourceOffset/duration 必须来自该素材时长和声学特征；不要把整段长文件当作尾音，也不要截断主体声体。所有区间必须落在视频和素材范围内。
+4. 你决定所有让位关系 ducks。sourcePlacementId 是前景声，targetPlacementIds 是需要让位的贴片；没有依据就返回空数组。
+5. 主击/命中/受击/吼叫/蓄力/预警按画面重要性和距离分层；普通脚步、衣甲、碎屑和尾音只能在画面有独立价值时保留并压低。不要增加混响、变速或变调。
+6. targetLufs 和 truePeakDb 只给总线技术目标，不改变相对层级。
+只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"全片混音依据"}。`;
+
+export async function requestAstraMixPlan(run: SfxRun, signal?: AbortSignal): Promise<ModelMixPlan | undefined> {
+  if (!isAstra(run.workflow?.requestedModel) || !run.placements.some(p => !p.locked)) return undefined;
+  const payload = run.placements.filter(p => !p.locked).map((p, index) => anonymousPlacement(run, p, index));
+  const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
+  const raw = await requestPlan(`${planPrompt}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与匿名素材特征：${JSON.stringify(payload)}`, effort, signal || taskSignal(), 'astra-mix');
+  const parsed = executionPlan.parse(raw);
+  const expected = new Set(payload.map(item => item.id));
+  const returned = new Set(parsed.placements.map(item => item.placementId));
+  if (returned.size !== expected.size || [...expected].some(id => !returned.has(id))) {
+    throw new Error('Astra 未返回每个未锁定贴片的完整混音方案');
+  }
+  return { ...parsed, model: run.workflow?.requestedModel || 'gpt-6.3-astra', status: 'complete' };
+}
+
 export function buildAstraExecutionPlan(run: SfxRun): ModelMixPlan {
+  if (!run.modelMixPlan) throw new Error('Astra 尚未返回混音方案');
+  return run.modelMixPlan;
+}
+
+export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan) {
   if (!isAstra(run.workflow?.requestedModel)) throw new Error('Astra 执行方案只能用于 Astra 项目');
   const events = new Map(run.events.map(event => [event.id, event]));
   const assets = new Map(run.assets.map(asset => [asset.id, asset]));
-  const placements = run.placements
-    .filter(placement => !placement.locked && !events.get(placement.eventId)?.locked)
-    .map(placement => {
-      const event = events.get(placement.eventId);
-      const asset = assets.get(placement.assetId);
-      if (!event || !asset) throw new Error(`贴片 ${placement.id} 缺少事件或素材`);
-      const modelDb = event.direction?.db;
-      const rms = asset.acoustics?.rms90Db ?? asset.rmsDb;
-      // -15 dBFS is only a technical calibration reference. The relative level,
-      // distance and importance remain the model's returned direction.db.
-      const calibrated = Number.isFinite(modelDb) && Number.isFinite(rms)
-        ? Math.max(-60, Math.min(12, -15 + Number(modelDb) - Number(rms)))
-        : placement.gainDb;
-      return {
-        placementId: placement.id,
-        enabled: placement.enabled,
-        gainDb: round(calibrated),
-        fadeIn: placement.fadeIn,
-        fadeOut: placement.fadeOut,
-        highPassHz: 0,
-        reason: event.direction ? '直接执行 Astra 返回的相对强弱与距离判断；本机只做 RMS 数值校准' : 'Astra 未返回该层独立电平，保留贴片技术初值并标记人工复核'
-      };
-    });
-  return { placements, ducks: [], targetLufs: -20, truePeakDb: -1.5, reason: 'Astra 事件方向的执行计划；无本地语义混音替代', model: run.workflow?.requestedModel || 'gpt-6.3-astra', status: 'complete' };
+  const rows = new Map(plan.placements.map(item => [item.placementId, item]));
+  for (const p of run.placements) {
+    if (p.locked || events.get(p.eventId)?.locked) continue;
+    const item = rows.get(p.id);
+    const asset = assets.get(p.assetId);
+    if (!item || !asset) throw new Error(`Astra 混音方案缺少贴片或素材：${p.id}`);
+    const loop = item.loop === true;
+    if (item.start + item.duration > run.duration + 0.001) throw new Error(`Astra 贴片超出视频时长：${p.id}`);
+    if (!loop && asset.duration !== undefined && item.sourceOffset + item.duration > asset.duration + 0.001) throw new Error(`Astra 源区间超出素材时长：${p.id}`);
+    if (item.fadeIn + item.fadeOut > item.duration + 0.001) throw new Error(`Astra 淡入淡出超过贴片时长：${p.id}`);
+    Object.assign(p, { start: round(item.start), sourceOffset: round(item.sourceOffset), duration: round(item.duration), loop, enabled: item.enabled, gainDb: round(item.gainDb), fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut) });
+  }
+  return run;
+}
+
+export function modelDuckFilter(placementId: string, placementStart: number, placementDuration: number, plan: ModelMixPlan) {
+  const windows = plan.ducks.flatMap(duck => duck.targetPlacementIds.includes(placementId) ? [{
+    start: duck.sourcePlacementId,
+    floor: duck.floor,
+    attack: duck.attackSeconds,
+    hold: duck.holdSeconds,
+    release: duck.releaseSeconds
+  }] : []);
+  if (!windows.length) return '';
+  const source = new Map(plan.placements.map(p => [p.placementId, p]));
+  const ramps = windows.flatMap(item => {
+    const sourcePlacement = source.get(item.start);
+    if (!sourcePlacement) return [];
+    const full = sourcePlacement.start;
+    const start = Math.max(0, full - item.attack);
+    const hold = Math.min(full + Math.max(0, sourcePlacement.duration) + item.hold, placementStart + placementDuration + 10);
+    const end = hold + item.release;
+    if (start >= placementStart + placementDuration || end <= placementStart) return [];
+    const [a, f, h, e] = [start, full, hold, end].map(v => round(v - placementStart));
+    return [`if(lt(t,${a}),1,if(lt(t,${f}),1-(1-${item.floor})*(t-(${a}))/${Math.max(.001, f-a)},if(lte(t,${h}),${item.floor},if(lt(t,${e}),${item.floor}+(1-${item.floor})*(t-(${h}))/${Math.max(.001,e-h)},1))))`];
+  });
+  return ramps.length ? `volume='${ramps.reduce((a,b) => `min(${a},${b})`)}':eval=frame` : '';
 }
