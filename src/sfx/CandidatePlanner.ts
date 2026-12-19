@@ -11,6 +11,23 @@ import {isTargetReactionEvent} from './ContactOutcome.js';
 import { isIncidentalDebris } from './SoundFocus.js';
 
 /** Populate semantic candidates for every event while keeping ambience as its own layer. */
+/**
+ * Build only a mechanically bounded manifest for Astra. The model receives
+ * lexical hints, but this function never picks a winner or drops a sound role.
+ */
+export function planModelCandidateManifest(event: SoundEvent, index: AudioLibraryIndex, limit = SFX_WORKFLOW.independent.searchLimit) {
+  if (event.descriptionAllowed === false) { event.layers = []; event.candidates = []; return event; }
+  const planner = new LayerPlanner();
+  if (!event.layers?.length) event.layers = planner.planLayers(event);
+  const indexer = new AudioLibraryIndexer();
+  for (const layer of event.layers || []) {
+    const query = layer.query || event.query || event.description;
+    const rows = indexer.searchNeutral(index, query, limit);
+    layer.candidates = rows.map(row => ({ assetId: row.asset.id, score: row.score, reason: row.reason }));
+  }
+  event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
+  return event;
+}
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
   if (!event.direction && isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {

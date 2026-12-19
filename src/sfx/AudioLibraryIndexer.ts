@@ -70,6 +70,7 @@ const searchGroups = [
   ["boss", "battle", "combat", "战斗"], ["tension", "suspense", "紧张"], ["open", "opening", "开门"], ["close", "closing", "关门"]
 ];
 const rawWords = (text: string) => text.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 1 && !/^\d+$|^[a-f0-9]{8,}$|^(wav|wem|mp3|ogg|flac|m4a|aiff|sfx|efx|com|sound|effect)$/.test(w));
+export const neutralTokens = (text: string) => text.toLowerCase().split(/[^\\p{L}\\p{N}]+/u).filter(w => w.length > 1 && !/^\\d+$|^[a-f0-9]{8,}$|^(wav|wem|mp3|ogg|flac|m4a|aiff|sfx|efx|com|sound|effect)$/.test(w));
 const wordPatterns=new Map<string,RegExp>();
 const contains = (text: string, word: string) => {
   if(/[\u4e00-\u9fff]/.test(word))return text.includes(word);
@@ -145,6 +146,40 @@ export class AudioLibraryIndexer {
     assets.sort((a,b)=>a.relativePath.localeCompare(b.relativePath));
     signal?.throwIfAborted();
     return { version: 1, root, generatedAt: new Date().toISOString(), assets, warnings };
+  }
+  /** Mechanical retrieval only: hard boundaries and lexical overlap. */
+  searchNeutral(index: AudioLibraryIndex, query: string, limit = 24) {
+    if (limit <= 0) return [];
+    const excluded = assetExclusionReasonResolver(index);
+    const words = neutralTokens(query);
+    const queryText = query.toLowerCase();
+    const music = /\bmusic\b|\bbgm\b|\b(?:ost|soundtrack|score|theme|playlist|album)\b|背景音乐|配乐|音乐|原声带|主题曲/i.test(query);
+    if (index.audioOutputMode === "sfx" && music) return [];
+    const rows: Array<{asset: AudioAsset; score: number; reason: string}> = [];
+    for (const asset of index.assets) {
+      const allowed = music
+        ? index.musicLibraryConfigured === false ? asset.musicOnly === true
+          : index.musicLibraryConfigured === true ? asset.musicOnly === true : isMusicAsset(asset)
+        : index.audioOutputMode === "sfx" ? !asset.musicOnly && !isMusicAsset(asset) : !asset.musicOnly;
+      if (!asset.usable || excluded(asset) || !allowed) continue;
+      const file = asset.fileName.toLowerCase(), rel = asset.relativePath.toLowerCase();
+      const fileHits = words.filter(word => file.includes(word)), pathHits = words.filter(word => rel.includes(word));
+      const score = fileHits.length * 10 + pathHits.length * 2;
+      if (score > 0 || !words.length) rows.push({asset, score, reason: score > 0 ? `硬约束通过；名称/路径包含：${[...new Set([...fileHits, ...pathHits])].join("、")}` : "硬约束通过；无名称命中，交由模型按匿名声学特征判断"});
+    }
+    rows.sort((a, b) => b.score - a.score || a.asset.relativePath.localeCompare(b.asset.relativePath));
+    if (rows.length < limit) {
+      const seen = new Set(rows.map(row => row.asset.id));
+      for (const asset of index.assets) {
+        const allowed = music
+          ? index.musicLibraryConfigured === false ? asset.musicOnly === true : index.musicLibraryConfigured === true ? asset.musicOnly === true : isMusicAsset(asset)
+          : index.audioOutputMode === "sfx" ? !asset.musicOnly && !isMusicAsset(asset) : !asset.musicOnly;
+        if (!asset.usable || excluded(asset) || !allowed || seen.has(asset.id)) continue;
+        rows.push({asset, score: 0, reason: "硬约束通过；补充候选，名称未证明声音用途"});
+        seen.add(asset.id); if (rows.length >= limit) break;
+      }
+    }
+    return rows.slice(0, limit);
   }
   search(index: AudioLibraryIndex, query: string, limit = 3, context?:PreferenceContext) {
     if(limit<=0)return [];
