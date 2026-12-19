@@ -55,7 +55,9 @@ export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:
     ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
     : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
     : "";
-  const {highPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
+  const modelHighPass = run.modelMixPlan?.placements.find(item => item.placementId===p.id)?.highPassHz;
+  const {highPass:fallbackHighPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
+  const highPass = isAstra(run.workflow?.requestedModel) ? (modelHighPass && modelHighPass>0 ? `highpass=f=${modelHighPass}` : "") : fallbackHighPass;
   return {duck,highPass,fades};
 }
 
@@ -101,8 +103,19 @@ export class SfxRenderer {
     if(edits)run.placements=edits.placements;
     if(verify)await fs.mkdir(outputDir,{recursive:true});
     const measuredClips=verify?await measureEditedClips(run,outputDir):undefined;
-    const planned = run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits:verify||preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined;
+    const planned = astraAuthority ? undefined : (run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits:verify||preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined);
     if (planned) { run.placements = planned.placements; run.mixReport = planned.report; }
+    if (astraAuthority) {
+      const plan = run.modelMixPlan!;
+      const byId = new Map(plan.placements.map(item => [item.placementId, item]));
+      for (const p of run.placements) {
+        const item = byId.get(p.id);
+        if (!item) { if (p.enabled && !p.locked) throw new Error("Astra 混音方案缺少贴片 " + p.id + "，已停止渲染。"); continue; }
+        p.enabled = item.enabled; p.gainDb = item.gainDb; p.fadeIn = item.fadeIn; p.fadeOut = item.fadeOut;
+      }
+      if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error("Astra 混音方案与贴片数量不一致，已停止渲染。");
+      run.mixReport = {workflow:"astra-model-mix-v1",extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
+    }
     for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
       const a=run.assets.find(a=>a.id===p.assetId);
       Object.assign(p,edgeFades(p.duration,p.sourceOffset>0||p.sourceOffset+p.duration<(a?.duration??Infinity)-.001,p.fadeIn,p.fadeOut));
