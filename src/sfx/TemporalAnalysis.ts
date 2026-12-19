@@ -218,26 +218,9 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
    const overviewRaw=async(images:Scene[],prompt:string)=>adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>raw);
    const fullSpan={start:0,end:duration};
    let overview:unknown;
-   if(adaptive && overviewFrames.length>12){
-     const midpoint=round(duration/2);
-     const parts=[
-       {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),2)},
-       {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),2)}
-     ];
-     const results:unknown[]=[];
-     for(const part of parts){
-       results.push(await adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,images=>overviewRaw(images,overviewPrompt(part))));
-     }
-     const contexts=results.map(value=>typeof (value as any)?.context==="string"?(value as any).context:"").filter(Boolean);
-     const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
-     const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
-     const objects=results.flatMap(value=>Array.isArray((value as any)?.objects)?(value as any).objects:[]);
-     overview={context:contexts.join("\n"),focusRegions:regions,events,objects};
-     overviewFrames=parts.flatMap(part=>part.images);
-     await writeJson(path.join(outputDir,"analysis-overview-parts.json"),{parts:parts.map(({start,end,images})=>({start,end,frames:images.length})),results});
-   }else if(adaptive){
-     overview=await adaptive.run("1/4 全片理解",overviewFrames,images=>overviewRaw(images,overviewPrompt()));
-   }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
+    if(adaptive){
+      overview=await adaptive.run("1/4 全片理解",overviewFrames,images=>overviewRaw(images,overviewPrompt()));
+    }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
    await writeJson(path.join(outputDir,"analysis-overview.json"),overview);
    const overviewItems=Array.isArray((overview as any)?.events)?(overview as any).events:[];
    const initial=overviewItems.flatMap((item:unknown)=>{
