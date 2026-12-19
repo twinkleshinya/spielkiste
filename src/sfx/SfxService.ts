@@ -25,7 +25,7 @@ import { SfxRenderer, eventsForOutputMode, placementsForOutputMode } from "./Sfx
 import { probeAudio } from "./AudioLibraryIndexer.js";
 import { hydratePlacements } from "./HydratePlacements.js";
 import { buildEventTimeline } from "./EventTimelineBuilder.js";
-import { planAllEventCandidatesResponsive, repairEventCandidates } from "./CandidatePlanner.js";
+import { planAllEventCandidatesResponsive, planModelCandidateManifest, repairEventCandidates } from "./CandidatePlanner.js";
 import { assetNameAdvice } from "./AssetIntent.js";
 import { planAutoMix, shouldReapplySavedMixRules } from "./AutoMix.js";
 import { usagePhase, withModelUsage } from "./ModelUsage.js";
@@ -428,9 +428,19 @@ export class SfxService {
       // grows music events back into candidate planning.
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
       if(clock)quantizeScore(run.events,clock);
-      await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
+      if (isAstra(run.workflow?.requestedModel)) {
+        for (let i = 0; i < run.events.length; i++) {
+          const event = run.events[i];
+          await taskCheckpoint(); taskSignal(controller.signal)!.throwIfAborted();
+          run.progress = `整理模型候选清单：${i + 1}/${run.events.length} · ${event.description}`;
+          planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
+          await new Promise<void>(resolve => setImmediate(resolve));
+        }
+      } else {
+        await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
+      }
       await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
-      if(!(parsed.aiSelection && parsed.analysisMode === "auto" && isAstra(run.workflow?.requestedModel)))await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
+      if (!isAstra(run.workflow?.requestedModel) && !(parsed.aiSelection && parsed.analysisMode === "auto" && isAstra(run.workflow?.requestedModel))) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
       const measured=parsed.aiSelection && parsed.analysisMode === 'auto'?await this.selectAudio(run,taskSignal(controller.signal)!):undefined;
       const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
       if (uncovered.length) run.warnings.push(`有 ${uncovered.length} 个动作暂未找到同类素材，已保留事件供复核：${uncovered.slice(0, 8).map(e => e.description).join("；")}`);
