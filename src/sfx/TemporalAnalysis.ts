@@ -206,7 +206,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   const descriptionConstraints=adaptive&&(options.videoDescription?.trim()||options.soundRequirements?.trim())
     ?await adaptive.run('描述要求提取',overviewFrames,extract):await extract(overviewFrames);
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
-   const overviewPrompt = (span:Span={start:0,end:duration}) => `你是游戏视频声音导演，只做全片结构提纲，不做逐点配音。当前画面范围 [${span.start},${span.end})，请用最短中文概括角色、场景、持物、材质、动作顺序和强弱变化，context最多120个中文字符。不要逐帧解释，不要列具体动作事件，不要输出证据长文；后续动作点位会由独立窗口和接触复核完成。只返回一个完整JSON对象：{"context":"简短提纲","focusRegions":[],"objects":[],"events":[]}。focusRegions最多2个，objects只写可见角色/持物；events只允许环境或背景音乐结构。${options.musicEnabled !== false ? "若画面支持音乐，只给连续的enter/build/climax/release/exit区间，最多4段；不能为每次攻击切歌。" : "不要输出音乐事件。"}`;
+   const overviewPrompt = (span:Span={start:0,end:duration}) => `先理解完整视频，再建立全片声音设计的结构提纲。你是游戏视频声音导演；本阶段只输出全片上下文，不替代后续独立声音编排。当前画面范围 [${span.start},${span.end})，请用最短中文概括角色、场景、持物、材质、动作顺序和强弱变化，context最多120个中文字符。不要逐帧解释，不要列具体动作事件，不要输出证据长文；后续动作点位会由独立窗口和接触复核完成。只返回一个完整JSON对象：{"context":"简短提纲","focusRegions":[],"objects":[],"events":[]}。focusRegions最多2个，objects只写可见角色/持物；events只允许环境或背景音乐结构。${options.musicEnabled !== false ? "若画面支持音乐，只给连续的enter/build/climax/release/exit区间，最多4段；不能为每次攻击切歌。" : "不要输出音乐事件。"}`;
    const checked=async(images:Scene[],prompt:string,span:Span,precision:number)=>{
      return adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>{
        const items=z.object({events:z.array(z.record(z.string(),z.unknown())).max(160)}).parse(raw).events;
