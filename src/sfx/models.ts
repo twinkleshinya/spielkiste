@@ -74,6 +74,29 @@ export const PlacementSchema = z.object({
   perspective: PerspectiveSchema.optional()
 });
 export type SoundPlacement = z.infer<typeof PlacementSchema>;
+export const ModelMixPlacementSchema = z.object({
+  placementId: z.string().min(1), enabled: z.boolean(),
+  gainDb: z.number().finite().min(-60).max(12),
+  fadeIn: z.number().finite().nonnegative(), fadeOut: z.number().finite().nonnegative(),
+  highPassHz: z.number().finite().min(0).max(20000),
+  reason: z.string().min(1).max(2000)
+});
+export const ModelMixDuckSchema = z.object({
+  sourcePlacementId: z.string().min(1), targetPlacementIds: z.array(z.string().min(1)).max(1000),
+  floor: z.number().finite().min(0).max(1),
+  attackSeconds: z.number().finite().nonnegative().max(2),
+  holdSeconds: z.number().finite().nonnegative().max(5),
+  releaseSeconds: z.number().finite().nonnegative().max(5),
+  reason: z.string().min(1).max(2000)
+});
+export const ModelMixPlanSchema = z.object({
+  placements: z.array(ModelMixPlacementSchema).max(1000),
+  ducks: z.array(ModelMixDuckSchema).max(1000),
+  targetLufs: z.number().finite().min(-60).max(0).optional(),
+  truePeakDb: z.number().finite().min(-20).max(0).optional(),
+  reason: z.string().max(4000).optional()
+});
+export type ModelMixPlan = z.infer<typeof ModelMixPlanSchema> & { model: string; status: "complete" };
 export const SceneSchema = z.object({ start: z.number(), end: z.number(), thumbnail: z.string().optional() });
 export type Scene = z.infer<typeof SceneSchema>;
 export const SelectionReportSchema = z.object({
@@ -100,6 +123,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   workflow: z.object({presetId:z.enum(["reference-v6","custom"]),version:z.string(),name:z.string(),requestedModel:z.string(),reasoningEffort:ReasoningEffortSchema.optional(),operation:z.enum(["create","reselect","automix","edit","reidentify","augment","reanalyze","restore","save","save-as","render","test"]),timing:z.enum(["fresh","reused"]),selection:z.enum(["fresh","reused"]),source:z.enum(["fresh","reused"]).optional(),referenceRunId:z.string(),config:z.record(z.string(),z.unknown()),options:z.record(z.string(),z.unknown())}).optional(),
   originalMuted:z.boolean().optional(),
   sourceReview: z.object({model:z.string(),status:z.enum(["skipped","complete","partial","fallback"]),reviewed:z.number().int().nonnegative()}).optional(),
+  modelMixPlan: ModelMixPlanSchema.extend({model:z.string().min(1),status:z.literal("complete")}).optional(),
   mixReport: z.object({ workflow: z.string(), extendedTails: z.number(), naturalTailClips: z.number().optional(), adjustedClips: z.number(), peakConcurrency: z.number(), duckWindows: z.number(), targetLufs: z.number(), truePeakDb: z.number(), measuredLufs: z.number().nullable().optional(), measuredTruePeakDb: z.number().nullable().optional(),
     footsteps:z.object({measured:z.number().int().nonnegative(),maxBoostLimited:z.number().int().nonnegative(),peakLimited:z.number().int().nonnegative(),fallback:z.number().int().nonnegative()}).optional(),
     perspective:z.object({workflow:z.literal("visual-distance-priority-v1"),knownClips:z.number(),attenuatedClips:z.number(),unknownClips:z.number(),exemptClips:z.number(),lockedClips:z.number(),energyReserveDb:z.number(),baseTargetLufs:z.number()}).optional(),
@@ -161,4 +185,7 @@ export function validateTimeline(run: Pick<SfxRun, "duration" | "assets">, event
     if (p.fadeIn + p.fadeOut > p.duration + 0.001) throw new SfxError("淡入淡出总时长不能超过贴片时长");
   }
 }
+
+
+
 
