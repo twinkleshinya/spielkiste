@@ -35,7 +35,6 @@ export async function selectAstra(events:SoundEvent[],index:AudioLibraryIndex,op
     delete layer.astraMix;
     const decision: SelectionReport['decisions'][number]={taskId:`${event.id}:${layer.id}`,eventIds:[event.id],assetId:null,reason:'等待 Astra 对候选素材作最终判断',basis:'fallback'};
     report.decisions.push(decision);
-    if(event.category==='music')return [];
     const choices=layer.candidates.map(({assetId},i)=>{
       const a=assets.get(assetId); if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
       const m=a.acoustics;
