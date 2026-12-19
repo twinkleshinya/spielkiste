@@ -1,15 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { execa, type Options } from "execa";
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
 import {localMediaWork} from './LocalWorkPool.js';
-
 export type FfmpegProcessInvocation = { command: string; args: string[] };
 export type FfmpegFallbackInvocation = FfmpegProcessInvocation & { windowsHide: boolean };
 const fallbackModeByCommand = new Map<string, number>();
 
 function windowsCandidates(): string[] {
-  const localBin = path.resolve(process.cwd(), '.output', 'ffmpeg-bin', 'ffmpeg.exe');
+  const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+  const localBin = path.join(moduleRoot, ".output", "ffmpeg-bin", "ffmpeg.exe");
   const candidates = [process.env.FFMPEG_PATH?.trim(), localBin];
   const wingetRoot = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Packages");
   try {
@@ -111,4 +112,5 @@ export async function runFfmpeg(args: string[], options?: Options): Promise<{ st
       throw lastError;
     }) as Promise<{ stdout: string; stderr: string }>;
 }
+
 
