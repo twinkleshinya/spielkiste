@@ -439,7 +439,7 @@ export class SfxService {
       } else {
         await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
       }
-      await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
+      if (!isAstra(run.workflow?.requestedModel)) await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
       if (!isAstra(run.workflow?.requestedModel) && !(parsed.aiSelection && parsed.analysisMode === "auto" && isAstra(run.workflow?.requestedModel))) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
       const measured=parsed.aiSelection && parsed.analysisMode === 'auto'?await this.selectAudio(run,taskSignal(controller.signal)!):undefined;
       const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
@@ -715,7 +715,7 @@ export class SfxService {
     const scope = requiresProjectAudioReview(run)||isAstra(run.workflow?.requestedModel)?"full":run.selectionScope || "full";
     const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
-    await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve));
+    if (!isAstra(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     run.selectionReport = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(reviewed,this.runIndex(run),selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(reviewed,this.runIndex(run), selectionOptions));
@@ -743,7 +743,7 @@ export class SfxService {
     run.aiSelection = true;
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
-    await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve));
+    if (!isAstra(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else for (const event of events) planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={measurements:measured?.valid,
       outputDir: this.store.directory(run.id),
@@ -976,8 +976,8 @@ export class SfxService {
           addedEvents.splice(0,addedEvents.length,...normalizeContactEvents(addedEvents,source.duration));
           child.events = [...source.events, ...addedEvents].sort((a, b) => a.start - b.start);
           const index = this.runIndex(child);
-          await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
-          await prepareCandidates(addedEvents, index, message => { child.progress = message; }, taskSignal(controller.signal)!);
+          if (isAstra(child.workflow?.requestedModel)) for (const event of addedEvents) planModelCandidateManifest(event,index,SFX_WORKFLOW.independent.searchLimit); else await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
+          if (!isAstra(child.workflow?.requestedModel)) await prepareCandidates(addedEvents, index, message => { child.progress = message; }, taskSignal(controller.signal)!);
           const measured=await this.selectAudioForEvents(child, addedEvents, taskSignal(controller.signal)!, supplementBrief);
           const uncovered = addedEvents.filter(event => !(event.layers || []).some(layer => layer.candidates.length) && event.candidates.length === 0);
           if (uncovered.length) {
