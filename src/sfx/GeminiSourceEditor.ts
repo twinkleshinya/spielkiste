@@ -12,6 +12,14 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   const astra=isAstra(model.model);
   const localOnly=projectProcessingPolicy(run).localAudio;
   if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
+  // Astra mode does not upload local audio. Keep the model-selected source interval
+  // and report an explicit manual-review gap instead of falling back to local semantics.
+  if (astra && !localOnly) {
+    const report={model:model.model,status:"skipped",decisions:[],warnings:["Astra 模式未上传本地音频；源音频区间沿用模型贴片方案，需人工试听确认。"]};
+    run.sourceReview={model:report.model,status:"skipped",reviewed:0};
+    await writeJson(path.join(outputDir,'source-edit-report.json'),report);
+    return report;
+  }
   const assets=new Map(run.assets.map(a=>[a.id,a])),events=new Map(run.events.map(e=>[e.id,e]));
   const report={model:localOnly?'local-bounded':model.model,status:"skipped",decisions:[] as {placementId:string;assetId:string;sourceOffset:number;duration:number;basis:"gemini-audio"|"local-bounded";reason:string}[],warnings:[] as string[]};
   const wanted=run.placements.filter(p=>{const e=events.get(p.eventId);return p.enabled&&!p.locked&&!e?.locked&&(isCharacterVocal(e,p,assets.get(p.assetId))||Boolean(e&&e.category==='impact'&&e.phase==='contact'));}).slice(0,24);
