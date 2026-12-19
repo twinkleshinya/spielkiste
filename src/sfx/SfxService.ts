@@ -772,7 +772,7 @@ export class SfxService {
     } else run.selectionReport = report;
     run.selectionReport.scope = requiresProjectAudioReview(index)||isAstra(report.model)?"full":run.selectionScope || "selective";
     run.warnings.push(...report.warnings);
-    if(measured&&!localOnly&&report.fallbackLayers)throw new SfxError('Astra 补声选材未完成，请点击继续重试。');
+    if(!localOnly&&report.fallbackLayers)throw new SfxError('Astra 补声选材未完成，请点击继续重试；没有使用本地首选素材替代。');
     return measured;
   }
   async reselect(id: string, body: unknown) {
