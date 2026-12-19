@@ -458,7 +458,7 @@ export class SfxService {
       if (!isAstra(run.workflow?.requestedModel)) applyAccents(run,measured);
       if (isAstra(run.workflow?.requestedModel)) {
         run.progress = "Astra 正在制定全片源区间与混音方案";
-        run.modelMixPlan = await requestAstraMixPlan(run, taskSignal(controller.signal));
+        run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
         if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
       }
       if(parsed.analysisMode==="auto") {
@@ -835,7 +835,7 @@ export class SfxService {
           if(remeasured && !isAstra(run.workflow?.requestedModel))applyAccents({...run,placements:run.placements.filter(p=>!keepIds.has(p.eventId))},remeasured);
           if (isAstra(run.workflow?.requestedModel)) {
             run.progress = "Astra 正在重新制定全片源区间与混音方案";
-            run.modelMixPlan = await requestAstraMixPlan(run, taskSignal(controller.signal));
+            run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
             if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
           }
           await hydratePlacements(run,{preserveEdits:!!remeasured});
@@ -1073,7 +1073,11 @@ export class SfxService {
           }
           await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,this.runIndex(run),this.store.directory(run.id),undefined,message=>{run.progress=message;}));
         }
-        if(input.reviewSource) {
+        if (isAstra(run.workflow?.requestedModel)) {
+          run.progress = "Astra 正在复核现有贴片的全片混音方案";
+          run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
+          if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
+        }        if(input.reviewSource) {
           run.warnings[0]="复用上一版画面点位与已选素材，重新复核角色发声的源音频区间，并比较不同音色备选；模型请求见本次用量报告。";
           const reviewed=await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id)));
           run.warnings.push(...reviewed.warnings);
