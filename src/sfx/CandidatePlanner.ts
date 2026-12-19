@@ -17,27 +17,18 @@ import { isIncidentalDebris } from './SoundFocus.js';
  */
 export function planModelCandidateManifest(event: SoundEvent, index: AudioLibraryIndex, limit = SFX_WORKFLOW.independent.searchLimit) {
   if (event.descriptionAllowed === false) { event.layers = []; event.candidates = []; return event; }
-  // Astra owns the sound-role and asset decision.  The workstation only
-  // exposes a mechanically bounded, anonymous manifest after hard exclusions
-  // and output-mode filtering.  It must not use filenames, query terms,
-  // keyword scores, action rules or a local "best match" to build the pool.
-  if (!event.layers?.length) {
-    const role = event.category === "music" ? "music" : event.category === "impact" ? "impact" : event.category === "whoosh" ? "whoosh" : event.category === "ambience" ? "ambience" : "foley";
-    event.layers = [{ id: `model-${event.id}`, role, query: event.query || event.description, offset: 0, candidates: [] }];
-  }
-  const isMusic = (asset: AudioLibraryIndex["assets"][number]) => asset.musicOnly === true || /\\b(?:music|bgm|ost|soundtrack|score|theme)\\b|音乐|配乐|原声带/i.test(`${asset.fileName} ${asset.relativePath}`);
-  const pool = eligibleAssets(index.assets, index)
-    .filter(asset => asset.usable)
-    .filter(asset => event.category === "music" ? isMusic(asset) : !isMusic(asset))
-    .sort((a, b) => a.id.localeCompare(b.id))
-    .slice(0, Math.max(1, limit));
+  // Astra owns the sound-role decision. The workstation creates one neutral
+  // executable layer only when the model did not return a layer structure.
+  if (!event.layers?.length) event.layers = [{ id: `model-${event.id}`, role: event.category === "music" ? "music" : "foley", query: event.query || event.description, offset: 0, candidates: [] }];
+  const indexer = new AudioLibraryIndexer();
   for (const layer of event.layers || []) {
-    layer.candidates = pool.map((asset, position) => ({ assetId: asset.id, score: 0, reason: `硬约束通过；匿名候选 ${position + 1}，由 Astra 根据声学特征和全片设计决定` }));
+    const query = layer.query || event.query || event.description;
+    const rows = indexer.searchNeutral(index, query, limit);
+    layer.candidates = rows.map(row => ({ assetId: row.asset.id, score: row.score, reason: row.reason }));
   }
   event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
   return event;
-}
-export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
+}export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
   if (!event.direction && isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {
     event.query = `${event.query || event.description} body hit impact`;
