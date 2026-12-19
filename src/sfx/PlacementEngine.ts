@@ -8,12 +8,12 @@ import { isIncidentalDebris } from './SoundFocus.js';
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { isTargetReactionEvent, isUnverifiedSwingForTarget } from "./ContactOutcome.js";
 
-export function createPlacements(events: SoundEvent[], assets: AudioAsset[], videoDuration: number,exclusions:AssetExclusions={}): SoundPlacement[] {
+export function createPlacements(events: SoundEvent[], assets: AudioAsset[], videoDuration: number,exclusions:AssetExclusions & { modelAuthority?: "astra" | "legacy" }={}): SoundPlacement[] {
   const ordered = events.filter(e=>e.descriptionAllowed!==false).sort((a, b) => a.start - b.start);
   const assetById = new Map(eligibleAssets(assets,exclusions).map(a => [a.id, a]));
   let musicAnchor = 0, previousMusic: { end: number; assetId: string } | undefined;
   return ordered.flatMap(event => (event.layers?.length ? event.layers : [{ id: "default", role: event.category === "impact" ? "impact" : event.category, query: event.query, offset: 0, candidates: event.candidates }]).flatMap(layer => {
-    const asset = layer.candidates.flatMap(c => { const a = assetById.get(c.assetId); return a?.usable && !isUnverifiedSwingForTarget(event,a,c.reason) ? [a] : []; })[0];
+    const asset = layer.candidates.flatMap(c => { const a = assetById.get(c.assetId); return a?.usable && (exclusions.modelAuthority === "astra" || !isUnverifiedSwingForTarget(event,a,c.reason)) ? [a] : []; })[0];
     if (!asset?.usable) return [];
     const sync = (isTargetReactionEvent(event) && event.contactTime !== undefined ? event.contactTime : event.start) + layer.offset;
     // Align the strong onset, retaining a bounded lead-in from the original recording.
