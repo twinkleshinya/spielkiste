@@ -206,10 +206,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   const descriptionConstraints=adaptive&&(options.videoDescription?.trim()||options.soundRequirements?.trim())
     ?await adaptive.run('描述要求提取',overviewFrames,extract):await extract(overviewFrames);
   if(descriptionConstraints){brief=creativeContext({...options,descriptionConstraints});progress("已解析描述要求，画面分析后将逐项核对");}
-  const overviewPrompt = (span:Span={start:0,end:duration}) => `你是游戏视频声音导演，只做全片结构提纲，不做逐点配音。当前请求只提供时间范围 [${span.start},${span.end}) 的均匀画面；请用最短中文概括角色、场景、持物、材质、动作顺序和强弱变化，最多 120 个中文字符。只输出 JSON，不要证据长文、不要复述画面、不要列动作事件；角色、持物和动作提纲写入 context 供后续窗口核对。${guardrails}
-返回JSON {"context":"中文简述角色、场景、武器材质与战斗节奏，角色只确认外形不猜游戏专名","focusRegions":[{"actor":"boss","x":0.1,"y":0.2,"width":0.5,"height":0.5,"reason":"需要放大复查的头口或武器动作"}],"events":[${eventShape}]}。focusRegions最多2个，坐标是原图归一化0..1，覆盖该角色在全片中的移动范围，排除字幕HUD；清晰近景可空数组。
-${independent?'先从开头、收尾及清晰姿态辨别同一角色各侧不同物体。额外返回objects数组，每项含actor、side、object、shape（实体轮廓和颜色）、at（看清的绝对秒）。区分固定防具、披风、持物和光效。每次独立追踪实际运动的实体和另一侧是否留在身后，不把相似特效当成同一动作。请在context中按时间顺序简短写出全片动作设计提纲，逐次核对角色、武器、攻击方式、横竖预警亮线、冲刺、命中与受击、落地、起身与复位，指出各次力度、最强点和需要统一的声音标识。只写真实可见的动作，区分预警闪线与实际挥动。后续将按此核对完整的声音设计。':''}本轮events只给环境氛围${options.musicEnabled !== false ? "和背景音乐结构" : "，不要音乐"}，不要把具体动作列入events。
-${options.musicEnabled !== false ? `音乐是创作配乐建议，不是听到原声：给出进入enter、增强build、高潮climax、收束release、退出exit的实际区间，额外字段musicStage及intensity(0..1)，category=music、type=music_cue、query='music boss battle tension orchestral'等本地音乐文件名词；按画面节奏选择合理阶段，无需硬凑5种，区间连续、顺序明确、最多8段、不重叠。结束前安排淡出；不将每次攻击都切成一首新曲。` : ""}`;
+   const overviewPrompt = (span:Span={start:0,end:duration}) => `你是游戏视频声音导演，只做全片结构提纲，不做逐点配音。当前画面范围 [${span.start},${span.end})，请用最短中文概括角色、场景、持物、材质、动作顺序和强弱变化，context最多120个中文字符。不要逐帧解释，不要列具体动作事件，不要输出证据长文；后续动作点位会由独立窗口和接触复核完成。只返回一个完整JSON对象：{"context":"简短提纲","focusRegions":[],"objects":[],"events":[]}。focusRegions最多2个，objects只写可见角色/持物；events只允许环境或背景音乐结构。${options.musicEnabled !== false ? "若画面支持音乐，只给连续的enter/build/climax/release/exit区间，最多4段；不能为每次攻击切歌。" : "不要输出音乐事件。"}`;
   const checked=async(images:Scene[],prompt:string,span:Span,precision:number)=>{
     return adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>{
     const items=z.object({events:z.array(z.record(z.string(),z.unknown())).max(160)}).parse(raw).events;
