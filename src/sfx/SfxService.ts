@@ -997,15 +997,15 @@ export class SfxService {
           const uncovered = addedEvents.filter(event => !(event.layers || []).some(layer => layer.candidates.length) && event.candidates.length === 0);
           if (uncovered.length) {
             for (const event of uncovered) event.requiresHumanReview = true;
-           if (isAstra(child.workflow?.requestedModel)) {
-             child.modelMixPlan = await requestAstraMixPlan(child, taskSignal(controller.signal)!);
-             if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
-           }
             child.warnings.push(`新增描述事件暂未找到可用素材，已保留事件供人工复核：${uncovered.slice(0, 8).map(event => event.description).join("；")}`);
           }
           if (isAstra(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。");
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,child);
           child.placements = [...source.placements, ...newPlacements];
+           if (isAstra(child.workflow?.requestedModel)) {
+             child.modelMixPlan = await requestAstraMixPlan(child, taskSignal(controller.signal)!);
+             if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
+           }
           const reviewRun = { ...child, events: addedEvents, placements: newPlacements };
           applyAccents(reviewRun,measured);
           const reviewed = await usagePhase("audio-source-edit", () => reviewSourceEdits(reviewRun, this.audioProvider(child), new AudioCandidateClips(), this.store.directory(child.id), taskSignal(controller.signal)!));
@@ -1498,5 +1498,4 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
-
 
