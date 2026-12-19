@@ -209,7 +209,9 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, adaptive?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
-  const independent=adaptive&&options.audioOutputMode!=='music';
+  // Astra remains the semantic authority for every output mode, including music-only runs.
+  // The output-mode filter is applied after the model score; it must not switch back to legacy local analysis.
+  const independent=Boolean(adaptive);
   let overviewFrames = adaptive?spreadFrames(frames,independent?Math.min(SFX_WORKFLOW.timing.astraWholeFrames,Math.max(18,Math.ceil(duration*3))):SFX_WORKFLOW.timing.astraOverviewFrames):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
   progress(options.musicEnabled === false? "AI 1/4：理解完整视频、角色和声音事件" : "AI 1/4：理解完整视频、角色和背景音乐结构");
@@ -283,7 +285,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   const inventory=visibleObjects((overview as any)?.objects,duration);
   // Let the score use the scene narrative. Save per-object frame references for independent comparison.
   const outline=context;
-  const proposed:SoundEvent[][]=independent?await directSequence(frames,outline,brief,duration,outputDir,adaptive,originalDirector,signal):[];
+  const proposed:SoundEvent[][]=independent?await directSequence(frames,outline,brief,duration,outputDir,adaptive!,originalDirector,signal):[];
   const completedWindows=proposed.length;
   // Bounded concurrency keeps the local gateway responsive and covers the entire clip.
   for (let i = 0; i < windows.length; i += 2) {
@@ -298,7 +300,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   }
   let actions = adaptive ? preserveModelEvents(proposed) : mergeWindowEvents(proposed);
   if(independent){
-    try{actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive,originalDirector,signal);}
+    try{actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive!,originalDirector,signal);}
     catch(error){
       signal?.throwIfAborted();
       if(!recovery(error)||!actions.length)throw error;
@@ -377,9 +379,9 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
         const start=Math.max(0,anchor-.85),end=Math.min(duration,anchor+1.15);
         const images=strikeView(await media.sampleFrames!(video,start,end,SFX_WORKFLOW.timing.contactFps,path.join(outputDir,'frames',`contact-${i+1}`),signal,768),anchor);
         const actor=event.actor!;
-        const trace=await adaptive.run(`3/4 逐击核对发力物体与受击 ${index+1}/${strikes.length}`,images,async batch=>{
+        const trace=await adaptive!.run(`3/4 逐击核对发力物体与受击 ${index+1}/${strikes.length}`,images,async batch=>{
           const question=strikeQuestion(actor,anchor,batch);
-          return adaptive.verified(batch,SFX_WORKFLOW.version+brief+question,()=>originalDirector.analyzeFrames(batch,question,signal),raw=>readStrike(raw,batch,actor,anchor,lo,hi));
+          return adaptive!.verified(batch,SFX_WORKFLOW.version+brief+question,()=>originalDirector.analyzeFrames(batch,question,signal),raw=>readStrike(raw,batch,actor,anchor,lo,hi));
         },{preserveDensity:true});
         await writeJson(path.join(outputDir,`analysis-contact-${i+1}.json`),{eventId:event.id,originalStart:anchor,originalQuery:event.query,times:images.map(f=>f.start),review:trace});
         applyStrike(actions,event,trace,images,duration,previous,next);
@@ -446,7 +448,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       signal?.throwIfAborted(); if(adaptive&&!recovery(result.reason))throw result.reason; warnings.push(`局部接触复核失败，保留初次点位待复核：${String(result.reason instanceof Error ? result.reason.message : result.reason).slice(0, 200)}`);
     }
   }
-  if(independent)await compareStrikes(actions,{frames,inventory,regions,media,video,duration,outputDir,adaptive,director:originalDirector,warnings,signal});
+  if(independent)await compareStrikes(actions,{frames,inventory,regions,media,video,duration,outputDir,adaptive:adaptive!,director:originalDirector,warnings,signal});
   signal?.throwIfAborted(); progress(options.musicEnabled === false
     ? "AI 4/4：合并跨段事件与画面证据"
     : "AI 4/4：合并跨段事件、整理音乐点位与画面证据");

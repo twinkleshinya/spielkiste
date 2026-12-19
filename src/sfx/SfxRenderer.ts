@@ -103,7 +103,7 @@ export class SfxRenderer {
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
-    if (astraAuthority && run.autoMix && !run.modelMixPlan) throw new Error("Astra 未返回完整混音方案，已停止渲染；原版本保持不变。");
+    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan) throw new Error("Astra 未返回完整混音方案，已停止渲染；原版本保持不变。");
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
     const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
     const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;

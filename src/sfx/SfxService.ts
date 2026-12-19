@@ -813,10 +813,12 @@ export class SfxService {
       this.launch(run, async () => {
         try {
           const index = this.runIndex(run);
-          for (const event of run.events.filter(e => !e.locked)) {
-            run.progress=`匹配本地素材：${event.start.toFixed(2)} 秒 ${event.type}`;
-            await new Promise<void>(resolve=>setImmediate(resolve));
-            repairEventCandidates(event, index);
+          if (!isAstra(run.workflow?.requestedModel)) {
+            for (const event of run.events.filter(e => !e.locked)) {
+              run.progress=`匹配本地素材：${event.start.toFixed(2)} 秒 ${event.type}`;
+              await new Promise<void>(resolve=>setImmediate(resolve));
+              repairEventCandidates(event, index);
+            }
           }
           const candidateIds = new Set(run.events.filter(e => !e.locked).flatMap(e => [...e.candidates, ...(e.layers || []).flatMap(l => l.candidates)].map(c => c.assetId)));
           for (const asset of run.assets.filter(a => candidateIds.has(a.id))) {
