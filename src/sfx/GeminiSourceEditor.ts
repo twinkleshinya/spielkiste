@@ -9,7 +9,8 @@ import {assertProjectExternalProcessingAllowed,projectProcessingPolicy} from './
 export type SourceEditTask = { placementId: string; assetId: string; fileName: string; duration: number; event: { start: number; end: number; type: string; description: string; evidence?: string }; proposed: { sourceStart: number; duration: number } };
 export type SourceEditModel = {model:string;editSources(tasks:SourceEditTask[],samples:import("./GeminiAudioSelector.js").AudioSample[],signal?:AbortSignal):Promise<unknown>};
 export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, clips: AudioClipSource, outputDir: string, signal?: AbortSignal) {
-  const localOnly=projectProcessingPolicy(run).localAudio || isAstra(model.model);
+  const astra=isAstra(model.model);
+  const localOnly=projectProcessingPolicy(run).localAudio;
   if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
   const assets=new Map(run.assets.map(a=>[a.id,a])),events=new Map(run.events.map(e=>[e.id,e]));
   const report={model:localOnly?'local-bounded':model.model,status:"skipped",decisions:[] as {placementId:string;assetId:string;sourceOffset:number;duration:number;basis:"gemini-audio"|"local-bounded";reason:string}[],warnings:[] as string[]};
@@ -24,9 +25,15 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
       continue;
     }
     const local=planSourceEdit(e,p.role,a,run.duration,p.start);
-    Object.assign(p,{sourceOffset:local.sourceOffset,duration:local.duration,...edgeFades(local.duration,true)});
-    p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:local.reason};
-    if(localOnly){report.decisions.push({placementId:p.id,...p.sourceEdit,basis:'local-bounded'});continue;}
+    if (!astra) {
+      Object.assign(p,{sourceOffset:local.sourceOffset,duration:local.duration,...edgeFades(local.duration,true)});
+      p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:local.reason};
+    }
+    if(localOnly){
+      Object.assign(p,{sourceOffset:local.sourceOffset,duration:local.duration,...edgeFades(local.duration,true)});
+      p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:'local-bounded',reason:local.reason};
+      report.decisions.push({placementId:p.id,...p.sourceEdit,basis:'local-bounded'});continue;
+    }
     try {
       if(!samples.has(a.id))samples.set(a.id,await clips.sample(a,false,outputDir,signal));
       tasks.push({placementId:p.id,assetId:a.id,fileName:a.fileName,duration:a.duration!,event:{start:e.start,end:e.end,type:e.type,description:e.description,evidence:e.evidence},proposed:{sourceStart:local.sourceOffset,duration:local.duration}});
@@ -40,7 +47,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   }
   const schema=z.object({edits:z.array(z.object({placementId:z.string(),assetId:z.string(),sourceStart:z.number().finite(),bodyEnd:z.number().finite(),releaseEnd:z.number().finite(),reason:z.string().min(1).max(2000),confidence:z.number().min(0).max(1)})).max(24)});
   let decisions:z.infer<typeof schema>["edits"]=[];
-  if(tasks.length)try{decisions=schema.parse(await model.editSources(tasks,[...samples.values()],signal)).edits;}catch{signal?.throwIfAborted();report.warnings.push("Gemini 源音频剪辑复核失败，已保留有界剪辑和短淡入淡出；不能视为模型已确认。");}
+  if(tasks.length)try{decisions=schema.parse(await model.editSources(tasks,[...samples.values()],signal)).edits;}catch(error){signal?.throwIfAborted();if(astra)throw new Error("Astra 未返回有效源音频剪辑决定，已停止贴片生成；原版本保持不变。",{cause:error});report.warnings.push("Gemini 源音频剪辑复核失败，已保留有界剪辑和短淡入淡出；不能视为模型已确认。");}
   for(const p of wanted) {
     const e=events.get(p.eventId)!,a=assets.get(p.assetId)!, matches=decisions.filter(d=>d.placementId===p.id), d=matches.length===1?matches[0]:undefined;
     const action=e.end-p.start, sample=samples.get(a.id),contact=e.category==='impact'&&e.phase==='contact';
@@ -52,7 +59,8 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
       p.duration=Math.floor((d.releaseEnd-p.sourceOffset+1e-9)*1000)/1000;
       Object.assign(p,edgeFades(p.duration,true));
       p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:"gemini-audio",reason:d.reason};
-    } else report.warnings.push(`${e.start.toFixed(2)} 秒${d?"源音频裁剪区间无效":"缺少有效的模型剪辑决定"}，已保留本地有界剪辑。`);
+    } else if (astra) throw new Error(`${e.start.toFixed(2)} 秒未获得有效的 Astra 源音频剪辑决定，已停止贴片生成；原版本保持不变。`);
+    else report.warnings.push(`${e.start.toFixed(2)} 秒${d?"源音频裁剪区间无效":"缺少有效的模型剪辑决定"}，已保留本地有界剪辑。`);
     report.decisions.push({placementId:p.id,...p.sourceEdit!,basis:p.sourceEdit!.basis==="gemini-audio"?"gemini-audio":"local-bounded"});
   }
   report.status=!wanted.length?"skipped":report.decisions.every(d=>d.basis==="gemini-audio")?"complete":report.decisions.some(d=>d.basis==="gemini-audio")?"partial":"fallback";
