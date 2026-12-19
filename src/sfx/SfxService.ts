@@ -428,7 +428,7 @@ export class SfxService {
       // selected output boundary after that rebuild so a sfx-only request never
       // grows music events back into candidate planning.
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
-      if(clock)quantizeScore(run.events,clock);
+      if(clock && !isAstra(run.workflow?.requestedModel)) quantizeScore(run.events,clock);
       if (isAstra(run.workflow?.requestedModel)) {
         for (let i = 0; i < run.events.length; i++) {
           const event = run.events[i];
