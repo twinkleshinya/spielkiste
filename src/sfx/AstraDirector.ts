@@ -10,6 +10,7 @@ import type {FrameDirector} from './TemporalAnalysis.js';
 
 const timing=SFX_WORKFLOW.timing;
 const cue=z.object({
+  id:z.string().min(1).max(120).optional(),
   at:z.number().finite(),end:z.number().finite(),actor:z.string().min(1).max(100),
   kind:z.enum(['warning','prepare','charge','rush','swing','strike','receive','land','recover','voice','foley','ui','other']),
   sound:z.string().min(1).max(200),query:z.string().min(1).max(160),proof:z.string().min(1).max(400),
@@ -39,7 +40,7 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
     const type=({receive:'target_hit_react',strike:'weapon_hit',swing:'weapon_swing',warning:'ui_warning',recover:'recovery',prepare:'prepare',voice:'vocal'} as Record<string,string>)[c.kind]||c.kind;
     const focus = ['foley','recover','other'].includes(c.kind) ? c.focus || undefined : undefined;
     const byLevel = c.db <= -18 ? 'detail' : c.db <= -11 && !['warning','voice'].includes(c.kind) ? 'support' : 'key';
-    return EventSchema.parse({id:randomUUID(),start:round(c.at),end:round(Math.min(duration,c.end)),type,actor:c.actor,
+    return EventSchema.parse({id:c.id||randomUUID(),start:round(c.at),end:round(Math.min(duration,c.end)),type,actor:c.actor,
       category:contact?'impact':motion?'whoosh':['prepare','recover','foley'].includes(c.kind)?'foley':'other',
       phase:contact?'contact':c.kind==='prepare'?'preparation':c.kind==='charge'?'sustain':c.kind==='recover'?'aftermath':'motion',
       description:c.sound,query:c.query,evidence:c.proof,confidence:.8,source:'vision',candidates:[],requiresHumanReview:true,timingPrecision:precision,
@@ -53,40 +54,19 @@ export function directedEvents(raw:unknown,start:number,end:number,duration:numb
 
 /** The first pass describes the whole clip. Return an executable score, not unrelated per-frame labels. */
 export async function directSequence(frames:Scene[],context:string,brief:string,duration:number,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
-  /*
-   * Keep the independent Astra score intact while bounding each gateway
-   * request. A single 12-second contact sheet can make the CC Switch gateway
-   * hold one request for many minutes. Two overlapping six-second score
-   * windows carry the same whole-clip outline, use denser local frames, and
-   * are independent once the overview has established the actors and objects.
-   * The results are merged and audited in the next stage, so this changes the
-   * transport shape rather than the sound-design rules or required evidence.
-   */
-  const windowSeconds=Math.min(timing.astraWindowSeconds,6);
-  const windows:Array<{start:number;end:number}>=[];
-  for(let start=0;start<duration;start+=windowSeconds){
-    const end=round(Math.min(duration,start+windowSeconds));
-    windows.push({start:round(start),end});
-    if(end>=duration)break;
-  }
-  let scoreNumber=0;
-  const read=async(window:{start:number;end:number}):Promise<SoundEvent[]>=>{
-    const {start,end}=window;
-    const source=frames.filter(f=>f.start>=Math.max(0,start-timing.astraOverlapSeconds)&&f.start<end+timing.astraOverlapSeconds);
-    const images=spreadFrames(source,Math.min(12,Math.max(8,Math.ceil((end-start)*2))));
-    const question=`${prompt}\n全片结构（仅供核对）${context}。全片${duration}秒，时间取画面绝对秒，只列同步点在[${start},${end})的声音；跨界动作看前后画面，不能重复。窗口前后各保留少量画面用于判断连续动作。${brief}`;
-    const result=await adaptive.run(`2/4 独立声音编排 ${start}–${end} 秒`,images,async batch=>{
-      const verified=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,start,end,duration,(end-start)/batch.length)}));
-      const number=++scoreNumber;
-      await writeJson(path.join(outputDir,`analysis-score-${number}.json`),{start,end,result:verified.raw});
-      return verified.events;
-    },{preserveDensity:true});
-    return result;
-  };
-  // Run independent windows together. The model still receives the same
-  // full-clip outline; only the request payload is split for gateway latency.
-  const results=await Promise.all(windows.map(read));
-  return results;
+  // One full-clip score is the only source of semantic event decisions in Astra mode.
+  // AdaptiveAnalysis may retry a transport request, but local code never designs
+  // independent windows and never chooses a local winner.
+  const images=spreadFrames(frames,Math.min(timing.astraWholeFrames,Math.max(18,Math.ceil(duration*3))));
+  const question=
+    prompt+'\n全片绝对时间范围 [0,'+duration+')。先从头到尾建立唯一的声音设计方案，再返回完整事件清单。全片结构：'+context+'。'+brief+
+    '\n所有动作、漏项、命中/挥空、受击、落地、吼叫、蓄力和留白都由你决定；不要把工作拆成窗口后独立设计。只输出覆盖全片的最终 cues，不要输出分析过程。';
+  const result=await adaptive.run('2/4 全片独立声音编排',images,async batch=>{
+    const verified=await adaptive.verified(batch,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(batch,question,signal),raw=>({raw,events:directedEvents(raw,0,duration,duration,1/30)}));
+    await writeJson(path.join(outputDir,'analysis-score-full.json'),{frames:batch.length,result:verified.raw});
+    return verified.events;
+  },{preserveDensity:true});
+  return [result];
 }
 
 /** Audit the sequence together, using absolute times. Only explicit, evidenced corrections can modify a cue. */
@@ -94,33 +74,21 @@ export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration
   const result:SoundEvent[]=[];
   for(let start=0;start<duration;start+=timing.astraWindowSeconds){
     const end=Math.min(duration,start+timing.astraWindowSeconds);
-    const group=actions.filter(e=>e.start>=start&&e.start<end);
+    const group=actions.filter(e=>e.start<end&&e.end>start);
     const source=frames.filter(f=>f.start>=start-.35&&f.start<end+.35);
     const selected=spreadFrames(source,timing.astraAuditFrames);
-    const list=group.map((e,id)=>[id,e.start,e.actor,e.direction?.kind,e.description,e.query,e.direction?.db,e.direction?.focus]);
-    const question=`${prompt}\n全片编排查漏。先单独观察画面中各侧实体的轮廓、角色接近速度、目标倒飞与身体触地、每次亮线和伤害首次出现、最终复位。再对照草稿，修正遗漏和误判，分别检查每个角色每次动作。画面为准，不要为了增加数量重复音效。查漏也要删去无独立听觉意义的重复随动，用对应原编号和原时间复核，不能遗漏真正改变动作的转折。只输出补充或纠正项，正确点位不复述。JSON {"cues":[按上面格式],"replace":[被纠正的旧编号数字]}。只有同一角色同一时间的纠正有可见依据时才可替换。时间范围[${start},${end})，全长${duration}秒。草稿[编号,秒,角色,用途,意图,检索词,强弱,主次]：${JSON.stringify(list)}。${brief}`;
-    const reviewed=await adaptive.run(`2/4 全片编排查漏 ${start}–${end} 秒`,selected,async images=>adaptive.verified(images,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(images,question,signal),raw=>{
-      const additions=directedEvents(raw,start,end,duration,(end-start)/images.length);
-      const {replace}=z.object({replace:z.array(z.number().int().nonnegative()).default([])}).parse(raw);
-      const used=new Set<number>();
-      const keep=group.filter((e,i)=>{
-        if(!replace.includes(i))return true;
-        const match=additions.findIndex((a,j)=>!used.has(j)&&e.actor===a.actor&&Math.abs(e.start-a.start)<(a.direction?.kind===e.direction?.kind&&['recover','prepare'].includes(a.direction!.kind) ? .75 : .4)&&
-          (a.direction?.focus!=='omit'||a.direction.kind===e.direction?.kind&&Math.abs(e.start-a.start)<.1&&e.direction.focus!=='lead')&&
-          (a.direction?.kind===e.direction?.kind||['swing','rush'].includes(e.direction?.kind||'')&&['swing','rush'].includes(a.direction?.kind||'')));
-        if(match<0)return true;
-        used.add(match);
-        if (additions[match].direction?.focus === 'omit') {
-          // Carry the original evidence through the final description check.
-          additions[match] = {...e,direction:{...e.direction!,focus:'omit'}};
-        }
-        return false;
-      });
-      const novel=additions.filter((a,j)=>used.has(j)||a.direction?.focus!=='omit'&&!keep.some(e=>e.actor===a.actor&&e.direction?.kind===a.direction?.kind&&Math.abs(e.start-a.start)<.18));
-      return {raw,events:[...keep,...novel]};
+    const list=group.map(e=>({id:e.id,start:e.start,end:e.end,actor:e.actor,type:e.type,phase:e.phase,description:e.description,query:e.query,category:e.category,importance:e.importance,direction:e.direction}));
+    const question=prompt+'\n这是唯一全片设计的局部复核，不是重新编排。全片范围 [0,'+duration+')，当前复核 ['+start+','+end+')。已有事件带有不可变 ID：'+JSON.stringify(list)+'。只返回需要新增或纠正的最终事件。若纠正已有事件，必须原样带回对应 id，并在 replaceEventIds 中写该 id；若已有事件正确，不要复述。不要按时间、角色或类型自行匹配替换，不要删除未列入 replaceEventIds 的事件。所有判断仍以画面为准。JSON {"replaceEventIds":["已有ID"],"cues":[按上面格式，纠正事件保留原id]}\n'+brief;
+    const reviewed=await adaptive.run('2/4 全片编排查漏 '+start+'–'+end+' 秒',selected,async images=>adaptive.verified(images,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(images,question,signal),raw=>{
+      const parsed=z.object({replaceEventIds:z.array(z.string()).max(60).default([]),cues:z.array(cue).max(100).default([])}).parse(raw);
+      const replace=new Set(parsed.replaceEventIds);
+      for(const id of replace)if(!group.some(e=>e.id===id))throw new TimingAnswerError('模型要求替换不存在的事件ID');
+      const events=directedEvents({cues:parsed.cues},start,end,duration,(end-start)/Math.max(1,images.length));
+      return {raw,replace:[...replace],events};
     }));
-    await writeJson(path.join(outputDir,`analysis-audit-${start}.json`),{list,result:reviewed.raw});
-    result.push(...reviewed.events);
+    await writeJson(path.join(outputDir,'analysis-audit-'+start+'.json'),{start,end,result:reviewed.raw,replaceEventIds:reviewed.replace});
+    const replaced=new Set(reviewed.replace);
+    result.push(...group.filter(e=>!replaced.has(e.id)),...reviewed.events);
   }
   return result.sort((a,b)=>a.start-b.start);
 }
@@ -141,4 +109,6 @@ export function linkDirectedReactions(actions:SoundEvent[]){
   // An orphan receiving layer must not survive a disproved or missing attack.
   return actions.filter(e=>e.direction?.kind!=='receive'||e.sourceAttackEventId);
 }
+
+
 
