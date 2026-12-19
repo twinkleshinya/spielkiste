@@ -97,12 +97,12 @@ export class SfxRenderer {
     return this.renderPrepared(run,outputDir,options);
   }
   private async renderPrepared(run:SfxRun,outputDir:string,options:NonNullable<Parameters<SfxRenderer['renderPreview']>[2]>) {
-    const preserveSourceEdits=options.preserveSourceEdits ?? (run.workflow?.options.audioWorkflow==='1.0.0'||options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
-    await hydratePlacements(run,{preserveEdits:preserveSourceEdits});
+    const preserveSourceEdits=options.preserveSourceEdits ?? (run.workflow?.options.audioWorkflow==="1.0.0"||options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
+    const astraAuthority = isAstra(run.workflow?.requestedModel);
+    await hydratePlacements(run,{preserveEdits:preserveSourceEdits || astraAuthority});
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
-    const astraAuthority = isAstra(run.workflow?.requestedModel);
     if (astraAuthority && run.autoMix && !run.modelMixPlan) throw new Error("Astra 未返回完整混音方案，已停止渲染；原版本保持不变。");
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
     const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
