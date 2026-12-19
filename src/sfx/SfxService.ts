@@ -456,6 +456,7 @@ export class SfxService {
       if (isAstra(run.workflow?.requestedModel) && run.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成全部候选选材，已保留缺口；不会用本地规则替代。请点击继续重试或调整素材库。");
       run.placements = createPlacements(run.events, run.assets, run.duration,run);
       if (!isAstra(run.workflow?.requestedModel)) applyAccents(run,measured);
+      await hydratePlacements(run,{preserveEdits:true});
       if (isAstra(run.workflow?.requestedModel)) {
         run.progress = "Astra 正在制定全片源区间与混音方案";
         run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
@@ -465,7 +466,7 @@ export class SfxService {
         const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
         run.warnings.push(...reviewed.warnings);
       }
-      await hydratePlacements(run,{preserveEdits:!!measured});
+      await hydratePlacements(run,{preserveEdits:!!measured || isAstra(run.workflow?.requestedModel)});
       const descriptionGaps=run.analysisReport?.descriptionReview?.requirements.filter(r=>r.status!=='located'||!r.eventIds.length||r.eventIds.some(id=>!run.events.some(e=>e.id===id&&!e.muted)||!run.placements.some(p=>p.eventId===id&&p.enabled)));
       if(descriptionGaps?.length)run.warnings.push(`描述要求尚未完整配声：${descriptionGaps.map(r=>r.text).join('；')}。请补充画面说明或更换素材库后重新分析。`);
       if (parsed.autoRender && run.placements.length) {
