@@ -31,8 +31,8 @@ export async function testSelectionKeepsCompatibleBaseline() {
     const previous = createPlacements([e], [a], 6);
     const options = { outputDir: root, cacheDir: path.join(root, "cache"), previousPlacements: previous };
     const report = await new GeminiAudioSelector(model, clips).select([e], { version: 1, root: ".", generatedAt: "now", assets: [a], warnings: [] }, options);
-    assert.equal(e.layers![0].candidates[0]?.assetId, a.id, "uncertain reselection must retain a previously used compatible charge bed");
-    assert.equal(report.fallbackLayers, 1, "retained source material must be disclosed as fallback, never as a fresh AI choice");
+    assert.equal(e.layers![0].candidates.length, 0, "a model rejection must leave the layer unselected");
+    assert.equal(report.rejectedLayers, 1, "model rejection must be disclosed instead of silently retaining a local baseline");
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
@@ -154,11 +154,11 @@ export async function testGeminiAudioSelectionBoundaries() {
     const selector = new GeminiAudioSelector(model, clips);
     const report = await selector.select(events, index, { outputDir: root, cacheDir: path.join(root, "cache") });
     assert.equal(events[0].layers![0].candidates.length, 0, "explicit no-fit cannot silently select first candidate");
-    assert.equal(events[1].layers![0].candidates[0].assetId, "a", "fabricated asset ID must not enter placements");
+    assert.equal(events[1].layers![0].candidates.length, 0, "fabricated asset ID must not enter placements");
     assert.equal(events[2].layers![0].candidates[0].reason, "filename", "locked events must remain unchanged");
     assert.equal(report.rejectedLayers, 1);
     assert.equal(report.fallbackLayers, 1);
-    assert.equal(report.decisions.find(d=>d.eventIds.includes("invalid"))?.assetId,"a","fallback evidence must identify the retained choice rather than implying silence");
+    assert.equal(report.decisions.find(d=>d.eventIds.includes("invalid"))?.assetId,null,"invalid model output must remain an unresolved gap");
     const before = calls;
     const abort = new AbortController(); abort.abort(new Error("cancelled"));
     await assert.rejects(selector.select(events, index, { outputDir: root, cacheDir: root, signal: abort.signal }), /cancelled/);
@@ -167,7 +167,7 @@ export async function testGeminiAudioSelectionBoundaries() {
     const fallback = [cue("e", ["a", "b"])];
     const failed = await broken.select(fallback, index, { outputDir: root, cacheDir: path.join(root, "empty-cache") });
     assert.equal(failed.status, "fallback");
-    assert.equal(fallback[0].layers![0].candidates[0].assetId, "a");
+    assert.equal(fallback[0].layers![0].candidates.length, 0);
     assert.equal(failed.analyzedAssets, 0);
     assert.ok(failed.warnings.length);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
@@ -249,7 +249,8 @@ export async function testGeminiAudioDistinctLayers() {
     const selector = new GeminiAudioSelector(model, { async sample(a) { return { assetId: a.id, data: "d2F2", format: "wav", segments: [{ start: 0, end: 2 }] }; } });
     await selector.select([e], { version: 1, root: ".", generatedAt: "now", assets: [asset("a"), asset("b")], warnings: [] }, { outputDir: root, cacheDir: path.join(root, "cache") });
     const placements = createPlacements([e], [asset("a"), asset("b")], 4);
-    assert.equal(new Set(placements.map(p => p.assetId)).size, placements.length, "AI cannot duplicate the same sound across impact and decorative layers");
+    assert.equal(placements.length, 2, "the model may intentionally reuse one recording across layers");
+    assert.equal(new Set(placements.map(p => p.assetId)).size, 1, "local code must not force cross-layer deduplication");
     for (const missing of [0, 1]) {
       const mixed = cue(`mixed-${missing}`, ["a", "b"]);
       mixed.layers!.push({ ...structuredClone(mixed.layers![0]), id: "tail", role: "tail" });
