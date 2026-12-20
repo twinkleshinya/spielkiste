@@ -121,7 +121,7 @@ export async function testOnboardingProvidersUseSavedModel() {
     const seen: string[] = [];
     globalThis.fetch = async (_url, init) => {
       const body = JSON.parse(String(init?.body)); seen.push(body.model);
-      return Response.json({ model: "gemini-team", choices: [{ message: { content: "{}" } }] });
+      return Response.json({ model: body.model, choices: [{ message: { content: "{}" } }] });
     };
     try {
       const thumbnail = path.join(root, "image.jpg"); await fs.writeFile(thumbnail, "fixture");
