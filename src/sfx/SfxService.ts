@@ -19,7 +19,6 @@ import { AudioLibraryIndexer } from "./AudioLibraryIndexer.js";
 import { SfxVideoAnalyzer } from "./SfxVideoAnalyzer.js";
 import { MediaTools, type MediaSource } from "./MediaTools.js";
 import { OllamaVisionProvider } from "./OllamaVisionProvider.js";
-import { GeminiVideoProvider } from "./GeminiVideoProvider.js";
 import { CcSwitchVisionProvider } from "./CcSwitchVisionProvider.js";
 import { createPlacements } from "./PlacementEngine.js";
 import { SfxRenderer, eventsForOutputMode, placementsForOutputMode } from "./SfxRenderer.js";
@@ -394,7 +393,7 @@ export class SfxService {
       run.progress = parsed.analysisMode === "scene" ? "检测镜头边界并生成复核清单" : "分析画面动作、物体、环境和声音意图";
       await this.store.save(run);
       const useVision = parsed.analysisMode === "auto" || parsed.analysisMode === "ollama";
-      if (parsed.analysisMode === "auto" && process.env.SFX_USE_CCSWITCH === "0" && (parsed.workflowPreset==="reference-v6" || !(process.env.SFX_USE_GEMINI === "1" && process.env.GEMINI_API_KEY?.trim()))) throw new SfxError("自动点位分析必须连接 AI。标准流程使用本机 CC Switch 专用配置，请检查连接。");
+      if (parsed.analysisMode === "auto" && process.env.SFX_USE_CCSWITCH === "0") throw new SfxError("自动点位分析必须连接 AI。请打开本机 CC Switch 兼容网关后重试。");
       // The model pinned at submission is the authority for every automatic
       // stage. Never let a direct Google Gemini environment variable or an old
       // custom-workflow branch silently replace the model selected in the UI.
