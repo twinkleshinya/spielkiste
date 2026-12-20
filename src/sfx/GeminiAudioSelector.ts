@@ -120,7 +120,9 @@ export class GeminiAudioSelector {
     }
     report.audio = [...descriptions.values()]; report.analyzedAssets = descriptions.size;
     for(const group of groups) {
-      group.ids=group.ids.filter(id=>assets.get(id)?.usable);
+      // Keep failed IDs until the per-group failure pass below records the gap.
+      // They are not sent to the model because candidateRows requires a description.
+      group.ids=group.ids.filter(id=>assets.get(id)?.usable || descriptionFailures.has(id));
       for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>assets.get(c.assetId)?.usable);
     }
     for(const group of groups.filter(g=>g.taskId!=="music:continuous")) {
