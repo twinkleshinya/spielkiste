@@ -213,6 +213,9 @@ export async function testAutoMixFork() {
   try {
     const service = new SfxService(root);
     const source = await service.store.createRun({ videoPath: "v.mp4", libraryPath: root });
+    // This test exercises the saved-timeline compatibility path without a
+    // live gateway response.
+    source.workflow!.requestedModel = "legacy-fixture";
     source.duration = 6; source.status = "ready"; source.analysisMode = "ccswitch";
     source.analysisReport = { workflow: "temporal", model: "gemini-4-argon", windows: 1, refinedContacts: 1, timingNote: "Gemini timing" };
     source.assets = [asset("bad", "sword_foley_start.wav"), asset("good", "sword_foley_end.wav")];
