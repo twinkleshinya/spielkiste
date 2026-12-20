@@ -131,7 +131,8 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preserv
       enabled: item.enabled,
       gainDb: round(item.gainDb)
     });
-  }\n  return run;
+  }
+  return run;
 }
 
 export function modelDuckFilter(placementId: string, placementStart: number, placementDuration: number, plan: ModelMixPlan) {

@@ -128,10 +128,12 @@ export class SfxRenderer {
         run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-preserved-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:0,targetLufs:SFX_WORKFLOW.mix.targetLufs,truePeakDb:SFX_WORKFLOW.mix.truePeakDb};
       } else {
       const byId = new Map(plan.placements.map(item => [item.placementId, item]));
+      const preserveModelSource = run.workflow?.operation === 'automix' && run.workflow?.source === 'reused';
       for (const p of run.placements) {
         const item = byId.get(p.id);
         if (!item) { if (p.enabled && !p.locked) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案缺少贴片 ${p.id}，已停止渲染。`); continue; }
-        p.enabled = item.enabled; p.gainDb = item.gainDb; p.fadeIn = item.fadeIn; p.fadeOut = item.fadeOut;
+        p.enabled = item.enabled; p.gainDb = item.gainDb;
+        if (!preserveModelSource) { p.fadeIn = item.fadeIn; p.fadeOut = item.fadeOut; }
       }
       if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
       run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
