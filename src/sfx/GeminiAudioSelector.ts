@@ -325,7 +325,7 @@ export class GeminiAudioSelector {
       report.rejectedLayers++;report.decisions.push({taskId,eventIds:[event.id],assetId:null,basis:'audio-context',reason:'初筛及扩展检索均未获得可验证候选，声音尚未匹配'});
     }
     if(remaining.length)report.warnings.push(`声音尚未匹配，需补充素材或重试：${remaining.join('；')}`);
-    report.status = !groups.length&&!missing.length ? "skipped" : remaining.length ? "partial" : report.fallbackLayers === 0 ? "complete" : report.selectedLayers + report.rejectedLayers > 0 ? "partial" : "fallback";
+    report.status = !groups.length&&!missing.length ? "skipped" : report.fallbackLayers > 0 && report.selectedLayers + report.rejectedLayers === 0 ? "fallback" : remaining.length ? "partial" : report.fallbackLayers === 0 ? "complete" : report.selectedLayers + report.rejectedLayers > 0 ? "partial" : "fallback";
     report.warnings = [...new Set(report.warnings)];
     if (wanted.length < new Set(groups.flatMap(g => g.ids)).size) report.warnings.push(`候选音频分析达到${SFX_WORKFLOW.selection.maxAudioAssets}份上限，未分析的候选不代替模型决策；${requiresProjectAudioReview(index)?'仅供人工试听。':'可在模型重试或更新索引后继续。'}`);
     report.elapsedMs = Date.now() - selectionStarted;
