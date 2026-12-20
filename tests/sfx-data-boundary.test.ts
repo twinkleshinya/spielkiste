@@ -199,7 +199,8 @@ export async function testPrivateLocalPreviewRendersWithoutNetwork(){
     await runFfmpeg(['-v','error','-y','-f','lavfi','-i','color=c=blue:s=160x90:r=24:d=2','-c:v','libx264','-pix_fmt','yuv420p',video],{});
     await runFfmpeg(['-v','error','-y','-f','lavfi','-i','sine=frequency=150:duration=0.7','-c:a','pcm_s16le',audio],{});
     const store=new SfxRunStore(path.join(root,'runs'));
-    const run=await store.createRun({videoPath:video,libraryPath:root,analysisMode:'scene',name:'private synthetic media',autoMix:true,audioOutputMode:'sfx'});
+    const run=await store.createRun({videoPath:video,libraryPath:root,analysisMode:'scene',workflowPreset:'custom',name:'private synthetic media',autoMix:true,audioOutputMode:'sfx'});
+    run.workflow!.requestedModel='legacy-fixture';
     run.duration=2;run.styleProfile=privateFrameProfile();run.status='ready';run.originalMuted=true;
     const modulePath='../src/sfx/DataBoundary.js';const dataBoundary:any=await import(modulePath);
     await dataBoundary.withProjectDataBoundary(run,store.directory(run.id),'local-test',async()=>{

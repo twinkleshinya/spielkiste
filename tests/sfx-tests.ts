@@ -190,7 +190,8 @@ export async function testSfxRendering() {
     const event: SoundEvent = { id: "evt", start: 0.5, end: 1.5, description: "测试", query: "tone", category: "impact", confidence: 1, type: "test", source: "manual", candidates: [{ assetId: asset.id, score: 1, reason: "test" }], requiresHumanReview: false };
     const placements = createPlacements([event], index.assets, 2);
     const store = new SfxRunStore(path.join(root, "runs"));
-    let run = await store.createRun({ videoPath: video, libraryPath: root, name: "test", analysisMode: "scene" });
+    let run = await store.createRun({ videoPath: video, libraryPath: root, name: "test", analysisMode: "scene", workflowPreset: "custom", aiSelection:false });
+    run.workflow!.requestedModel='legacy-fixture';
     run = { ...run, duration: 2, assets: index.assets, events: [event], placements, status: "ready" };
     await store.save(run);
     assert.deepEqual((await store.readRun(run.id)).placements, placements);

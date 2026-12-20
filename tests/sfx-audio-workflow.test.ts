@@ -16,7 +16,8 @@ export async function testAstraEngineering(){
   try{
     const make=(source:string,args:string[],file:string)=>runFfmpeg(['-loglevel','error','-f','lavfi','-i',source,...args,file]);
     await make('color=c=navy:s=256x144:r=30:d=1.5',['-c:v','libx264'],videoPath);
-    const run=await store.createRun({videoPath,libraryPath:root,workflowPreset:'reference-v6',name:'重音测试',audioOutputMode:'sfx'});
+    const run=await store.createRun({videoPath,libraryPath:root,workflowPreset:'custom',analysisMode:'scene',aiSelection:false,autoMix:true,name:'重音测试',audioOutputMode:'sfx'});
+    if (run.workflow) run.workflow.requestedModel='legacy-fixture';
     assert.equal(usesScore(run),false,'old runs must not migrate on open');
     run.workflow!.options.audioWorkflow='1.0.0';
     run.duration=1.5;

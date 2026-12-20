@@ -116,7 +116,8 @@ export async function testDistanceRenderedHeadroom() {
     await runFfmpeg(["-v","error","-y","-f","lavfi","-i","sine=frequency=900:duration=2","-c:a","pcm_s24le",audio]);
     const store=new SfxRunStore(path.join(root,"runs"));
     const render=async(range:"near"|"far",sequence=false)=>{
-      const run=await store.createRun({videoPath:video,libraryPath:root});
+      const run=await store.createRun({videoPath:video,libraryPath:root,workflowPreset:'custom',analysisMode:'scene',aiSelection:false});
+      run.workflow!.requestedModel='legacy-fixture';
       const events=sequence?[
         event("close",{start:.3,end:1.1,distance:distance("near"),importance:"key"}),
         event("distant",{start:1.9,end:2.7,distance:distance("far"),importance:"key"}),
