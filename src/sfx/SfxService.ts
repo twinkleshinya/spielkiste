@@ -814,7 +814,7 @@ export class SfxService {
       this.launch(run, async () => {
         try {
           const index = this.runIndex(run);
-          if (!isAstra(run.workflow?.requestedModel)) {
+          if (!isModelDriven(run.workflow?.requestedModel)) {
             for (const event of run.events.filter(e => !e.locked)) {
               run.progress=`匹配本地素材：${event.start.toFixed(2)} 秒 ${event.type}`;
               await new Promise<void>(resolve=>setImmediate(resolve));
@@ -995,15 +995,15 @@ export class SfxService {
           addedEvents.splice(0,addedEvents.length,...normalizeContactEvents(addedEvents,source.duration));
           child.events = [...source.events, ...addedEvents].sort((a, b) => a.start - b.start);
           const index = this.runIndex(child);
-          if (isAstra(child.workflow?.requestedModel)) for (const event of addedEvents) planModelCandidateManifest(event,index,SFX_WORKFLOW.independent.searchLimit); else await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
-          if (!isAstra(child.workflow?.requestedModel)) await prepareCandidates(addedEvents, index, message => { child.progress = message; }, taskSignal(controller.signal)!);
+          if (isModelDriven(child.workflow?.requestedModel)) for (const event of addedEvents) planModelCandidateManifest(event,index,SFX_WORKFLOW.independent.searchLimit); else await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
+          if (!isModelDriven(child.workflow?.requestedModel)) await prepareCandidates(addedEvents, index, message => { child.progress = message; }, taskSignal(controller.signal)!);
           const measured=await this.selectAudioForEvents(child, addedEvents, taskSignal(controller.signal)!, supplementBrief);
           const uncovered = addedEvents.filter(event => !(event.layers || []).some(layer => layer.candidates.length) && event.candidates.length === 0);
           if (uncovered.length) {
             for (const event of uncovered) event.requiresHumanReview = true;
             child.warnings.push(`新增描述事件暂未找到可用素材，已保留事件供人工复核：${uncovered.slice(0, 8).map(event => event.description).join("；")}`);
           }
-          if (isAstra(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。");
+          if (isModelDriven(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。");
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,{...child,modelAuthority:isAstra(child.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(child.workflow?.requestedModel||"")?"model":"legacy"});
           child.placements = [...source.placements, ...newPlacements];
            if (isAstra(child.workflow?.requestedModel)) {

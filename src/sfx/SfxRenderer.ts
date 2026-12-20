@@ -67,7 +67,7 @@ export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:
     : "";
   const modelHighPass = run.modelMixPlan?.placements.find(item => item.placementId===p.id)?.highPassHz;
   const {highPass:fallbackHighPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
-  const highPass = isAstra(run.workflow?.requestedModel) ? (modelHighPass && modelHighPass>0 ? `highpass=f=${modelHighPass}` : "") : fallbackHighPass;
+  const highPass = isModelDriven(run.workflow?.requestedModel) ? (modelHighPass && modelHighPass>0 ? `highpass=f=${modelHighPass}` : "") : fallbackHighPass;
   return {duck,highPass,fades};
 }
 
