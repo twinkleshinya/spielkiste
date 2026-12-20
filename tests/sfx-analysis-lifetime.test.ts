@@ -33,6 +33,7 @@ export async function testAnalysisCanProgressPastThirtyMinutes(){
     };
     const service=new SfxService(path.join(root,"output"));
     const {runId}=await service.create({videoPath:path.join(root,"video.mp4"),libraryPath:root,analysisMode:"scene",workflowPreset:"custom",autoRender:false,aiSelection:false,reusePreserved:false});
+    const active=(service as any).active.get(runId); if(active?.workflow) active.workflow.requestedModel='legacy-fixture';
     const run=await service.waitForIdle(runId);
     assert.equal(wasAborted,false,"a progressing multi-request analysis must have no total deadline");
     assert.equal(run.status,"ready",run.error);
