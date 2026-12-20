@@ -69,7 +69,7 @@ export async function testTemporalFocusConsolidatesDebrisWithoutLosingKeyActions
       category: 'foley', phase: 'aftermath', description: '镜头特写：碎石滚动是画面主体', query: 'rock fragment', evidence: '近景特写，石块在画面中央滚动' });
     const media: any = { sampleFrames: async (_v: string, start: number, end: number, fps: number) =>
       Array.from({ length: Math.ceil((end - start) * fps) }, (_, i) => ({ start: start + i / fps, end: Math.min(end, start + (i + 1) / fps), thumbnail: 'fixture.jpg' })) };
-    const director = { model: 'gemini-test', analyzeFrames: async (_frames: unknown[], prompt: string) => {
+    const director = { model: 'legacy-fixture', analyzeFrames: async (_frames: unknown[], prompt: string) => {
       if (prompt.includes('先理解完整视频')) return { context: '连续攻击与吼叫，边缘有碎石', events: [] };
       if (prompt.includes('短窗动作复查')) return { replaceEventIds: [], events: [] };
       if (prompt.includes('动作覆盖查漏')) return { events: [] };
