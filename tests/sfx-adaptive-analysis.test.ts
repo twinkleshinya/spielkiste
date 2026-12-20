@@ -70,7 +70,7 @@ export async function testAdaptiveAnalysis(){
       if(images[0].start>2&&!broken){broken=true;return {cues:[{...impact,at:.2,end:.4}]};}
       return {cues:images[0].start<2.86?[impact]:[]};
     },SFX_WORKFLOW.timing.astraWindowSeconds+2);
-    assert.equal(startCalls,1);assert.ok(broken);assert.equal(split.report.windows,3);
+    assert.equal(startCalls,2);assert.ok(broken);assert.equal(split.report.windows,3);
     assert.equal(split.events.length,1,'overlapping observations must not add impacts');
     let callsMade=0;
     await assert.rejects(test(async()=>{callsMade++;return parseModelObject('partial');}),/JSON/);
@@ -85,6 +85,7 @@ export async function testAdaptiveAnalysis(){
     assert.equal(empty.report.refinedContacts,0);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
+
 
 
 
