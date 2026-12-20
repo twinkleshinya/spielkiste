@@ -114,7 +114,8 @@ export async function testThreeConcurrentProjectsRenderPlayablePreviews(){
   const video=path.join(root,'silent.mp4'),audio=path.join(root,'action.wav');
   await runFfmpeg(['-v','error','-y','-f','lavfi','-i','color=c=blue:s=160x90:r=24:d=2','-c:v','libx264','-pix_fmt','yuv420p',video]);
   await runFfmpeg(['-v','error','-y','-f','lavfi','-i','sine=frequency=330:duration=1',audio]);
-  const runs=await Promise.all([0,1,2].map(n=>service.store.createRun({name:`真实并发${n}`,videoPath:video,libraryPath:root})));
+  const runs=await Promise.all([0,1,2].map(n=>service.store.createRun({name:`真实并发${n}`,videoPath:video,libraryPath:root,workflowPreset:"custom",analysisMode:"scene",aiSelection:false,autoMix:false})));
+  for (const run of runs) run.workflow!.requestedModel = "legacy-fixture";
   const barrier=deferred();let entered=0;
   for(const [n,run]of runs.entries()){
    const start=.2+n*.25;
