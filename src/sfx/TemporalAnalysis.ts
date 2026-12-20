@@ -233,7 +233,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
    const overviewRaw=async(images:Scene[],prompt:string)=>adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>raw);
    const fullSpan={start:0,end:duration};
    let overview:unknown;
-    if(adaptive && overviewFrames.length>12){
+    if(adaptive && overviewFrames.length>12 && duration > SFX_WORKFLOW.timing.astraWholeSeconds){
      const midpoint=round(duration/2);
      const parts=[
        {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),2)},
@@ -489,6 +489,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus: beforeAuthority, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
+
 
 
 
