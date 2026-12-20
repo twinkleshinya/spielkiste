@@ -38,6 +38,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   if(!policy.audioAllowed || !policy.internalDataAllowed) throw new Error(`当前项目策略禁止把素材判断所需信息交给 ${model}；请改为本地选材或先允许公司网关处理素材元数据。`);
   const report:SelectionReport={model,processing:'gateway',status:'skipped',analyzedAssets:0,cachedAssets:0,selectedLayers:0,rejectedLayers:0,fallbackLayers:0,pendingAuditionLayers:0,warnings:[],decisions:[],audio:[]};
   const assets=new Map(index.assets.map(a=>[a.id,a]));
+  const brief = (options.brief || index) as SelectionOptions["brief"] & Partial<AudioLibraryIndex>;
   const tasks=events.filter(e=>!e.locked).flatMap(event=>(event.layers||[]).flatMap(layer=>{
     delete layer.astraMix;
     const decision: SelectionReport['decisions'][number]={taskId:`${event.id}:${layer.id}`,eventIds:[event.id],assetId:null,reason:`等待 ${model} 对候选素材作最终判断`,basis:'fallback'};
@@ -54,7 +55,6 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   if(!tasks.length){report.status='complete';report.elapsedMs=Date.now()-started;return report;}
   report.status='partial';report.ruleRetainedLayers=0;report.selectedLayers=0;
   const design=tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
-  const brief = (options.brief || index) as SelectionOptions["brief"] & Partial<AudioLibraryIndex>;
   const anonymousPreferences = {
     libraryPreferenceWeights: (brief.libraryPreferences || []).map((p, index) => ({path: `priority-${index + 1}`, directory: path.basename(p.path), weight: p.weight})),
     keywordPreferences: (brief.keywordPreferences || []).map(p => ({keyword: p.keyword, weight: p.weight, scope: p.scope})),
