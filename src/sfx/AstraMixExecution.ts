@@ -2,6 +2,7 @@ import { isAstra, isModelDriven, ASTRA_MODEL } from './WorkflowPolicy.js';
 import { requestModelPlan } from './AstraSelector.js';
 import { taskSignal } from './TaskControl.js';
 import { z } from 'zod';
+import { creativeContext } from './CreativeBrief.js';
 import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
 import type { AiReasoningEffort } from './SfxAiConfig.js';
 
@@ -69,9 +70,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Pr
     soundRequirements: run.soundRequirements,
     style: run.style,
     referenceWorks: run.referenceWorks,
-    styleProfile: run.styleProfile,
-    referenceStyles: run.referenceStyles,
-    styleCompatibility: run.styleCompatibility,
+    creativeBrief: creativeContext(run),
     descriptionConstraints: run.descriptionConstraints,
     audioOutputMode: run.audioOutputMode,
     libraryRootNames: run.libraryRootNames || run.libraryPaths?.map(value => value.split(/[\\/]/).at(-1)).filter(Boolean),

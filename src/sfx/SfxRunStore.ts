@@ -58,13 +58,13 @@ export class SfxRunStore {
   }
   async createRun(input: z.input<typeof CreateRunSchema>): Promise<SfxRun> {
     const parsed = CreateRunSchema.parse(input);
-    const run: SfxRun = { version: 1, id: randomUUID(), projectId: parsed.projectId, name: parsed.name, createdAt: new Date().toISOString(), revision: 0, status: "analyzing", progress: "等待分析", videoPath: path.resolve(parsed.videoPath), libraryPath: path.resolve(parsed.libraryPath), libraryPaths: (parsed.libraryPaths || [parsed.libraryPath]).map(value => path.resolve(value)), duration: 0, originalGainDb: parsed.originalGainDb, originalMuted:parsed.workflowPreset==="reference-v6",audioOutputMode: parsed.audioOutputMode || "all",analysisMode: parsed.analysisMode, warnings: [], scenes: [], assets: [], events: [], placements: [] };
+    const run: SfxRun = { version: 1, id: randomUUID(), projectId: parsed.projectId, name: parsed.name, createdAt: new Date().toISOString(), revision: 0, status: "analyzing", progress: "等待分析", videoPath: path.resolve(parsed.videoPath), libraryPath: path.resolve(parsed.libraryPath), libraryPaths: (parsed.libraryPaths || [parsed.libraryPath]).map(value => path.resolve(value)), libraryRootNames: parsed.libraryRootNames || (parsed.libraryPaths || [parsed.libraryPath]).map(value => path.basename(value)).filter(Boolean), duration: 0, originalGainDb: parsed.originalGainDb, originalMuted:parsed.workflowPreset==="reference-v6",audioOutputMode: parsed.audioOutputMode || "all",analysisMode: parsed.analysisMode, warnings: [], scenes: [], assets: [], events: [], placements: [] };
     run.workflow=workflowSnapshot(parsed.workflowPreset,parsed);
     run.audioOutputMode = parsed.audioOutputMode || "all";
     run.musicEnabled = parsed.musicEnabled; run.musicLibraryPath = parsed.musicLibraryPath; run.aiSelection = parsed.aiSelection;
     run.autoMix = parsed.autoMix;
-    run.videoDescription=parsed.videoDescription;run.soundRequirements=parsed.soundRequirements;run.style=parsed.style;run.referenceWorks=parsed.referenceWorks;
-    Object.assign(run.workflow.options,{videoDescription:run.videoDescription,soundRequirements:run.soundRequirements,style:run.style,referenceWorks:run.referenceWorks,audioOutputMode:run.audioOutputMode});
+    run.videoDescription=parsed.videoDescription;run.soundRequirements=parsed.soundRequirements;run.style=parsed.style;run.referenceWorks=parsed.referenceWorks;run.libraryRootNames=parsed.libraryRootNames || run.libraryPaths?.map(value=>path.basename(value)).filter(Boolean);
+    Object.assign(run.workflow.options,{videoDescription:run.videoDescription,soundRequirements:run.soundRequirements,style:run.style,referenceWorks:run.referenceWorks,libraryRootNames:run.libraryRootNames,audioOutputMode:run.audioOutputMode});
     run.selectionScope = parsed.selectionScope;
     if(parsed.libraryPreferences?.length)run.libraryPreferences=normalizeLibraryPreferences(parsed.libraryPreferences);
     if(parsed.keywordPreferences?.length)run.keywordPreferences=normalizeKeywordPreferences(parsed.keywordPreferences);
