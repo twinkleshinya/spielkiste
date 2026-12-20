@@ -113,9 +113,11 @@ export async function testDescriptionConstraints(){
     model.choose=async(tasks:any[])=>({choices:tasks.map(t=>({taskId:t.taskId,assetId:'invented-id',confidence:.9,reason:'不存在的素材',meetsDescription:true}))});
     await new GeminiAudioSelector(model,clips).select([invalid],index,{outputDir:root,cacheDir:path.join(root,'audio-cache')});
     assert.equal(createPlacements([invalid],[a],3).length,0,'an invented model asset must not restore unverified rule candidates');
-    const fallback={...roar,layers:undefined,candidates:[{assetId:a.id,score:1,reason:'规则候选'}]};
+    const fallback:any={...roar,layers:undefined,candidates:[{assetId:a.id,score:1,reason:'规则候选'}]};
     model.choose=async()=>{throw new Error('gateway offline')};
     await new GeminiAudioSelector(model,clips).select([fallback],index,{outputDir:root,cacheDir:path.join(root,'audio-cache')});
+    assert.equal(fallback.layers![0].candidates.length,0,'a model transport failure must clear executable candidates');
+    assert.equal(fallback.layers![0].alternatives?.length,1,'failed model selection keeps a manual alternative');
     assert.equal(createPlacements([fallback],[a],3).length,0,'strict scope must fail closed instead of silently keeping rule fallback');
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }

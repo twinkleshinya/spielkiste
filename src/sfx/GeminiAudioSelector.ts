@@ -149,16 +149,21 @@ export class GeminiAudioSelector {
       return { creativeBrief: { audioOutputMode: index.audioOutputMode, descriptionConstraints: index.descriptionConstraints, videoDescription: index.videoDescription, soundRequirements: index.soundRequirements, style: index.style, referenceWorks: index.referenceWorks, libraryPreferences: index.libraryPreferences, keywordPreferences: index.keywordPreferences, excludedKeywords: index.excludedKeywords, libraryCount: index.libraryCount ?? index.assets.length, libraryPathCount: index.libraryPathCount ?? 1, excludedLibraryCount: index.excludedLibraryCount ?? index.excludedLibraryPaths?.length ?? 0, styleProfile: scopeProjectStyleProfile(index.styleProfile, { videoDescription: index.videoDescription, soundRequirements: index.soundRequirements, audioOutputMode: index.audioOutputMode, event }), styleCompatibility: compatibilityEvidence(index.styleCompatibility), referenceStyles: referenceStylesFor(event, index.referenceStyles)?.map(r => ({ ...r, profile: scopeProjectStyleProfile(r.profile, { videoDescription: index.videoDescription, soundRequirements: index.soundRequirements, audioOutputMode: index.audioOutputMode, event })! })) }, taskId: g.taskId, role: g.layers[0]?.role || event.category, layerQuery, previousAssetId, event: { id: event.id, start: event.start, end: g.events.at(-1)!.end, type: event.type, category: event.category, description: event.category === "music" ? g.events.map(e => `${e.musicStage || ""}: ${e.description}`).join("；").slice(0, 2000) : event.description, query: g.events.map(e => e.query).join("；").slice(0, 2000), actor: event.actor, phase: event.phase, evidence: event.evidence, musicStage: event.musicStage, intensity: event.intensity, distance: event.distance, importance: event.importance, contactOutcome: event.contactOutcome, targetActor: event.targetActor, contactEvidence: event.contactEvidence, contactTime: event.contactTime, sourceAttackEventId: event.sourceAttackEventId }, candidates: candidateRows };
     });
     // A model cannot make a final decision for a layer if any of the bounded
-    // candidates it was supposed to compare failed acoustic analysis. Keep the
-    // original candidates for retry, but mark the layer as blocked so the
-    // service never creates a placement from an incomplete model view.
+    // candidates it was supposed to compare failed acoustic analysis. The
+    // original candidates already live in `alternatives` for manual audition;
+    // clear the executable shortlist so a later placement pass cannot turn a
+    // local rule candidate into audio while the selected model is incomplete.
     const blockedByDescription = new Set<string>();
     for (const group of groups) {
       if (!group.ids.length || !group.ids.some(id => descriptionFailures.has(id))) continue;
       blockedByDescription.add(group.taskId);
       for (const event of group.events) event.requiresHumanReview = true;
+      for (const layer of group.layers) {
+        layer.alternatives = uniqueCandidates(layer.alternatives || layer.candidates, SFX_WORKFLOW.candidates.alternatives);
+        layer.candidates = [];
+      }
       report.fallbackLayers += group.layers.length;
-      report.decisions.push({taskId: group.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: 'fallback', reason: `${this.model.model} 未完成该层候选音频分析；工具保留候选并停止贴片，不使用本地规则替代`});
+      report.decisions.push({taskId: group.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: 'fallback', reason: `${this.model.model} 未完成该层候选音频分析；工具仅保留人工试听备选并停止贴片，不使用本地规则替代`});
     }
     for (let i = 0; i < tasks.length; i += 8) {
       options.signal?.throwIfAborted();
@@ -195,8 +200,12 @@ export class GeminiAudioSelector {
         // fallback so the service stops before creating placements.
         if (batchFailure) {
           for (const event of group.events) event.requiresHumanReview = true;
+          for (const layer of group.layers) {
+            layer.alternatives = uniqueCandidates(layer.alternatives || layer.candidates, SFX_WORKFLOW.candidates.alternatives);
+            layer.candidates = [];
+          }
           report.fallbackLayers += group.layers.length;
-          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "fallback", reason: `${this.model.model} 未完成该批最终选材，工具不使用本地规则替代：${batchFailure instanceof Error ? batchFailure.message.slice(0, 240) : "模型请求失败"}` });
+          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "fallback", reason: `${this.model.model} 未完成该批最终选材，工具仅保留人工试听备选，不使用本地规则替代：${batchFailure instanceof Error ? batchFailure.message.slice(0, 240) : "模型请求失败"}` });
           continue;
         }
         // Captions can miss swept tones; apply measured UI constraints before trusting them.

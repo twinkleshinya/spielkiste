@@ -167,7 +167,8 @@ export async function testGeminiAudioSelectionBoundaries() {
     const fallback = [cue("e", ["a", "b"])];
     const failed = await broken.select(fallback, index, { outputDir: root, cacheDir: path.join(root, "empty-cache") });
     assert.equal(failed.status, "fallback");
-    assert.equal(fallback[0].layers![0].candidates.length, 2, "a transport failure preserves the candidate manifest for retry");
+    assert.equal(fallback[0].layers![0].candidates.length, 0, "a transport failure must not leave executable candidates");
+    assert.equal(fallback[0].layers![0].alternatives?.length, 2, "a transport failure keeps candidates only for manual audition and retry");
     assert.equal(failed.analyzedAssets, 0);
     assert.ok(failed.warnings.length);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
