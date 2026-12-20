@@ -110,7 +110,7 @@ export class SfxRenderer {
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
     const allUnlockedArePreserved = !!options.preservePlacementIds && run.placements.filter(p => !p.locked).every(p => options.preservePlacementIds!.has(p.id));
-    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan && !allUnlockedArePreserved) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 未返回完整混音方案，已停止渲染；原版本保持不变。`);
+    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan && !options.preserveSavedMix && !allUnlockedArePreserved) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 未返回完整混音方案，已停止渲染；原版本保持不变。`);
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
     const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
     const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;
