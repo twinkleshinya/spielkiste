@@ -73,7 +73,8 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Pr
     audioOutputMode: run.audioOutputMode,
     libraryPreferences: (run.libraryPreferences || []).map((item, index) => ({ path: `priority-${index + 1}`, directory: item.path.split(/[\\/]/).at(-1), weight: item.weight })),
     keywordPreferences: run.keywordPreferences || [],
-    excludedKeywords: run.excludedKeywords || []
+    excludedKeywords: run.excludedKeywords || [],
+    excludedLibraryPathNames: (run.excludedLibraryPaths || []).map(value => value.split(/[\\/]/).at(-1))
   };
   const raw = await requestModelPlan(`${planPrompt}\n用户输入和偏好（优先级最高，必须遵从）：${JSON.stringify(userBrief)}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与候选素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
   const parsed = executionPlan.parse(raw);

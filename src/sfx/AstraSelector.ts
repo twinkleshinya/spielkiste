@@ -58,7 +58,8 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   const anonymousPreferences = {
     libraryPreferenceWeights: (brief.libraryPreferences || []).map((p, index) => ({path: `priority-${index + 1}`, directory: path.basename(p.path), weight: p.weight})),
     keywordPreferences: (brief.keywordPreferences || []).map(p => ({keyword: p.keyword, weight: p.weight, scope: p.scope})),
-    excludedKeywordCount: (brief.excludedKeywords || []).length,
+    excludedKeywords: brief.excludedKeywords || [],
+    excludedLibraryPathNames: (brief.excludedLibraryPaths || []).map(value => path.basename(value)),
     libraryCount: brief.libraryCount ?? index.assets.length,
     libraryPathCount: brief.libraryPathCount ?? 1,
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
