@@ -1400,12 +1400,10 @@ export class SfxService {
           const located = applyEventTiming(event, source.placements, { ...result, description: input.description?.trim() }, source.duration);
           child.events = child.events.map(item => item.id === event.id ? located.event : item);
           child.placements = located.placements;
-          if (isModelDriven(child.workflow?.requestedModel)) {
-            // Moving an event invalidates old absolute model mix times.
-            child.modelMixPlan = await requestModelMixPlan(child, taskSignal(controller.signal)!);
-            if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
-          }
-          await writeJson(path.join(this.store.directory(child.id), "timing-reidentify.json"), {
+          // Re-identification is timing-only: the selected model moves the
+          // event, while the parent recording, source range, level and fades
+          // remain the saved edit. Do not ask the model to re-mix old clips.
+                    await writeJson(path.join(this.store.directory(child.id), "timing-reidentify.json"), {
             version: 1,
             sourceRunId: source.id,
             eventId: event.id,
@@ -1420,6 +1418,8 @@ export class SfxService {
           try {
             child.render = await usagePhase("render-and-mix", () => this.rendererFactory().renderPreview(child, this.store.directory(child.id), {
               preserveSavedMix: true,
+              preserveSourceEdits: true,
+              preservePlacementIds: new Set(source.placements.map(placement => placement.id)),
               videoSource: source.render?.revision === source.revision ? source.render.video : undefined
             }));
           } catch (error) {
