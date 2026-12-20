@@ -12,7 +12,7 @@ export async function testGeminiSourceEditBoundaries() {
   const a:AudioAsset={id:"voice",fileName:"vo_ape_roar.wav",path:"voice.wav",relativePath:"voice.wav",duration:3.1,size:100,mtimeMs:1,tags:[],usable:true,onset:0,rmsDb:-16.5,peakDb:0};
   const e=EventSchema.parse({id:"roar",start:1,end:1.7,type:"roar",category:"other",actor:"boss",phase:"sustain",description:"Boss张嘴吼叫",query:"ape roar",source:"vision",confidence:.9,requiresHumanReview:true,candidates:[{assetId:a.id,score:1,reason:"name"}]});
   const run={duration:6,events:[e],assets:[a],placements:createPlacements([e],[a],6)} as SfxRun;
-  const model={model:"gemini-fixture", async editSources(tasks:any[]) {return {edits:tasks.map(t=>({placementId:t.placementId,assetId:a.id,sourceStart:.2,bodyEnd:.85,releaseEnd:1.1,reason:"保留短吼主体和衰减，避开后续升调",confidence:.9}))};}};
+  const model={model:"gemini-4-argon", async editSources(tasks:any[]) {return {edits:tasks.map(t=>({placementId:t.placementId,assetId:a.id,sourceStart:.2,bodyEnd:.85,releaseEnd:1.1,reason:"保留短吼主体和衰减，避开后续升调",confidence:.9}))};}};
   const clips={async sample(){return {assetId:a.id,data:"d2F2",format:"wav" as const,segments:[{start:0,end:3.1}]};}};
   try {
     const report=await sourceEditor.reviewSourceEdits(run,model,clips,folder);
