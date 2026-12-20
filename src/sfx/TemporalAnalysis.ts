@@ -212,7 +212,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   // Astra remains the semantic authority for every output mode, including music-only runs.
   // The output-mode filter is applied after the model score; it must not switch back to legacy local analysis.
   const independent=Boolean(adaptive);
-  let overviewFrames = adaptive?spreadFrames(frames,independent?Math.min(SFX_WORKFLOW.timing.astraWholeFrames,Math.max(18,Math.ceil(duration*3))):SFX_WORKFLOW.timing.astraOverviewFrames):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
+  let overviewFrames = adaptive?spreadFrames(frames,independent?Math.min(SFX_WORKFLOW.timing.astraWholeFrames,Math.max(2,Math.ceil(duration*3))):SFX_WORKFLOW.timing.astraOverviewFrames):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
   progress(options.musicEnabled === false? "AI 1/4：理解完整视频、角色和声音事件" : "AI 1/4：理解完整视频、角色和背景音乐结构");
   const priorOverview=(await adaptive?.previousPlan())?.find(s=>s.stage==='1/4 全片理解'&&s.status==='完成');
