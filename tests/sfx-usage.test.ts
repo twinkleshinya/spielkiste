@@ -14,7 +14,7 @@ export async function testSfxUsageIsolation() {
   const server = http.createServer((req, res) => {
     res.setHeader("content-type", "application/json");
     res.setHeader("x-request-id", "request-fixture");
-    res.end(JSON.stringify(req.url === "/known" ? { model: "gemini-fixture", usage: { prompt_tokens: 100, completion_tokens: 12, prompt_tokens_details: { cached_tokens: 40 } } } : { choices: [] }));
+    res.end(JSON.stringify(req.url === "/known" ? { model: "gemini-fixture", usage: { prompt_tokens: 100, completion_tokens: 12, prompt_tokens_details: { cached_tokens: 40 } } } : { model: "gemini-fixture", choices: [] }));
   });
   await listenForTest(server);
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
