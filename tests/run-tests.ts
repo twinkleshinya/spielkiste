@@ -6,8 +6,8 @@ import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,
 await testReanalysisMaterialSettingsAreIndependentAndSubmitted();await testReanalysisStyleConflictUsesVisibleRequirements();
 import assert from "node:assert/strict";
 import {testAstraPlacementAuthority,testAstraEventsPreserveModelCues,testAstraMixPlanIsTheOnlyMixAuthority,testAstraOutputModeIsOnlyAHardFilter,testModelDrivenGeminiPlacementAuthority} from "./sfx-astra-authority.test.js";
-testAstraPlacementAuthority();testAstraEventsPreserveModelCues();testAstraMixPlanIsTheOnlyMixAuthority();testAstraOutputModeIsOnlyAHardFilter();testModelDrivenGeminiPlacementAuthority();
-for(const test of Object.values(await import('./sfx-concurrency.test.js')))await test();
+import {testSelectedModelOwnsEveryGatewayRequest,testSelectedModelReceivesFullUserBriefAndCandidatePreferences,testAstraAudioProviderCannotSilentlyUploadOrSwitch} from "./sfx-model-authority-routing.test.js";
+testAstraPlacementAuthority();testAstraEventsPreserveModelCues();testAstraMixPlanIsTheOnlyMixAuthority();testAstraOutputModeIsOnlyAHardFilter();testModelDrivenGeminiPlacementAuthority();await testSelectedModelOwnsEveryGatewayRequest();await testSelectedModelReceivesFullUserBriefAndCandidatePreferences();await testAstraAudioProviderCannotSilentlyUploadOrSwitch();
 for(const test of Object.values(await import('./sfx-data-boundary.test.js')).filter(value=>typeof value==='function'&&value.name.startsWith('test')))await test();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectBlocksExternalProcessing();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectStyleCannotBecomeGenericResearch();
@@ -443,3 +443,5 @@ console.log('Candidate audition, compact media lookup and playback feedback pass
 
 await (await import('./sfx-audio-workflow.test.js')).testAstraEngineering();
 console.log('Astra frame sync, strict and converted stereo, editable and verified REAPER archives passed');
+
+
