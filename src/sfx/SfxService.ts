@@ -470,7 +470,10 @@ export class SfxService {
       // Model-driven runs must always execute the model selection stage. The
       // tool never treats a missing or disabled aiSelection flag as permission
       // to choose by filename or to create a default placement.
-      const measured=parsed.aiSelection || isModelDriven(run.workflow?.requestedModel)
+      // Scene/manual analysis is review-only. Automatic gateway runs always
+      // execute model-owned selection; legacy review runs do not instantiate a
+      // gateway audio selector just because aiSelection defaults to true.
+      const measured=(parsed.analysisMode === "auto" && parsed.aiSelection) || isModelDriven(run.workflow?.requestedModel)
         ? await this.selectAudio(run,taskSignal(controller.signal)!)
         : undefined;
       // In model-driven mode a missing model decision is a hard failure. Do not
