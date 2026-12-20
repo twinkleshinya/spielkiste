@@ -63,7 +63,15 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     libraryPathCount: brief.libraryPathCount ?? 1,
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
   };
-  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部和声学数值；绝对路径不会发送。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学特征试听判断。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
+  const modelBrief = {
+    ...brief,
+    libraryPreferences: (brief.libraryPreferences || []).map((entry, index) => ({
+      path: `priority-${index + 1}`,
+      directory: path.basename(entry.path),
+      weight: entry.weight
+    }))
+  };
+  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部和声学数值；绝对路径不会发送。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学特征试听判断。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(modelBrief),preferences:anonymousPreferences})}
 全片设计如下：`;
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
