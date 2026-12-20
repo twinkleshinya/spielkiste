@@ -100,3 +100,4 @@ function layerCandidate(layer:NonNullable<SoundEvent['layers']>[number],index:nu
 }
 
 export const selectAstra = (events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,effort:AiReasoningEffort='high',ask=requestPlan) => selectModel(events,index,options,ASTRA_MODEL,effort,ask);
+

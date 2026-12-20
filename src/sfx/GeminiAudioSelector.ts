@@ -120,7 +120,7 @@ export class GeminiAudioSelector {
       for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>assets.get(c.assetId)?.usable);
     }
     for(const group of groups.filter(g=>g.taskId!=="music:continuous")) {
-      const keep=uniqueCandidates(group.ids.map(assetId=>({assetId,score:1,reason:"模型候选池"})),4).map(r=>r.assetId);
+      const keep=uniqueCandidates(group.ids.map(assetId=>({assetId,score:1,reason:"模型候选池"})),Math.min(12, group.ids.length)).map(r=>r.assetId);
       group.ids=keep;
       for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>keep.includes(c.assetId));
     }
@@ -212,7 +212,7 @@ export class GeminiAudioSelector {
     // One recovery pass broadens intent and hears new recordings; never force a rejected pick.
     const missing=unlocked.flatMap(event=>(event.layers||[]).filter(layer=>!layer.candidates.length).map(layer=>({event,layer,taskId:`${event.id}:${layer.id}`})));
     if(missing.length&&!options.recoveryAttempt&&this.model.discover){
-      options.progress?.(`Gemini 扩展声音意图检索：${missing.length} 个缺声层`);
+      options.progress?.(`${this.model.model} 扩展声音意图检索：${missing.length} 个缺声层`);
       const recoverySchema=z.object({recoveries:z.array(z.object({taskId:z.string(),queries:z.array(z.string().max(300)).max(6),assetIds:z.array(z.string()).max(8)})).max(100)});
       // A bounded, distributed catalogue includes opaque names; it is a discovery sample,
       // never a claim that Gemini listened to the entire library.
@@ -227,7 +227,7 @@ export class GeminiAudioSelector {
             const recovery=discovered.recoveries.filter(r=>r.taskId===taskId);if(recovery.length!==1)continue;
             const tried=new Set(groups.find(g=>g.taskId===taskId)?.ids||[]);
             const ranked=recovery[0].queries.flatMap(query=>new AudioLibraryIndexer().search(index,query,24,event));
-            const direct=recovery[0].assetIds.flatMap(id=>{const a=assets.get(id);return a?.usable?[{asset:a,score:1,reason:'Gemini 扩展目录候选，待听取验证'}]:[];});
+            const direct=recovery[0].assetIds.flatMap(id=>{const a=assets.get(id);return a?.usable?[{asset:a,score:1,reason:`${this.model.model} 扩展目录候选，待听取验证`}]:[];});
             // Include model-discovered opaque filenames; a large lexical list must not
             // consume every listening slot before these recordings can be heard.
             const pool=[...direct.slice(0,2),...ranked.sort((a,b)=>b.score-a.score),...direct.slice(2)];
@@ -277,3 +277,4 @@ export class GeminiAudioSelector {
     return report;
   }
 }
+
