@@ -232,7 +232,7 @@ export class GeminiAudioSelector {
             // consume every listening slot before these recordings can be heard.
             const pool=[...direct.slice(0,2),...ranked.sort((a,b)=>b.score-a.score),...direct.slice(2)];
             const seen=new Set<string>();
-            const candidates=uniqueCandidates(pool.filter(r=>!tried.has(r.asset.id)&&!seen.has(r.asset.id)&&Boolean(seen.add(r.asset.id))).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason})),4);
+            const candidates=uniqueCandidates(pool.filter(r=>!tried.has(r.asset.id)&&!seen.has(r.asset.id)&&Boolean(seen.add(r.asset.id))).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason})),Math.min(12,pool.length));
             if(candidates.length){
               const existing=retryEvents.find(e=>e.id===event.id);
               if(existing)existing.layers!.push({...layer,candidates});
@@ -277,4 +277,5 @@ export class GeminiAudioSelector {
     return report;
   }
 }
+
 

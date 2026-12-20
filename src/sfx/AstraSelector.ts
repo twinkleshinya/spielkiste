@@ -71,7 +71,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     try{parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n本批候选：'+JSON.stringify(payload),effort,options.signal));}
     catch(error){
       if(recovery(error)){await prepareRecovery(error,0,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
-      for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='model-rejected';item.decision.reason += '；工具不使用本地候选替代';report.rejectedLayers++;}
+      for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='fallback';item.decision.reason += '；工具不使用本地候选替代';report.fallbackLayers++;}
       report.warnings.push(`${model} 选材未完成 ${batch.length} 层；已保留缺口，没有使用本地候选替代。`);
       break;
     }
@@ -89,7 +89,8 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   }
   for(const event of events)if(!event.locked)event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
   report.status=report.fallbackLayers||report.rejectedLayers?'partial':'complete';
-  if(report.fallbackLayers||report.rejectedLayers)report.warnings.push(`${model} 未确认 ${report.fallbackLayers+report.rejectedLayers} 层；这些层不参与自动贴片。`);
+  if(report.fallbackLayers)report.warnings.push(`${model} 未完成 ${report.fallbackLayers} 层选材；这些层不参与自动贴片，生成已停止，等待继续重试。`);
+  if(report.rejectedLayers)report.warnings.push(`${model} 明确拒绝 ${report.rejectedLayers} 层候选；这些层保留缺口，不使用本地规则替代。`);
   report.elapsedMs=Date.now()-started;
   await writeJson(path.join(options.outputDir,'selection-report.json'),report);
   return report;
@@ -100,4 +101,5 @@ function layerCandidate(layer:NonNullable<SoundEvent['layers']>[number],index:nu
 }
 
 export const selectAstra = (events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,effort:AiReasoningEffort='high',ask=requestPlan) => selectModel(events,index,options,ASTRA_MODEL,effort,ask);
+
 
