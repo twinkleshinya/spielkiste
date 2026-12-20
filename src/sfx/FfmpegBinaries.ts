@@ -11,7 +11,12 @@ const fallbackModeByCommand = new Map<string, number>();
 function windowsCandidates(): string[] {
   const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
   const localBin = path.join(moduleRoot, ".output", "ffmpeg-bin", "ffmpeg.exe");
-  const candidates = [process.env.FFMPEG_PATH?.trim(), localBin];
+  // An explicitly configured binary is authoritative. For ordinary installs, prefer
+  // the current user's WinGet installation so a teammate's installed version is
+  // discovered dynamically; the project-bundled binary is only a last fallback.
+  const candidates: string[] = [];
+  const configured = process.env.FFMPEG_PATH?.trim();
+  if (configured) candidates.push(configured);
   const wingetRoot = path.join(process.env.LOCALAPPDATA || "", "Microsoft", "WinGet", "Packages");
   try {
     for (const packageName of fs.readdirSync(wingetRoot).filter(name => /^Gyan\.FFmpeg[_\.]/i.test(name))) {
@@ -19,10 +24,9 @@ function windowsCandidates(): string[] {
       for (const version of fs.readdirSync(packageRoot).filter(name => /^ffmpeg-/i.test(name)).sort((a, b) => b.localeCompare(a, undefined, { numeric: true }))) candidates.push(path.join(packageRoot, version, "bin", "ffmpeg.exe"));
     }
   } catch { /* FFmpeg may be installed via PATH or a custom location. */ }
-  candidates.push("C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe");
+  candidates.push("C:\\ffmpeg\\bin\\ffmpeg.exe", "C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe", localBin, "ffmpeg.exe");
   return candidates.filter((value): value is string => Boolean(value));
 }
-
 export function ffmpegBinary() {
   if (process.platform === "win32") return windowsCandidates().find(candidate => fs.existsSync(candidate)) || "ffmpeg.exe";
   return process.env.FFMPEG_PATH || "ffmpeg";
