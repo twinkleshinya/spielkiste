@@ -474,15 +474,18 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     await writeJson(path.join(outputDir,'description-review.json'),descriptionReview);
   }
   const beforeAuthority = events;
-  const authorityReport = { modelAuthoritative: Boolean(adaptive), localSemanticEdits: false, note: adaptive ? `${director.model || "所选模型"} 返回的事件清单原样保留；本地只做 schema、时间、关联和输出模式校验。` : "旧流程保留本地规则兼容。" };
-  // Astra is the sole semantic director. Do not prune, merge, focus, or consolidate its events locally.
-  const directorFocus = adaptive ? { events, merged: 0, omitted: [], combined: [] } : applyDirectorFocus(events);
-  if (!adaptive) events = directorFocus.events;
-  const focus = adaptive ? { events, consolidated: 0 } : consolidateIncidentalDebris(events);
-  if (!adaptive) events = focus.events;
-  if(adaptive&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
+  const modelAuthoritative = isModelDriven(director.model);
+  const authorityReport = { modelAuthoritative, localSemanticEdits: false, note: modelAuthoritative ? `${director.model || "所选模型"} 返回的事件清单原样保留；本地只做 schema、时间、关联和输出模式校验。` : "旧流程保留本地规则兼容。" };
+  // Every supported gateway model is the semantic director. Do not prune,
+  // merge, focus, or consolidate its event list locally. This keeps Gemini and
+  // Astra behavior aligned; local rules remain only for legacy/manual mode.
+  const directorFocus = modelAuthoritative ? { events, merged: 0, omitted: [], combined: [] } : applyDirectorFocus(events);
+  if (!modelAuthoritative) events = directorFocus.events;
+  const focus = modelAuthoritative ? { events, consolidated: 0 } : consolidateIncidentalDebris(events);
+  if (!modelAuthoritative) events = focus.events;
+  if(modelAuthoritative&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, authority: authorityReport, workflow: adaptive?`${director.model || "model"}-independent-v3` : "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`${director.model || "模型"} 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, authority: authorityReport, workflow: modelAuthoritative?`${director.model || "model"}-independent-v3` : "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: modelAuthoritative?completedWindows||1:windows.length, refinedContacts, timingNote: modelAuthoritative?`${director.model || "模型"} 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive?.adjustments || 0} 次，复用 ${adaptive?.reused || 0} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus: beforeAuthority, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
