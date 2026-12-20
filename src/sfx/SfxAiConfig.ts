@@ -62,7 +62,7 @@ type StoredAiConfig = AiConfigInput;
 type AiTestState = { fingerprint: string; lastTestAt: string; lastTestOk: boolean; capabilities?: { vision: boolean; audio: boolean } };
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
-import { ASTRA_MODEL as DEFAULT_MODEL, isAstra, isSupportedModel } from './WorkflowPolicy.js';
+import { ASTRA_MODEL as DEFAULT_MODEL, assertModelRoute, isAstra, isSupportedModel } from './WorkflowPolicy.js';
 // Tiny synthetic fixtures verify both actual media input paths without sending user media.
 const PROBE_IMAGE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAe0lEQVR4nO3PUQkAIBTAwBfDAPYPYyJD+HEIgwW4zTr764YLGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLWhACxrQgga0oAEtaEALGtCCBrSgAS1oQAsa0IIGtKABLXjsAkw94PFStS9wAAAAAElFTkSuQmCC";
 
@@ -207,8 +207,8 @@ export class AiConfigService {
         returnedReasoningEffort = reportedEffort(parsed);
         checkReportedEffort(config.reasoningEffort || "high", returnedReasoningEffort);
         returnedModel = typeof parsed?.model === "string" ? parsed.model : returnedModel;
-        if (isAstra(config.model) && parsed?.model !== config.model) throw new Error("网关未返回请求的 Astra 型号");
-        if (!isAstra(config.model) && returnedModel && !/^gemini(?:-|$)/i.test(returnedModel)) throw new Error("网关返回的模型不是 Gemini");
+        if (!returnedModel) throw new Error(`网关未返回请求的 ${config.model} 型号`);
+        assertModelRoute(config.model, returnedModel, "连接测试");
         const content = responseText(parsed).replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
         let answer: any;
         try { answer = JSON.parse(content); } catch { throw new Error("模型未返回有效的媒体判断结果"); }

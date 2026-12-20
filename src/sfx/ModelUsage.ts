@@ -1,7 +1,7 @@
 import {setTimeout as delay} from "node:timers/promises";
 import { Agent } from "undici";
 import { checkReportedEffort, ReasoningEffortSchema, reportedEffort, type AiReasoningEffort } from "./ReasoningEffort.js";
-import { isAstra } from "./WorkflowPolicy.js";
+import { assertModelRoute, isAstra } from "./WorkflowPolicy.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -122,7 +122,8 @@ async function readReply(response:Response,activity:()=>void){
     if(!response.ok)entry.errorCode=gatewayErrorInfo(body,response.status).code;
     entry.requestId = response.headers.get("x-request-id") || response.headers.get("request-id") || (typeof body?.id === "string" ? body.id : undefined);
     if (typeof body?.model === "string") entry.returnedModel = body.model;
-    if (response.ok && isAstra(model) && entry.returnedModel !== model) throw new Error("网关未确认所请求的 gpt-6.3-astra，已停止本次请求");
+    if (response.ok && entry.returnedModel) assertModelRoute(model, entry.returnedModel, "网关返回");
+    if (response.ok && !entry.returnedModel) throw new Error(`网关未返回所请求的 ${model} 型号，已停止本次请求`);
     if (response.ok) entry.returnedReasoningEffort = reportedEffort(body);
     const usage = body?.usage || body?.usageMetadata;
     entry.inputTokens = count(usage?.input_tokens ?? usage?.prompt_tokens ?? usage?.promptTokenCount);
