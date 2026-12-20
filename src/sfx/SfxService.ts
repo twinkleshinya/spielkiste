@@ -1161,7 +1161,7 @@ export class SfxService {
           run.warnings.push(...reviewed.warnings);
         }
         if (isModelDriven(run.workflow?.requestedModel)) {
-          if (!run.modelMixPlan || input.reviewSource) {
+          if (input.reviewSource) {
             run.progress = `${run.workflow?.requestedModel} 正在${input.reviewSource ? "复核" : "执行"}现有贴片的全片混音方案`;
             run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
           }
