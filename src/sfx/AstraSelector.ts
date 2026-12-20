@@ -60,6 +60,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     keywordPreferences: (brief.keywordPreferences || []).map(p => ({keyword: p.keyword, weight: p.weight, scope: p.scope})),
     excludedKeywords: brief.excludedKeywords || [],
     excludedLibraryPathNames: (brief.excludedLibraryPaths || []).map(value => path.basename(value)),
+    libraryRootNames: brief.libraryRootNames || [],
     libraryCount: brief.libraryCount ?? index.assets.length,
     libraryPathCount: brief.libraryPathCount ?? 1,
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
@@ -113,5 +114,8 @@ function layerCandidate(layer:NonNullable<SoundEvent['layers']>[number],index:nu
 }
 
 export const selectAstra = (events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,effort:AiReasoningEffort='high',ask=requestPlan) => selectModel(events,index,options,ASTRA_MODEL,effort,ask);
+
+
+
 
 

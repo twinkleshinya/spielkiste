@@ -83,6 +83,7 @@ export function visualCreativeBrief(input:CreativeBrief):CreativeBrief{
   // before they leave the workstation.
   return {videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,
     libraryPreferences:input.libraryPreferences,keywordPreferences:input.keywordPreferences,excludedKeywords:input.excludedKeywords,excludedLibraryPaths:input.excludedLibraryPaths,
+    libraryRootNames:input.libraryRootNames||[],
     libraryCount:input.libraryCount,libraryPathCount:input.libraryPathCount,excludedLibraryCount:input.excludedLibraryCount,
     style:input.style&&visibleName(input.style)?input.style:undefined,
     referenceWorks:input.referenceWorks?.filter(visibleName),
@@ -149,4 +150,8 @@ export function referenceWorksFrom(input:{referenceWorks?:string[];keywordPrefer
   const names=input.referenceWorks??[...(input.keywordPreferences||[]).filter(p=>p.purpose==='reference').map(p=>p.keyword),...(input.referenceStyles||[]).map(r=>r.keyword)];
   return [...new Map(names.map(name=>[name.normalize('NFKC').trim().toLowerCase(),name.trim()])).values()].filter(Boolean).slice(0,12);
 }
+
+
+
+
 

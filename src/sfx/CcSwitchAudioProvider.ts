@@ -27,6 +27,7 @@ function outboundBrief(brief: CreativeBrief): Record<string, unknown> {
     keywordPreferences: brief.keywordPreferences,
     excludedKeywords: brief.excludedKeywords,
     excludedLibraryPaths: brief.excludedLibraryPaths?.map(value => ({ directory: value.split(/[\\/]/).at(-1) })),
+    libraryRootNames: brief.libraryRootNames || [],
     libraryCount: brief.libraryCount,
     libraryPathCount: brief.libraryPathCount,
     excludedLibraryCount: brief.excludedLibraryCount
@@ -123,4 +124,7 @@ export class CcSwitchAudioProvider implements AudioSelectionModel {
     return JSON.parse(text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
   }
 }
+
+
+
 
