@@ -26,6 +26,11 @@ export function createPlacements(events: SoundEvent[], assets: AudioAsset[], vid
       return a?.usable && (modelDriven || !isUnverifiedSwingForTarget(event, a, c.reason)) ? [a] : [];
     })[0];
     if (!asset?.usable) return [];
+    // Mechanical safety constraint: a measured pronounced pitch sweep cannot
+    // become a tiny UI click. Semantic model choices remain authoritative for
+    // all other assets and event types.
+    const uiEvent = event.actor === "ui" || /^ui[_-]/i.test(event.type) || /界面|按钮|提示音/.test(event.description);
+    if (!modelDriven && uiEvent && asset.pitchSweep) return [];
     const sync = (isTargetReactionEvent(event) && event.contactTime !== undefined ? event.contactTime : event.start) + layer.offset;
     const kind = event.direction?.kind;
 

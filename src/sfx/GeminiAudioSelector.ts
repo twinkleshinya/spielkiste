@@ -267,6 +267,20 @@ export class GeminiAudioSelector {
           report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "model-rejected", reason: "所选模型未返回有效候选，工具不使用本地规则替代" });
           continue;
         }
+        const chosenCandidate = choice.assetId ? task.candidates.find(candidate => candidate.assetId === choice.assetId) : undefined;
+        const uiEvent = task.event.actor === "ui" || /^ui[_-]/i.test(task.event.type) || /界面|按钮|提示音/.test(task.event.description);
+        if (uiEvent && chosenCandidate?.pitchSweep) {
+          for (const layer of group.layers) {
+            layer.alternatives = uniqueCandidates(layer.candidates, SFX_WORKFLOW.candidates.alternatives);
+            layer.candidates = [];
+          }
+          for (const event of group.events) event.requiresHumanReview = true;
+          report.rejectedLayers += group.layers.length;
+          const reason = "声学测量检测到明显扫频/变调，不适合作为细小界面提示音；保留人工备选，不使用本地规则替代";
+          report.warnings.push(`${task.event.start.toFixed(3)}秒 ${task.event.description}：候选 ${chosenCandidate.fileName} 被硬性声学约束拒绝（扫频）`);
+          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "model-rejected", reason });
+          continue;
+        }
         const preferred=choice.assetId?pathPreference(assets.get(choice.assetId)!.path,index.libraryPreferences):undefined;
         const modelLabel = /gemini/i.test(this.model.model) ? `Gemini（${this.model.model}）` : this.model.model;
         const reason = `${modelLabel} 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}（相关性优先）`:""}`;
