@@ -54,7 +54,7 @@ import { AiConfigService, type AiReasoningEffort } from "./SfxAiConfig.js";
 import {TaskControl,taskCheckpoint,taskSignal} from './TaskControl.js';
 import {CONTACT_ANALYSIS_PROMPT,normalizeContactEvents} from './ContactOutcome.js';
 
-function creativeFields(input:CreativeBrief):CreativeBrief{return {descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,style:input.style,referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,referenceStyles:input.referenceStyles};}
+function creativeFields(input:CreativeBrief):CreativeBrief{return {descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,style:input.style,referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,referenceStyles:input.referenceStyles,libraryPreferences:input.libraryPreferences,keywordPreferences:input.keywordPreferences,excludedKeywords:input.excludedKeywords,libraryCount:input.libraryCount,libraryPathCount:input.libraryPathCount,excludedLibraryCount:input.excludedLibraryCount};}
 
 type PreviewRenderer = { renderPreview(run: SfxRun, outputDir: string, options?: { preserveSavedMix?: boolean; preserveSourceEdits?: boolean; videoSource?: string; preservePlacementIds?: ReadonlySet<string> }): Promise<{ video: string; audio: string; revision: number }> };
 const QUEUED_PROGRESS="等待其他生成任务完成，完成后会自动开始";
@@ -85,7 +85,7 @@ async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): 
   }
 
   const service = new AiConfigService();
-  const snapshot = await service.snapshot(parsed.workflowPreset==='reference-v6'&&!parsed.expectedAi?ASTRA_MODEL:undefined);
+  const snapshot = await service.snapshot(parsed.expectedAi?.model);
   if (!snapshot.ready) throw new SfxError(`AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
   checkExpectedAi(parsed.expectedAi, snapshot);
   return { model: snapshot.model, reasoningEffort: snapshot.reasoningEffort || "high" };
@@ -176,7 +176,7 @@ export class SfxService {
   }
   private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
   private async pinCurrentModel(workflow:NonNullable<SfxRun['workflow']>) {
-    const active = await new AiConfigService().snapshot(workflow.options.audioWorkflow?ASTRA_MODEL:undefined);
+    const active = await new AiConfigService().snapshot(workflow.requestedModel || undefined);
     if (!active.configured) return;
     if (!active.ready) throw new SfxError(`AI 连接未就绪：${active.error || '请先测试连接'}`,503);
     workflow.requestedModel=active.model;
@@ -421,7 +421,7 @@ export class SfxService {
       // creating action/ambience candidates that can leak into exports.
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
       run.analysisMode = result.mode; run.warnings.push(...result.warnings);
-      run.analysisReport = result.report; run.descriptionConstraints=result.report?.descriptionReview?.constraints; Object.assign(index,creativeFields(run)); run.musicEnabled = parsed.musicEnabled; run.musicLibraryPath = musicLibrary;
+      run.analysisReport = result.report; run.descriptionConstraints=result.report?.descriptionReview?.constraints; Object.assign(index,{...creativeFields(run),libraryCount:index.assets.length,libraryPathCount:libraries.length,excludedLibraryCount:parsed.excludedLibraryPaths?.length||0}); run.musicEnabled = parsed.musicEnabled; run.musicLibraryPath = musicLibrary;
       if (!parsed.musicEnabled) run.events = run.events.filter(e => e.category !== "music");
       if (parsed.analysisMode === "scene" || result.mode === "scene") run.events = buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });
       // Scene fallback can rebuild the timeline from saved scenes. Reapply the
@@ -725,7 +725,7 @@ export class SfxService {
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
     if (!isAstra(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
-    const selectionOptions={measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
+    const selectionOptions={brief:creativeFields(run),measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     run.selectionReport = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(reviewed,this.runIndex(run),selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(reviewed,this.runIndex(run), selectionOptions));
     if(measured&&!localOnly&&run.selectionReport.fallbackLayers)throw new SfxError('Astra 尚未完成全部候选选择，请点击继续重试，或调整素材库。');
     run.selectionReport.scope = scope;
@@ -755,7 +755,7 @@ export class SfxService {
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
     if (!isAstra(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else for (const event of events) planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id),reserve):undefined;
-    const selectionOptions={measurements:measured?.valid,
+    const selectionOptions={brief:creativeFields(brief ? {...run,...brief} : run),measurements:measured?.valid,
       outputDir: this.store.directory(run.id),
       cacheDir: path.join(this.root, "audio-selection-cache"),
       signal,

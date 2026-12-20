@@ -14,21 +14,22 @@ import { isTargetReactionEvent, isUnverifiedSwingForTarget } from "./ContactOutc
  * time, source range, gain, fades, loop and duck plan. Legacy mode keeps the
  * historical local planner for backward-compatible projects.
  */
-export function createPlacements(events: SoundEvent[], assets: AudioAsset[], videoDuration: number, exclusions: AssetExclusions & { modelAuthority?: "astra" | "legacy" } = {}): SoundPlacement[] {
+export function createPlacements(events: SoundEvent[], assets: AudioAsset[], videoDuration: number, exclusions: AssetExclusions & { modelAuthority?: "astra" | "model" | "legacy" } = {}): SoundPlacement[] {
   const ordered = events.filter(e => e.descriptionAllowed !== false).sort((a, b) => a.start - b.start);
   const assetById = new Map(eligibleAssets(assets, exclusions).map(a => [a.id, a]));
   const astra = exclusions.modelAuthority === "astra";
+  const modelDriven = astra || exclusions.modelAuthority === "model";
   let musicAnchor = 0, previousMusic: { end: number; assetId: string } | undefined;
   return ordered.flatMap(event => (event.layers?.length ? event.layers : [{ id: "default", role: event.category === "impact" ? "impact" : event.category, query: event.query, offset: 0, candidates: event.candidates }]).flatMap(layer => {
     const asset = layer.candidates.flatMap(c => {
       const a = assetById.get(c.assetId);
-      return a?.usable && (astra || !isUnverifiedSwingForTarget(event, a, c.reason)) ? [a] : [];
+      return a?.usable && (modelDriven || !isUnverifiedSwingForTarget(event, a, c.reason)) ? [a] : [];
     })[0];
     if (!asset?.usable) return [];
     const sync = (isTargetReactionEvent(event) && event.contactTime !== undefined ? event.contactTime : event.start) + layer.offset;
     const kind = event.direction?.kind;
 
-    if (astra) {
+    if (modelDriven) {
       const start = round(Math.max(0, Math.min(videoDuration - .001, sync)));
       const duration = round(Math.max(.01, Math.min(videoDuration - start, event.end - event.start)));
       if (duration <= 0) return [];

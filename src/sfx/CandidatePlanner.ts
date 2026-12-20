@@ -4,7 +4,7 @@ import { LayerPlanner } from "./LayerPlanner.js";
 import { assetNameAdvice, isChargeSustain, isLoopAsset, isStaticIdleEvent, isNonContactBodyMovement, isDecorativeNonContactMaterialAsset } from "./AssetIntent.js";
 import { diverseCandidates } from "./CandidateDiversity.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
-import {keywordPreferencesFor,preferredSearchQuery} from "./LibraryPreferences.js";
+import {keywordPreferencesFor,preferredSearchQuery,pathPreference,keywordPreferenceResolver} from "./LibraryPreferences.js";
 import {eligibleAssets} from "./AssetExclusions.js";
 import {taskCheckpoint} from './TaskControl.js';
 import {isTargetReactionEvent} from './ContactOutcome.js';
@@ -17,29 +17,37 @@ import { isIncidentalDebris } from './SoundFocus.js';
  */
 export function planModelCandidateManifest(event: SoundEvent, index: AudioLibraryIndex, limit = SFX_WORKFLOW.independent.searchLimit) {
   if (event.descriptionAllowed === false) { event.layers = []; event.candidates = []; return event; }
-  // Astra owns all semantic matching. The workstation only exposes an
-  // anonymous bounded pool after hard output-mode and exclusion checks; query
-  // terms and local filename scores never choose, rank or discard a winner.
+  // Astra/Gemini receive a mechanically bounded pool. Local filename semantics
+  // may decide coverage order, but never decide the winner or the sound role.
   if (!event.layers?.length) {
     const role = event.category === "music" ? "music" : event.category === "impact" ? "impact" : event.category === "whoosh" ? "whoosh" : event.category === "ambience" ? "ambience" : "foley";
     event.layers = [{ id: `model-${event.id}`, role, query: event.query || event.description, offset: 0, candidates: [] }];
   }
   const music = (asset: AudioLibraryIndex["assets"][number]) => asset.musicOnly === true || isMusicAsset(asset);
+  const keyword = keywordPreferenceResolver(index.keywordPreferences, event);
   const pool = eligibleAssets(index.assets, index)
     .filter(asset => asset.usable)
     .filter(asset => event.category === "music" ? music(asset) : index.audioOutputMode === "sfx" ? !music(asset) : true)
-    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(asset => {
+      const pathRule = pathPreference(asset.path, index.libraryPreferences);
+      const keywordRule = keyword(asset);
+      return { asset, pathWeight: pathRule?.weight || 1, keywordWeight: keywordRule?.weight || 1, preference: (pathRule?.weight || 1) + (keywordRule?.weight || 1) - 2 };
+    })
+    // Preferences affect which candidates are exposed to the model, never the
+    // final pick. Include both preferred and ordinary assets when available.
+    .sort((a, b) => b.preference - a.preference || b.pathWeight - a.pathWeight || b.keywordWeight - a.keywordWeight || a.asset.id.localeCompare(b.asset.id))
     .slice(0, Math.max(1, limit));
   for (const layer of event.layers || []) {
-    layer.candidates = pool.map((asset, position) => ({
+    layer.candidates = pool.map(({ asset, pathWeight, keywordWeight }, position) => ({
       assetId: asset.id,
       score: 0,
-      reason: `硬约束通过；匿名候选 ${position + 1}，由 Astra 根据声学特征和全片设计决定`
+      reason: `候选池覆盖 ${position + 1}；由所选模型依据全片设计、匿名声学特征和用户偏好最终判断（目录优先级 ${pathWeight}，关键词偏好 ${keywordWeight}）`
     }));
   }
   event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
   return event;
-}export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
+}
+export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
   if (!event.direction && isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {
     event.query = `${event.query || event.description} body hit impact`;

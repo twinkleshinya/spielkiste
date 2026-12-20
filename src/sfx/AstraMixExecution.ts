@@ -1,5 +1,5 @@
-import { isAstra } from './WorkflowPolicy.js';
-import { requestPlan } from './AstraSelector.js';
+import { isAstra, isModelDriven, ASTRA_MODEL } from './WorkflowPolicy.js';
+import { requestModelPlan } from './AstraSelector.js';
 import { taskSignal } from './TaskControl.js';
 import { z } from 'zod';
 import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
@@ -59,19 +59,22 @@ const planPrompt = `你是本片唯一的声音设计与混音决策者。工具
 6. targetLufs 和 truePeakDb 只给总线技术目标，不改变相对层级。
 只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"全片混音依据"}。`;
 
-export async function requestAstraMixPlan(run: SfxRun, signal?: AbortSignal): Promise<ModelMixPlan | undefined> {
-  if (!isAstra(run.workflow?.requestedModel) || !run.placements.some(p => !p.locked)) return undefined;
+export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Promise<ModelMixPlan | undefined> {
+  if (!isModelDriven(run.workflow?.requestedModel) || !run.placements.some(p => !p.locked)) return undefined;
   const payload = run.placements.filter(p => !p.locked).map((p, index) => anonymousPlacement(run, p, index));
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
-  const raw = await requestPlan(`${planPrompt}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与匿名素材特征：${JSON.stringify(payload)}`, effort, signal || taskSignal(), 'astra-mix');
+  const model = run.workflow?.requestedModel || ASTRA_MODEL;
+  const raw = await requestModelPlan(`${planPrompt}\n用户制作要求（优先级最高）：${JSON.stringify({videoDescription:run.videoDescription,soundRequirements:run.soundRequirements,style:run.style,referenceWorks:run.referenceWorks,descriptionConstraints:run.descriptionConstraints,audioOutputMode:run.audioOutputMode})}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与匿名素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
   const parsed = executionPlan.parse(raw);
   const expected = new Set(payload.map(item => item.id));
   const returned = new Set(parsed.placements.map(item => item.placementId));
   if (returned.size !== expected.size || [...expected].some(id => !returned.has(id))) {
     throw new Error('Astra 未返回每个未锁定贴片的完整混音方案');
   }
-  return { ...parsed, model: run.workflow?.requestedModel || 'gpt-6.3-astra', status: 'complete' };
+  return { ...parsed, model, status: 'complete' };
 }
+
+export const requestAstraMixPlan = requestModelMixPlan;
 
 export function buildAstraExecutionPlan(run: SfxRun): ModelMixPlan {
   if (!run.modelMixPlan) throw new Error('Astra 尚未返回混音方案');
@@ -79,7 +82,7 @@ export function buildAstraExecutionPlan(run: SfxRun): ModelMixPlan {
 }
 
 export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan) {
-  if (!isAstra(run.workflow?.requestedModel)) throw new Error('Astra 执行方案只能用于 Astra 项目');
+  if (!isModelDriven(run.workflow?.requestedModel) || plan.model !== run.workflow?.requestedModel) throw new Error('混音执行方案与当前选择的模型不一致');
   const events = new Map(run.events.map(event => [event.id, event]));
   const assets = new Map(run.assets.map(asset => [asset.id, asset]));
   const rows = new Map(plan.placements.map(item => [item.placementId, item]));

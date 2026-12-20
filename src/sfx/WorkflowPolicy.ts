@@ -2,6 +2,8 @@
 export const ASTRA_MODEL = "gpt-6.3-astra";
 export const isAstra = (model?:string) => model === ASTRA_MODEL;
 export const isSupportedModel = (model:string) => isAstra(model) || /^gemini(?:-|$)/i.test(model);
+/** Any selected gateway model is the semantic authority for the model-driven workflow. */
+export const isModelDriven = (model?: string) => Boolean(model && isSupportedModel(model));
 export const SFX_WORKFLOW = {
   id: "reference-v6", version: "1.4.0", name: "全片独立声音设计", model: ASTRA_MODEL,
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
@@ -38,9 +40,10 @@ export const WORKFLOW_STAGES = [
 ] as const;
 
 export function workflowSnapshot(presetId:"reference-v6"|"custom",options:{analysisMode:string;selectionScope:string;musicEnabled:boolean;aiSelection:boolean;autoMix:boolean;originalGainDb:number;audioOutputMode?:"all"|"sfx"|"music"}) {
-  return {presetId,version:SFX_WORKFLOW.version,name:presetId==="reference-v6"?SFX_WORKFLOW.name:"自定义流程",requestedModel:presetId==="reference-v6"?SFX_WORKFLOW.model:(process.env.SFX_CCSWITCH_MODEL?.trim()||SFX_WORKFLOW.model),
+  return {presetId,version:SFX_WORKFLOW.version,name:presetId==="reference-v6"?SFX_WORKFLOW.name:"自定义流程",requestedModel:process.env.SFX_CCSWITCH_MODEL?.trim()||SFX_WORKFLOW.model,
     operation:"create" as "create"|"reselect"|"automix"|"edit"|"reidentify"|"augment"|"reanalyze",timing:"fresh" as "fresh"|"reused",selection:"fresh" as "fresh"|"reused",source:"fresh" as "fresh"|"reused",referenceRunId:SFX_WORKFLOW.referenceRunId,
     config:structuredClone(SFX_WORKFLOW),options:{...options,audioOutputMode:options.audioOutputMode||"all"}};
 }
+
 
 

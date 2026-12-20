@@ -1,4 +1,5 @@
 import {z} from 'zod';
+import type { LibraryPreference, KeywordPreference } from './models.js';
 export const DescriptionConstraintsSchema=z.object({exclusive:z.boolean(),restrictions:z.array(z.string().min(1).max(1000)).max(60),requirements:z.array(z.object({id:z.string().min(1).max(100),text:z.string().min(1).max(1000),requiresSound:z.boolean().default(true)})).max(100),conflicts:z.array(z.string().min(1).max(1000)).max(20)});
 export type DescriptionConstraints=z.infer<typeof DescriptionConstraintsSchema>;
 export const DescriptionReviewSchema=z.object({constraints:DescriptionConstraintsSchema,requirements:z.array(z.object({id:z.string(),text:z.string(),eventIds:z.array(z.string()),status:z.enum(['located','not-visible']),reason:z.string()}))});
@@ -54,7 +55,7 @@ export function styleBlendOptions(value:unknown){
 export function compatibilityEvidence(value:StyleCompatibility|undefined){if(!value)return undefined;const {suggestions,...evidence}=value;return {...evidence,suggestions:[]};}
 export const StyleCompatibilitySchema=z.object({version:z.literal(1),model:z.string(),checkedAt:z.string(),conflicts:z.array(z.object({left:z.string().min(1).max(120),right:z.string().min(1).max(120),aspect:z.enum(['timbre','material','dynamics','space','music','rhythm','other']),resolvedByRequirements:z.boolean()})).max(30),suggestions:z.array(StyleBlendOptionSchema).max(3).default([])});
 export type StyleCompatibility=z.infer<typeof StyleCompatibilitySchema>;
-export type CreativeBrief={videoDescription?:string;soundRequirements?:string;style?:string;referenceWorks?:string[];styleProfile?:StyleProfile;referenceStyles?:ReferenceStyle[];styleCompatibility?:StyleCompatibility;descriptionConstraints?:DescriptionConstraints;audioOutputMode?:'all'|'sfx'|'music'};
+export type CreativeBrief={videoDescription?:string;soundRequirements?:string;style?:string;referenceWorks?:string[];styleProfile?:StyleProfile;referenceStyles?:ReferenceStyle[];styleCompatibility?:StyleCompatibility;descriptionConstraints?:DescriptionConstraints;audioOutputMode?:'all'|'sfx'|'music';libraryPreferences?:LibraryPreference[];keywordPreferences?:KeywordPreference[];excludedKeywords?:string[];libraryCount?:number;libraryPathCount?:number;excludedLibraryCount?:number};
 export function projectProcessingPolicy(input:CreativeBrief){
   const policies=[input.styleProfile,...(input.referenceStyles||[]).map(r=>r.profile)].flatMap(p=>p?.projectPolicy?[p.projectPolicy]:[]);
   return {
