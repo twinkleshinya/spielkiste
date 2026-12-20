@@ -5,6 +5,7 @@ import { MediaSource, MediaTools } from "./MediaTools.js";
 import { z } from "zod";
 import { analyzeTemporal, AnalysisOptions, FrameDirector } from "./TemporalAnalysis.js";
 import {assertProjectExternalProcessingAllowed} from './CreativeBrief.js';
+import { isModelDriven } from './WorkflowPolicy.js';
 import { normalizeContactEvents } from './ContactOutcome.js';
 
 export const VisionEventSchema = z.object({ id:z.string().optional(),start: z.number().finite().nonnegative(), end: z.number().finite().positive(), type: z.string(), description: z.string().max(2000), query: z.string().max(2000), category: CategorySchema, confidence: z.number().min(0).max(1),actor:z.string().max(200).optional(),phase:z.string().max(100).optional(),evidence:z.string().max(2000).optional(),distance:DistanceSchema.optional(),importance:ImportanceSchema.optional(),...ContactFields });
@@ -58,9 +59,11 @@ export class SfxVideoAnalyzer {
           if (end <= start) continue;
           events.push(EventSchema.parse({ ...v, id: v.id ? ids.get(v.id) : randomUUID(), sourceAttackEventId:v.sourceAttackEventId ? ids.get(v.sourceAttackEventId) || v.sourceAttackEventId : undefined,start, end, source: "vision", candidates: [], requiresHumanReview: true }));
         }
-        events = normalizeContactEvents(events,duration);
+        // Supported gateway models own event existence and contact semantics.
+        // Legacy/local providers keep the compatibility normalization pass.
+        events = isModelDriven((this.provider as VideoUnderstandingProvider & {model?:string}).model) ? events : normalizeContactEvents(events,duration);
         mode = this.provider.kind ?? "ollama";
-        if (!events.some(event => event.category === "ambience")) {
+        if (!events.some(event => event.category === "ambience") && !isModelDriven((this.provider as VideoUnderstandingProvider & {model?:string}).model)) {
           events.push(EventSchema.parse({ id: randomUUID(), start: 0, end: duration, type: "environment_ambience", description: "全片环境氛围层：根据场景补充风、空间、地面和远景环境声", query: "ambience environment wind outdoor", category: "ambience", confidence: .45, source: "vision", candidates: [], requiresHumanReview: true }));
         }
       } catch (e) { warnings.push(`视觉模型不可用，切换到镜头复核：${String(e).slice(0, 300)}`); events = []; }

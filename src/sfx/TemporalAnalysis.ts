@@ -452,7 +452,8 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   signal?.throwIfAborted(); progress(options.musicEnabled === false
     ? "AI 4/4：合并跨段事件与画面证据"
     : "AI 4/4：合并跨段事件、整理音乐点位与画面证据");
-  let events = adaptive ? preserveModelEvents([overviewEvents, actions]) : normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
+  const modelAuthoritative = isModelDriven(director.model);
+  let events = modelAuthoritative ? preserveModelEvents([overviewEvents, actions]) : normalizeContactEvents(mergeWindowEvents([overviewEvents, actions]), duration);
   let descriptionReview:import('./CreativeBrief.js').DescriptionReview|undefined;
   if(descriptionConstraints){
     const reviewed:SoundEvent[][]=[],missing:Array<{requirementId:string;reason:string}>=[];
@@ -465,7 +466,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
       if(result.repairCount)warnings.push(`描述逐项复核 ${start}–${end} 秒：首次返回未通过校验，已重新审核该窗口并通过；未放宽描述范围。`);
       reviewed.push(result.events);missing.push(...result.missing);
     }
-    events=adaptive ? preserveModelEvents(reviewed) : normalizeContactEvents(mergeWindowEvents(reviewed), duration, { synthesize: false });
+    events=modelAuthoritative ? preserveModelEvents(reviewed) : normalizeContactEvents(mergeWindowEvents(reviewed), duration, { synthesize: false });
     descriptionReview={constraints:descriptionConstraints,requirements:descriptionConstraints.requirements.filter(r=>r.requiresSound).map(r=>{
       const matches=events.filter(e=>e.descriptionRequirementIds?.includes(r.id));
       return {...r,eventIds:matches.map(e=>e.id),status:matches.length?'located' as const:'not-visible' as const,reason:matches.length?'AI 已按画面定位':missing.filter(m=>m.requirementId===r.id).map(m=>m.reason).join('；')||'未确认对应画面动作，请检查说明或补充定位'};
@@ -474,7 +475,6 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     await writeJson(path.join(outputDir,'description-review.json'),descriptionReview);
   }
   const beforeAuthority = events;
-  const modelAuthoritative = isModelDriven(director.model);
   const authorityReport = { modelAuthoritative, localSemanticEdits: false, note: modelAuthoritative ? `${director.model || "所选模型"} 返回的事件清单原样保留；本地只做 schema、时间、关联和输出模式校验。` : "旧流程保留本地规则兼容。" };
   // Every supported gateway model is the semantic director. Do not prune,
   // merge, focus, or consolidate its event list locally. This keeps Gemini and
