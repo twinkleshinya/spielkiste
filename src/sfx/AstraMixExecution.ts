@@ -60,9 +60,11 @@ const planPrompt = `你是本片唯一的声音设计与混音决策者。工具
 6. targetLufs 和 truePeakDb 只给总线技术目标，不改变相对层级。
 只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"全片混音依据"}。`;
 
-export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Promise<ModelMixPlan | undefined> {
-  if (!isModelDriven(run.workflow?.requestedModel) || !run.placements.some(p => !p.locked)) return undefined;
-  const payload = run.placements.filter(p => !p.locked).map((p, index) => anonymousPlacement(run, p, index));
+export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, preservePlacementIds?: ReadonlySet<string>): Promise<ModelMixPlan | undefined> {
+  const preserved = preservePlacementIds || new Set<string>();
+  const executable = run.placements.filter(p => !p.locked && !preserved.has(p.id));
+  if (!isModelDriven(run.workflow?.requestedModel) || !executable.length) return undefined;
+  const payload = executable.map((p, index) => anonymousPlacement(run, p, index));
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
   const model = run.workflow?.requestedModel || ASTRA_MODEL;
   const userBrief = {
@@ -99,13 +101,14 @@ export function buildAstraExecutionPlan(run: SfxRun): ModelMixPlan {
   return run.modelMixPlan;
 }
 
-export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan) {
+export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preservePlacementIds?: ReadonlySet<string>) {
+  const preserved = preservePlacementIds || new Set<string>();
   if (!isModelDriven(run.workflow?.requestedModel) || plan.model !== run.workflow?.requestedModel) throw new Error('混音执行方案与当前选择的模型不一致');
   const events = new Map(run.events.map(event => [event.id, event]));
   const assets = new Map(run.assets.map(asset => [asset.id, asset]));
   const rows = new Map(plan.placements.map(item => [item.placementId, item]));
   for (const p of run.placements) {
-    if (p.locked || events.get(p.eventId)?.locked) continue;
+    if (p.locked || events.get(p.eventId)?.locked || preserved.has(p.id)) continue;
     const item = rows.get(p.id);
     const asset = assets.get(p.assetId);
     if (!item || !asset) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 混音方案缺少贴片或素材：${p.id}`);

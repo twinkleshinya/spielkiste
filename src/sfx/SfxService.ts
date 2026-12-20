@@ -1067,9 +1067,10 @@ export class SfxService {
            if (isModelDriven(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError(`${child.workflow?.requestedModel || "所选模型"} 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。`);
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,{...child,modelAuthority:isAstra(child.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(child.workflow?.requestedModel||"")?"model":"legacy"});
           child.placements = [...source.placements, ...newPlacements];
+          const preservedParentPlacementIds = new Set(source.placements.map(placement => placement.id));
            if (isModelDriven(child.workflow?.requestedModel)) {
-             child.modelMixPlan = await requestModelMixPlan(child, taskSignal(controller.signal)!);
-             if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
+             child.modelMixPlan = await requestModelMixPlan(child, taskSignal(controller.signal)!, preservedParentPlacementIds);
+             if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan, preservedParentPlacementIds);
            }
           const reviewRun = { ...child, events: addedEvents, placements: newPlacements };
           // The selected model owns gain and layer decisions in model-driven mode.
