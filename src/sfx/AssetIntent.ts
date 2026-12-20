@@ -37,7 +37,7 @@ export function isStaticIdleEvent(event: IntentEvent) {
   const clearIdleMotion = !deniesIdleMotion && /(?:明显|清晰|可见|突出|持续起伏|胸口起伏|身体起伏|呼吸动作|呼吸声|喘息|头发.*晃|衣物.*(?:摆动|摩擦)|breath(?:ing)?|chest.*(?:rise|fall)|visible.*(?:breath|idle))/i.test(text);
   return /idle|待机|站立|呼吸|呼吸微动|静止|原地保持/.test(text)
     && !clearIdleMotion
-    && !/attack|cast|charge|warning|telegraph|hit|impact|step|foot|落地|命中|蓄力|施法|预警|攻击|挥|捶|砸/i.test(text);
+    && !/attack|cast|charge|warning|telegraph|hit|impact|step|foot|落地|命中|蓄力|施法|预警|攻击|挥|捶|砸|放下|收回|下放|下置|收刀|收剑|起身|put.?down|lower|sheathe|get.?up/i.test(text);
 }
 
 /** Body/limb motion before contact should be a restrained movement cue, not metal impact or armor clatter. */
