@@ -15,7 +15,7 @@ export async function testAdaptiveAnalysis(){
   const media={inspect:async()=>({duration:3,hasAudio:false}),scenes:async()=>[],thumbnail:async()=>'',
     sampleFrames:async(_:string,start:number,end:number,fps:number)=>Array.from({length:Math.ceil((end-start)*fps)},(_,i)=>({start:start+i/fps,end:Math.min(end,start+(i+1)/fps),thumbnail:'fixture.jpg'}))};
   const test=(analyzeFrames:FrameDirector['analyzeFrames'],duration=3,signal?:AbortSignal)=>analyzeTemporal('fixture',duration,root,media,{model:ASTRA_MODEL,analyzeFrames},{musicEnabled:false,audioOutputMode:'sfx',signal});
-  const impact={kind:'land',actor:'boss',range:'near',at:2.86,end:3,db:-9,sound:'落地',proof:'身体首次接触',query:'bodyfall'};
+  const impact={id:'impact',kind:'land',actor:'boss',range:'near',at:2.86,end:3,db:-9,sound:'落地',proof:'身体首次接触',query:'bodyfall'};
   try{
     const calls:number[]=[];
     const recovered=await test(async(images,prompt)=>{
@@ -85,6 +85,7 @@ export async function testAdaptiveAnalysis(){
     assert.equal(empty.report.refinedContacts,0);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
+
 
 
 
