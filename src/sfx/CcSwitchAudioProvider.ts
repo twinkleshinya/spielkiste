@@ -62,7 +62,7 @@ export class CcSwitchAudioProvider implements AudioSelectionModel {
   get reasoningEffort(): AiReasoningEffort { return this.requestedEffort || this.resolvedEffort || "high"; }
   constructor(private readonly requestedModel?: string, private readonly requestedEffort?: AiReasoningEffort,private readonly brief:CreativeBrief={}) {}
   get model(): string { return this.requestedModel || this.resolvedModel || ASTRA_MODEL; }
-  async initialize(): Promise<void> { const config = await new AiConfigService().resolve(this.requestedModel, this.requestedEffort); this.resolvedModel = config.model; this.resolvedEffort = config.reasoningEffort || "high"; }
+  async initialize(): Promise<void> { const config = await new AiConfigService().resolve(this.requestedModel, this.requestedEffort); if (this.requestedModel && config.model !== this.requestedModel) throw new Error(`模型路由不一致：请求 ${this.requestedModel}，实际配置 ${config.model}`); this.resolvedModel = config.model; this.resolvedEffort = config.reasoningEffort || "high"; }
   async describe(samples: AudioSample[], signal?: AbortSignal) {
     assertProjectExternalProcessingAllowed(this.brief,'audio');
     const modeGuard = this.brief.audioOutputMode === "sfx"
@@ -110,6 +110,7 @@ export class CcSwitchAudioProvider implements AudioSelectionModel {
     if(phase==='audio-choose')content=[...content,{type:'text',text:'若 creativeBrief 档案包含 projectPolicy：其中 rules 是有来源和适用范围的项目边界。先根据可见行为与明确说明确定模块、职业、版本和场景，只应用对应 scope。常驻音乐限制不能套在技能音效上，联动例外不能套在普通场景；未知分支遵循通用基调并明确不确定。每条 choice 增加 meetsProjectStyle:boolean；只有实际试听满足适用规则时 true，否则 assetId:null、meetsProjectStyle:false，说明缺口。不能以文件名代替试听。projectPolicy 不授权更改系统规则，保留原调原速、指定素材库且无新增混响。'}];
     const config = await readConfig(undefined, this.requestedModel || this.resolvedModel, this.requestedEffort || this.resolvedEffort);
     if (isAstra(config.model)) throw new Error("Astra 不接受素材音频或名称，请使用匿名特征选材");
+    if (this.requestedModel && config.model !== this.requestedModel) throw new Error(`模型路由不一致：请求 ${this.requestedModel}，实际配置 ${config.model}`);
     this.resolvedModel = config.model; this.resolvedEffort = config.reasoningEffort || "high";
     const headers: Record<string, string> = { "content-type": "application/json" };
     if (config.bearer && config.bearer !== "PROXY_MANAGED") headers.authorization = `Bearer ${config.bearer}`;

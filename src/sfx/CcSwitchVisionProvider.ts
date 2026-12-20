@@ -46,6 +46,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const config = await readConfig(undefined,this.model,this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > (isAstra(config.model)?600:48)) throw new Error("分析帧数无效，请分段处理。");
+    if (this.model && config.model !== this.model) throw new Error(`模型路由不一致：请求 ${this.model}，实际配置 ${config.model}`);
     const text = await this.requestFrames(config,available,prompt,signal,isAstra(config.model));
     return parseModelObject(text);
   }
@@ -56,6 +57,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const config = await readConfig(undefined, this.model, this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("重新定位需要1–48张带时间的图片。");
+    if (this.model && config.model !== this.model) throw new Error(`模型路由不一致：请求 ${this.model}，实际配置 ${config.model}`);
     const text = await this.requestFrames(config,available,prompt,signal);
     return EventTimingResultSchema.parse(parseModelObject(text));
   }
@@ -66,6 +68,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
     const config = await readConfig(undefined, this.model, this.reasoningEffort);
     const available = scenes.filter(s => s.thumbnail);
     if (!available.length || available.length > 48) throw new Error("描述式补声需要1–48张带时间的图片。");
+    if (this.model && config.model !== this.model) throw new Error(`模型路由不一致：请求 ${this.model}，实际配置 ${config.model}`);
     const text = await this.requestFrames(config,available,prompt,signal);
     return DescribedEventsResultSchema.parse(parseModelObject(text));
   }
@@ -80,6 +83,7 @@ export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
 只返回 JSON：{"events":[{"start":0.0,"end":1.0,"type":"sword_swing","description":"人物挥动长剑","query":"sword swing whoosh","category":"whoosh","confidence":0.8,"contactOutcome":"miss"},{"start":1.2,"end":1.4,"type":"boss_hit_react","actor":"boss","phase":"contact","description":"Boss受到攻击后仰","query":"boss body hit reaction","category":"impact","confidence":0.9,"sourceAttackEventId":"攻击事件ID"}]}。
 description 使用中文，query 使用简短英文文件名关键词，category 只能是 foley/impact/whoosh/ambience/other，最多 120 个事件；即使置信度较低但动作可见也要保留，时间精确到 0.01 秒。
 ${CONTACT_ANALYSIS_PROMPT}`;
+    if (this.model && config.model !== this.model) throw new Error(`模型路由不一致：请求 ${this.model}，实际配置 ${config.model}`);
     const text = await this.requestFrames(config,available,prompt,signal);
     const parsed = z.object({ events: z.array(VisionEventSchema).max(120) }).parse(parseModelObject(text));
     return parsed.events;
