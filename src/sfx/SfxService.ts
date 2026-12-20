@@ -1092,7 +1092,7 @@ export class SfxService {
       if (source.revision !== input.revision) throw new SfxError("任务已更新，请重新打开后再混音", 409);
       if (!source.placements.length) throw new SfxError("请先完成点位分析并选用音效");
       const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · 自动混音`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths:source.libraryPaths, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: source.aiSelection,originalGainDb:source.originalGainDb,autoMix: true });
-      Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb,originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport,selectionScope: source.selectionScope,sourceReview:source.sourceReview }));
+      Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb,originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, modelMixPlan: source.modelMixPlan, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport,selectionScope: source.selectionScope,sourceReview:source.sourceReview }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"full",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:true,originalGainDb:source.originalGainDb}));
       await this.pinCurrentModel(run.workflow);
       Object.assign(run.workflow,{operation:"automix",timing:"reused",selection:"reused",source:input.reviewSource?"fresh":"reused"});
@@ -1129,14 +1129,18 @@ export class SfxService {
             await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,this.runIndex(run),this.store.directory(run.id),undefined,message=>{run.progress=message;}));
           }
         }
-        if (isModelDriven(run.workflow?.requestedModel)) {
-          run.progress = `${run.workflow?.requestedModel} 正在复核现有贴片的全片混音方案`;
-          run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
-          if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
-        }        if(input.reviewSource) {
+        if(input.reviewSource) {
           run.warnings[0]="复用上一版画面点位与已选素材，重新复核角色发声的源音频区间，并比较不同音色备选；模型请求见本次用量报告。";
           const reviewed=await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id)));
           run.warnings.push(...reviewed.warnings);
+        }
+        if (isModelDriven(run.workflow?.requestedModel)) {
+          if (!run.modelMixPlan || input.reviewSource) {
+            run.progress = `${run.workflow?.requestedModel} 正在${input.reviewSource ? "复核" : "执行"}现有贴片的全片混音方案`;
+            run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
+          }
+          if (!run.modelMixPlan) throw new SfxError(`${run.workflow?.requestedModel || "所选模型"} 缺少已保存的混音方案；不会使用本地混音规则替代。`);
+          applyAstraExecutionPlan(run, run.modelMixPlan);
         }
         await writeJson(path.join(this.store.directory(run.id), "name-stage-review.json"), { sourceRunId: id, policy: "advisory", repairs: [], advisories });
         if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:false,videoSource:source.render?.video}));
