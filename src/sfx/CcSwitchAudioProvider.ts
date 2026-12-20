@@ -13,7 +13,7 @@ import { AiConfigService, type AiReasoningEffort } from "./SfxAiConfig.js";
 function outboundBrief(brief: CreativeBrief): Record<string, unknown> {
   return {
     ...brief,
-    libraryPreferences: brief.libraryPreferences?.map((item, index) => ({ path: `priority-${index + 1}`, weight: item.weight })),
+    libraryPreferences: brief.libraryPreferences?.map((item, index) => ({ path: `priority-${index + 1}`, directory: item.path.split(/[\\/]/).at(-1), weight: item.weight })),
     excludedLibraryPaths: undefined
   };
 }
@@ -22,15 +22,21 @@ function outboundTask(task: SelectionTask) {
   return {
     ...task,
     creativeBrief: task.creativeBrief ? outboundBrief(task.creativeBrief) : undefined,
-    candidates: task.candidates.map(({ fileName: _fileName, pathPreference, ...candidate }) => ({
+    candidates: task.candidates.map(({ fileName, pathPreference, ...candidate }) => ({
       ...candidate,
-      pathPreference: pathPreference ? { path: "priority-directory", weight: pathPreference.weight } : undefined
+      fileName: fileName.slice(0, 240),
+      pathPreference: pathPreference ? { path: pathPreference.path, weight: pathPreference.weight } : undefined
     }))
   };
 }
 
 function outboundCatalogue(catalogue: RecoveryAsset[]) {
-  return catalogue.map(asset => ({ assetId: asset.assetId, acoustics: asset.acoustics }));
+  return catalogue.map(asset => ({
+    assetId: asset.assetId,
+    fileName: asset.fileName?.slice(0, 240),
+    relativePath: asset.relativePath?.split(/[\\/]/).slice(-2).join('/').slice(0, 240),
+    acoustics: asset.acoustics
+  }));
 }
 
 /** Gateways may forward externally. Check audio and metadata permissions before building a payload. */
