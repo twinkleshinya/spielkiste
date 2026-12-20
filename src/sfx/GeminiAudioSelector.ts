@@ -25,6 +25,18 @@ export type AudioClipSource = { sample(asset: AudioAsset, music: boolean, output
 export type SelectionOptions = { brief?: CreativeBrief; outputDir: string; cacheDir: string; signal?: AbortSignal; progress?: (message: string) => void; previousPlacements?: SoundPlacement[]; measurements?:ReadonlyMap<string,{sync:number;stereoDelta:number;peak:number}>; recoveryAttempt?:boolean };
 export type SelectionReport = { ruleRetainedLayers?:number; elapsedMs?: number; processing?:'local'|'gateway'; pendingAuditionLayers?:number; model: string; status: "complete" | "partial" | "fallback" | "skipped"; analyzedAssets: number; cachedAssets: number; selectedLayers: number; rejectedLayers: number; fallbackLayers: number; warnings: string[]; decisions: { eventIds: string[]; taskId: string; assetId: string | null; reason: string; basis: "audio-context" | "fallback" | "local-name-acoustics" | "anonymous-features" | "model-decision" | "model-rejected" }[]; audio: AudioDescription[] };
 
+function uniqueCandidates<T extends { assetId: string }>(items: T[], limit = Number.POSITIVE_INFINITY): T[] {
+  const seen = new Set<string>();
+  const result: T[] = [];
+  for (const item of items) {
+    if (seen.has(item.assetId)) continue;
+    seen.add(item.assetId);
+    result.push(item);
+    if (result.length >= limit) break;
+  }
+  return result;
+}
+
 const descriptionSchema = z.object({ assetId: z.string(), summary: z.string().min(1).max(2000), tags: z.array(z.string().max(100)).max(20), energy: z.number().min(0).max(1), hasMusic: z.boolean(), hasSpeech: z.boolean() });
 const choicesSchema = z.object({ choices: z.array(z.object({ taskId: z.string(), assetId: z.string().nullable(), reason: z.string().min(1).max(2000), confidence: z.number().min(0).max(1),meetsDescription:z.boolean().optional(),meetsProjectStyle:z.boolean().optional() })).max(100) });
 
@@ -48,7 +60,7 @@ export class GeminiAudioSelector {
       if(!event.layers?.length)event.layers=[{id:'default',role:event.category==='other'?'texture':event.category,query:event.query,offset:0,candidates:[...event.candidates]}];
       for(const layer of event.layers){
         const seen=new Set<string>();
-        layer.alternatives=diverseCandidates([...layer.candidates,...layer.alternatives||[]].flatMap(c=>{const asset=assets.get(c.assetId);return asset?.usable&&!seen.has(asset.id)&&Boolean(seen.add(asset.id))?[{asset,score:c.score,reason:`待试听备选（非自动选用）：${c.reason}`}]:[];}),SFX_WORKFLOW.candidates.alternatives).map(({asset,score,reason})=>({assetId:asset.id,score,reason}));
+        layer.alternatives=uniqueCandidates([...layer.candidates,...layer.alternatives||[]].flatMap(c=>{const asset=assets.get(c.assetId);return asset?.usable&&!seen.has(asset.id)&&Boolean(seen.add(asset.id))?[{assetId:asset.id,score:c.score,reason:`待试听备选（非自动选用）：${c.reason}`}]:[];}),SFX_WORKFLOW.candidates.alternatives);
       }
     }
     for (const event of unlocked.filter(e => e.category !== "music")) {
@@ -109,7 +121,7 @@ export class GeminiAudioSelector {
       for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>assets.get(c.assetId)?.usable);
     }
     for(const group of groups.filter(g=>g.taskId!=="music:continuous")) {
-      const keep=diverseCandidates(group.ids.map(assetId=>({asset:assets.get(assetId)!,score:1,reason:"候选音色比较"})),4).map(r=>r.asset.id);
+      const keep=uniqueCandidates(group.ids.map(assetId=>({assetId,score:1,reason:"模型候选池"})),4).map(r=>r.assetId);
       group.ids=keep;
       for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>keep.includes(c.assetId));
     }
@@ -150,15 +162,6 @@ export class GeminiAudioSelector {
       for (const task of tasks.slice(i, i + 8)) {
         const group = groups.find(g => g.taskId === task.taskId)!;
         // Captions can miss swept tones; apply measured UI constraints before trusting them.
-        if (/^ui_(?:button_hide|appear|parry_prompt|select|scroll)$/.test(task.event.type)) {
-          const sweeps = new Set(group.ids.filter(id => assets.get(id)?.pitchSweep));
-          if (sweeps.size) {
-            for (const layer of group.layers) layer.candidates = layer.candidates.filter(c => !sweeps.has(c.assetId));
-            task.candidates = task.candidates.filter(c => !sweeps.has(c.assetId));
-            if (task.previousAssetId && sweeps.has(task.previousAssetId)) delete task.previousAssetId;
-            report.warnings.push("普通UI操作候选中的明显扫频短音已排除，避免出现与画面不符的啾声；关键预警与升档另行判断。");
-          }
-        }
         const matches = choices.filter(c => c.taskId === task.taskId);
         const choice = matches.length === 1 ? matches[0] : undefined;
         const strictDescription=Boolean(index.descriptionConstraints&&(index.descriptionConstraints.exclusive||index.descriptionConstraints.restrictions.length||group.events.some(e=>e.descriptionRequirementIds?.length)));
