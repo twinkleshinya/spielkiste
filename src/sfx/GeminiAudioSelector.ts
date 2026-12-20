@@ -202,6 +202,11 @@ export class GeminiAudioSelector {
           continue;
         }
         if (!choice || choice.assetId !== null && !task.candidates.some(c => c.assetId === choice.assetId)) {
+          for (const layer of group.layers) {
+            layer.alternatives = uniqueCandidates(layer.candidates, SFX_WORKFLOW.candidates.alternatives);
+            layer.candidates = [];
+          }
+          for (const event of group.events) event.requiresHumanReview = true;
           report.rejectedLayers += group.layers.length;
           report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "model-rejected", reason: "所选模型未返回有效候选，工具不使用本地规则替代" });
           continue;

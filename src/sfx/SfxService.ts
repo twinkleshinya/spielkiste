@@ -711,8 +711,14 @@ export class SfxService {
     if (localOnly && isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`当前项目禁止向外部模型发送音频素材；所选 ${run.workflow?.requestedModel} 无法执行模型试听选材，请改用允许外发的项目或人工模式。`);
     if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
     run.aiSelection = true;
-    const scope = requiresProjectAudioReview(run)||isAstra(run.workflow?.requestedModel)?"full":run.selectionScope || "full";
-    const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
+    // A model-driven run never leaves unselected events to local filename rules.
+    // The selected model must decide every unlocked layer; selective review is
+    // reserved for the legacy/local compatibility path.
+    const modelDriven = isModelDriven(run.workflow?.requestedModel);
+    const scope = modelDriven || requiresProjectAudioReview(run) ? "full" : run.selectionScope || "full";
+    const reviewed = modelDriven
+      ? run.events.filter(event => !event.locked)
+      : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
