@@ -11,10 +11,25 @@ import { AiConfigService, type AiReasoningEffort } from "./SfxAiConfig.js";
 /** Keep real filenames and paths local while still giving the selected model
  * the user's preference ranks and anonymous asset identifiers. */
 function outboundBrief(brief: CreativeBrief): Record<string, unknown> {
+  // Keep all user intent, but never send machine-specific absolute paths to the
+  // gateway. The model only needs stable priority labels and directory names.
   return {
-    ...brief,
+    videoDescription: brief.videoDescription,
+    soundRequirements: brief.soundRequirements,
+    style: brief.style,
+    referenceWorks: brief.referenceWorks,
+    styleProfile: brief.styleProfile,
+    referenceStyles: brief.referenceStyles,
+    styleCompatibility: brief.styleCompatibility,
+    descriptionConstraints: brief.descriptionConstraints,
+    audioOutputMode: brief.audioOutputMode,
     libraryPreferences: brief.libraryPreferences?.map((item, index) => ({ path: `priority-${index + 1}`, directory: item.path.split(/[\\/]/).at(-1), weight: item.weight })),
-    excludedLibraryPaths: brief.excludedLibraryPaths?.map(value => ({ directory: value.split(/[\\/]/).at(-1) }))
+    keywordPreferences: brief.keywordPreferences,
+    excludedKeywords: brief.excludedKeywords,
+    excludedLibraryPaths: brief.excludedLibraryPaths?.map(value => ({ directory: value.split(/[\\/]/).at(-1) })),
+    libraryCount: brief.libraryCount,
+    libraryPathCount: brief.libraryPathCount,
+    excludedLibraryCount: brief.excludedLibraryCount
   };
 }
 
@@ -26,7 +41,7 @@ function outboundTask(task: SelectionTask) {
       ...candidate,
       fileName: fileName.slice(0, 240),
       relativePath: relativePath?.slice(0, 240),
-      pathPreference: pathPreference ? { path: pathPreference.path, weight: pathPreference.weight } : undefined
+      pathPreference: pathPreference ? { path: pathPreference.path.split(/[\\/]/).at(-1), weight: pathPreference.weight } : undefined
     }))
   };
 }
