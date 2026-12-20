@@ -218,7 +218,7 @@ export class GeminiAudioSelector {
       // A bounded, distributed catalogue includes opaque names; it is a discovery sample,
       // never a claim that Gemini listened to the entire library.
       const available=[...assets.values()].filter(a=>a.usable),catalogue:RecoveryAsset[]=[];
-      for(let i=0;i<Math.min(240,available.length);i++){const a=available[Math.floor(i*available.length/Math.min(240,available.length))];catalogue.push({assetId:a.id,fileName:a.fileName,relativePath:a.relativePath,acoustics:a.acoustics});}
+      for(let i=0;i<Math.min(240,available.length);i++){const a=available[Math.floor(i*available.length/Math.min(240,available.length))];catalogue.push({assetId:a.id,fileName:"",relativePath:"",acoustics:a.acoustics});}
       const retryEvents:SoundEvent[]=[];
       try{
         for(let offset=0;offset<missing.length;offset+=8){
@@ -233,7 +233,7 @@ export class GeminiAudioSelector {
             // consume every listening slot before these recordings can be heard.
             const pool=[...direct.slice(0,2),...ranked.sort((a,b)=>b.score-a.score),...direct.slice(2)];
             const seen=new Set<string>();
-            const candidates=diverseCandidates(pool.filter(r=>!tried.has(r.asset.id)&&!seen.has(r.asset.id)&&Boolean(seen.add(r.asset.id))),4).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason}));
+            const candidates=uniqueCandidates(pool.filter(r=>!tried.has(r.asset.id)&&!seen.has(r.asset.id)&&Boolean(seen.add(r.asset.id))).map(r=>({assetId:r.asset.id,score:r.score,reason:r.reason})),4);
             if(candidates.length){
               const existing=retryEvents.find(e=>e.id===event.id);
               if(existing)existing.layers!.push({...layer,candidates});
@@ -260,7 +260,7 @@ export class GeminiAudioSelector {
       const used=new Set<string>();
       for(const layer of event.layers||[]){
         layer.candidates=layer.candidates.filter(c=>!used.has(c.assetId));if(layer.candidates[0])used.add(layer.candidates[0].assetId);
-        layer.alternatives=diverseCandidates((layer.alternatives||[]).flatMap(c=>{const asset=assets.get(c.assetId);return asset?.usable?[{asset,...c}]:[];}),SFX_WORKFLOW.candidates.alternatives).map(({asset,score,reason})=>({assetId:asset.id,score,reason}));
+        layer.alternatives=uniqueCandidates((layer.alternatives||[]).filter(c=>assets.get(c.assetId)?.usable),SFX_WORKFLOW.candidates.alternatives);
       }
       event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     }
