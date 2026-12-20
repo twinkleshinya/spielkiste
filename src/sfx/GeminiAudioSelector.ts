@@ -186,7 +186,7 @@ export class GeminiAudioSelector {
         const choice = matches.length === 1 ? matches[0] : undefined;
         const strictDescription=Boolean(index.descriptionConstraints&&(index.descriptionConstraints.exclusive||index.descriptionConstraints.restrictions.length||group.events.some(e=>e.descriptionRequirementIds?.length)));
         if(requiresProjectAudioReview(index)&&(!choice||choice.meetsProjectStyle!==true||choice.assetId===null||!task.candidates.some(c=>c.assetId===choice.assetId))){
-          for(const layer of group.layers)layer.candidates=[];
+          for(const layer of group.layers){ layer.alternatives=uniqueCandidates(layer.candidates,SFX_WORKFLOW.candidates.alternatives); layer.candidates=[]; }
           for(const event of group.events)event.requiresHumanReview=true;
           report.rejectedLayers+=group.layers.length;
           const reason=choice?.reason||'未获得项目风格试听符合性判断';
@@ -195,7 +195,7 @@ export class GeminiAudioSelector {
           continue;
         }
         if(strictDescription&&(!choice||choice.meetsDescription!==true||choice.assetId!==null&&!task.candidates.some(c=>c.assetId===choice.assetId))){
-          for(const layer of group.layers)layer.candidates=[];
+          for(const layer of group.layers){ layer.alternatives=uniqueCandidates(layer.candidates,SFX_WORKFLOW.candidates.alternatives); layer.candidates=[]; }
           report.rejectedLayers+=group.layers.length;
           report.warnings.push(`${task.event.start.toFixed(3)}秒 ${task.event.description}：素材未通过描述要求复核，保留缺口，不使用规则回退。`);
           report.decisions.push({taskId:task.taskId,eventIds:group.events.map(e=>e.id),assetId:null,basis:'audio-context',reason:choice?.reason||'未获得描述符合性判断'});
