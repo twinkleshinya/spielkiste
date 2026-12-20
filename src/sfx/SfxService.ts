@@ -751,7 +751,14 @@ export class SfxService {
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={brief:creativeFields(run),measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
-    run.selectionReport = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(reviewed,this.runIndex(run),selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(reviewed,this.runIndex(run), selectionOptions));
+    const effectiveBrief = creativeFields(run);
+    run.selectionReport = await usagePhase("audio-selection", () => {
+      if (localOnly) {
+        if (isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`${run.workflow?.requestedModel} 不能在禁止音频外发的项目中执行模型主导选材；已停止，不使用本地规则替代。`, 409);
+        return selectLocalAudio(reviewed, this.runIndex(run), selectionOptions);
+      }
+      return this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high", effectiveBrief).select(reviewed, this.runIndex(run), selectionOptions);
+    });
     if(!localOnly&&isModelDriven(run.workflow?.requestedModel)&&run.selectionReport.fallbackLayers)throw new SfxError(`${run.workflow?.requestedModel} 未完成全部候选选择，已停止执行；不会使用本地规则替代，请点击继续重试或调整素材库。`);
     run.selectionReport.scope = scope;
      if (!isModelDriven(run.workflow?.requestedModel)) {
@@ -789,7 +796,13 @@ export class SfxService {
       progress: (message:string) => { run.progress = message; }
     };
     const effectiveBrief = creativeFields(brief ? { ...run, ...brief } : run);
-    const report = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(events,index,selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",effectiveBrief).select(events, index, selectionOptions));
+    const report = await usagePhase("audio-selection", () => {
+      if (localOnly) {
+        if (isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`${run.workflow?.requestedModel} 不能在禁止音频外发的项目中执行模型主导选材；已停止，不使用本地规则替代。`, 409);
+        return selectLocalAudio(events, index, selectionOptions);
+      }
+      return this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high", effectiveBrief).select(events, index, selectionOptions);
+    });
     if (run.selectionReport) {
       run.selectionReport = {
         ...run.selectionReport,
