@@ -103,7 +103,7 @@ export class SfxRenderer {
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
-    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan) throw new Error("所选模型未返回完整混音方案，已停止渲染；原版本保持不变。");
+    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 未返回完整混音方案，已停止渲染；原版本保持不变。`);
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
     const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
     const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;
@@ -120,11 +120,11 @@ export class SfxRenderer {
       const byId = new Map(plan.placements.map(item => [item.placementId, item]));
       for (const p of run.placements) {
         const item = byId.get(p.id);
-        if (!item) { if (p.enabled && !p.locked) throw new Error("Astra 混音方案缺少贴片 " + p.id + "，已停止渲染。"); continue; }
+        if (!item) { if (p.enabled && !p.locked) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案缺少贴片 ${p.id}，已停止渲染。`); continue; }
         p.enabled = item.enabled; p.gainDb = item.gainDb; p.fadeIn = item.fadeIn; p.fadeOut = item.fadeOut;
       }
-      if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error("Astra 混音方案与贴片数量不一致，已停止渲染。");
-      run.mixReport = {workflow:"astra-model-mix-v1",extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
+      if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
+      run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
     }
     for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
       const a=run.assets.find(a=>a.id===p.assetId);

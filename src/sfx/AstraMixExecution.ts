@@ -6,7 +6,7 @@ import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './mod
 import type { AiReasoningEffort } from './SfxAiConfig.js';
 
 /**
- * Astra is the only authority for source ranges and mix decisions. This module
+ * The selected model is the only authority for source ranges and mix decisions. This module
  * validates and applies that answer; it never invents a gain, crop, layer or
  * duck relationship.
  */
@@ -69,7 +69,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Pr
   const expected = new Set(payload.map(item => item.id));
   const returned = new Set(parsed.placements.map(item => item.placementId));
   if (returned.size !== expected.size || [...expected].some(id => !returned.has(id))) {
-    throw new Error('Astra 未返回每个未锁定贴片的完整混音方案');
+    throw new Error(`${model} 未返回每个未锁定贴片的完整混音方案`);
   }
   return { ...parsed, model, status: 'complete' };
 }
@@ -77,7 +77,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Pr
 export const requestAstraMixPlan = requestModelMixPlan;
 
 export function buildAstraExecutionPlan(run: SfxRun): ModelMixPlan {
-  if (!run.modelMixPlan) throw new Error('Astra 尚未返回混音方案');
+  if (!run.modelMixPlan) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 尚未返回混音方案`);
   return run.modelMixPlan;
 }
 
@@ -90,13 +90,13 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan) {
     if (p.locked || events.get(p.eventId)?.locked) continue;
     const item = rows.get(p.id);
     const asset = assets.get(p.assetId);
-    if (!item || !asset) throw new Error(`Astra 混音方案缺少贴片或素材：${p.id}`);
+    if (!item || !asset) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 混音方案缺少贴片或素材：${p.id}`);
     const loop = item.loop === true;
     const start = item.start, sourceOffset = item.sourceOffset, duration = item.duration;
-    if (start === undefined || sourceOffset === undefined || duration === undefined) throw new Error(`Astra 混音方案缺少源区间：${p.id}`);
-    if (start + duration > run.duration + 0.001) throw new Error(`Astra 贴片超出视频时长：${p.id}`);
-    if (!loop && asset.duration !== undefined && sourceOffset + duration > asset.duration + 0.001) throw new Error(`Astra 源区间超出素材时长：${p.id}`);
-    if (item.fadeIn + item.fadeOut > duration + 0.001) throw new Error(`Astra 淡入淡出超过贴片时长：${p.id}`);
+    if (start === undefined || sourceOffset === undefined || duration === undefined) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 混音方案缺少源区间：${p.id}`);
+    if (start + duration > run.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 贴片超出视频时长：${p.id}`);
+    if (!loop && asset.duration !== undefined && sourceOffset + duration > asset.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 源区间超出素材时长：${p.id}`);
+    if (item.fadeIn + item.fadeOut > duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 淡入淡出超过贴片时长：${p.id}`);
     Object.assign(p, { start: round(start), sourceOffset: round(sourceOffset), duration: round(duration), loop, enabled: item.enabled, gainDb: round(item.gainDb), fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut) });
   }
   return run;
