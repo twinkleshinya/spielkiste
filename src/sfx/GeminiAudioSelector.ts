@@ -201,7 +201,8 @@ export class GeminiAudioSelector {
           continue;
         }
         const preferred=choice.assetId?pathPreference(assets.get(choice.assetId)!.path,index.libraryPreferences):undefined;
-        const reason = `${this.model.model} 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}（相关性优先）`:""}`;
+        const modelLabel = /^gemini(?:-|$)/i.test(this.model.model) ? `Gemini（${this.model.model}）` : this.model.model;
+        const reason = `${modelLabel} 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}（相关性优先）`:""}`;
         for (const layer of group.layers) {
           if (choice.assetId === null) layer.candidates = [];
           else layer.candidates = [{ assetId: choice.assetId, score: choice.confidence * 100, reason }, ...(strictDescription||requiresProjectAudioReview(index)?[]:layer.candidates.filter(c => c.assetId !== choice.assetId))];
