@@ -54,15 +54,34 @@ export function planModelCandidateManifest(event: SoundEvent, index: AudioLibrar
     const keyword = normalize(raw).trim();
     return keyword.length > 0 && normalize(`${asset.fileName} ${asset.relativePath}`).includes(keyword);
   };
+  const pathPreferences = (index.libraryPreferences || []).filter(item => item.weight > 1);
+  const keywordPreferences = (index.keywordPreferences || []).filter(item => item.purpose !== "reference" && item.weight > 1);
+  const pathMatches = (asset: AudioLibraryIndex["assets"][number]) =>
+    pathPreferences.filter(item => literalPathMatch(asset, item.path)).sort((a, b) => b.weight - a.weight || a.path.localeCompare(b.path));
+  const keywordMatches = (asset: AudioLibraryIndex["assets"][number]) =>
+    keywordPreferences.filter(item => literalKeywordMatch(asset, item.keyword)).sort((a, b) => b.weight - a.weight || a.keyword.localeCompare(b.keyword));
   const ordered = [...allowed].sort((a, b) => a.id.localeCompare(b.id) || a.relativePath.localeCompare(b.relativePath));
+  // Explicit user preferences must be visible to the selected model even when
+  // the library is much larger than the bounded manifest. This is mechanical
+  // candidate injection only; the model still makes the final choice.
+  const preferred = [...allowed]
+    .map(asset => ({ asset, paths: pathMatches(asset), keywords: keywordMatches(asset) }))
+    .filter(item => item.paths.length || item.keywords.length)
+    .sort((a, b) => {
+      const aWeight = Math.max(a.paths[0]?.weight || 0, a.keywords[0]?.weight || 0);
+      const bWeight = Math.max(b.paths[0]?.weight || 0, b.keywords[0]?.weight || 0);
+      return bWeight - aWeight || a.asset.id.localeCompare(b.asset.id);
+    });
   const selected: AudioLibraryIndex["assets"] = [];
   const seen = new Set<string>();
   const add = (asset: AudioLibraryIndex["assets"][number]) => {
     if (selected.length >= Math.max(1, limit) || seen.has(asset.id)) return;
     seen.add(asset.id); selected.push(asset);
   };
-  // The tool only builds a mechanically bounded manifest. Positive paths and keywords are sent to the selected model; they never locally rank or select a winner.
-  // Fill the rest by deterministic uniform coverage instead of semantic rank.
+  // The tool only builds a mechanically bounded manifest. Positive paths and
+  // keywords are sent to the selected model; they never locally rank or select
+  // a winner. Fill the rest by deterministic uniform coverage.
+  for (const item of preferred) add(item.asset);
   if (selected.length < Math.max(1, limit) && ordered.length) {
     const remaining = Math.max(1, limit) - selected.length;
     const stride = Math.max(1, Math.ceil(ordered.length / remaining));
@@ -74,7 +93,14 @@ export function planModelCandidateManifest(event: SoundEvent, index: AudioLibrar
     layer.candidates = candidates.map((asset, position) => ({
       assetId: asset.id,
       score: 0,
-      reason: `模型候选 ${position + 1}；仅通过输出模式、排除项和可用性硬约束；目录优先、关键词、名称与声学特征交由所选模型判断`
+      reason: (() => {
+        const paths = pathMatches(asset), keywords = keywordMatches(asset);
+        const preference = [
+          ...paths.map(item => `优先目录 ${item.path}（权重${item.weight}）`),
+          ...keywords.map(item => `关键词 ${item.keyword}（权重${item.weight}）`)
+        ];
+        return `模型候选 ${position + 1}；仅通过输出模式、排除项和可用性硬约束${preference.length ? `；${preference.join("、")}已注入候选` : ""}；名称与声学特征交由所选模型判断`;
+      })()
     }));
   }
   event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
