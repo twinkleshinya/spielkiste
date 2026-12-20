@@ -53,7 +53,19 @@ import { AiConfigService, type AiReasoningEffort } from "./SfxAiConfig.js";
 import {TaskControl,taskCheckpoint,taskSignal} from './TaskControl.js';
 import {CONTACT_ANALYSIS_PROMPT,normalizeContactEvents} from './ContactOutcome.js';
 
-function creativeFields(input:CreativeBrief):CreativeBrief{return {descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,style:input.style,referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,referenceStyles:input.referenceStyles,libraryPreferences:input.libraryPreferences,keywordPreferences:input.keywordPreferences,excludedKeywords:input.excludedKeywords,excludedLibraryPaths:input.excludedLibraryPaths,libraryCount:input.libraryCount,libraryPathCount:input.libraryPathCount,excludedLibraryCount:input.excludedLibraryCount};}
+function creativeFields(input:CreativeBrief):CreativeBrief{
+  const value=input as CreativeBrief & { assets?: unknown[]; libraryPaths?: string[] };
+  return {
+    descriptionConstraints:input.descriptionConstraints,audioOutputMode:input.audioOutputMode,
+    videoDescription:input.videoDescription,soundRequirements:input.soundRequirements,style:input.style,
+    referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,
+    referenceStyles:input.referenceStyles,libraryPreferences:input.libraryPreferences,keywordPreferences:input.keywordPreferences,
+    excludedKeywords:input.excludedKeywords,excludedLibraryPaths:input.excludedLibraryPaths,
+    libraryCount:input.libraryCount ?? value.assets?.length,
+    libraryPathCount:input.libraryPathCount ?? value.libraryPaths?.length ?? 1,
+    excludedLibraryCount:input.excludedLibraryCount ?? input.excludedLibraryPaths?.length ?? 0
+  };
+}
 
 type PreviewRenderer = { renderPreview(run: SfxRun, outputDir: string, options?: { preserveSavedMix?: boolean; preserveSourceEdits?: boolean; videoSource?: string; preservePlacementIds?: ReadonlySet<string> }): Promise<{ video: string; audio: string; revision: number }> };
 const QUEUED_PROGRESS="等待其他生成任务完成，完成后会自动开始";
@@ -164,7 +176,9 @@ export class SfxService {
     const result = await this.projects.registerRun(run, operation);
     return result;
   }
-  private runIndex(run:SfxRun) {return {...creativeFields(run),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};}
+  private runIndex(run:SfxRun) {
+    return {...creativeFields({...run,libraryCount:run.assets.length,libraryPathCount:run.libraryPaths?.length || 1,excludedLibraryCount:run.excludedLibraryPaths?.length || 0}),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};
+  }
   private async pinCurrentModel(workflow:NonNullable<SfxRun['workflow']>) {
     const active = await new AiConfigService().snapshot(workflow.requestedModel || undefined);
     if (!active.configured) return;
