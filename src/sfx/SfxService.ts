@@ -108,7 +108,7 @@ export class SfxService {
   private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string;ready:Promise<void>;started:Promise<void>;wake:()=>void}>();
   constructor(
     public root = path.resolve(".output/sfx"),
-    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isModelDriven(model) ? {select:(events,index,options)=>selectModel(events,index,options,model,effort)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
+    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isAstra(model) ? {select:(events,index,options)=>selectAstra(events,index,options,effort)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
     private timingFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): EventTimingProvider => new CcSwitchVisionProvider(model, effort,brief),
     private mediaFactory = (): MediaSource => new MediaTools(),
     private rendererFactory = (): PreviewRenderer => new SfxRenderer()
@@ -466,7 +466,7 @@ export class SfxService {
         const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
         run.warnings.push(...reviewed.warnings);
       }
-      await hydratePlacements(run,{preserveEdits:!!measured || isAstra(run.workflow?.requestedModel)});
+      await hydratePlacements(run,{preserveEdits:!!measured || isModelDriven(run.workflow?.requestedModel)});
       const descriptionGaps=run.analysisReport?.descriptionReview?.requirements.filter(r=>r.status!=='located'||!r.eventIds.length||r.eventIds.some(id=>!run.events.some(e=>e.id===id&&!e.muted)||!run.placements.some(p=>p.eventId===id&&p.enabled)));
       if(descriptionGaps?.length)run.warnings.push(`描述要求尚未完整配声：${descriptionGaps.map(r=>r.text).join('；')}。请补充画面说明或更换素材库后重新分析。`);
       if (parsed.autoRender && run.placements.length) {
@@ -1015,7 +1015,7 @@ export class SfxService {
           applyAccents(reviewRun,measured);
           const reviewed = await usagePhase("audio-source-edit", () => reviewSourceEdits(reviewRun, this.audioProvider(child), new AudioCandidateClips(), this.store.directory(child.id), taskSignal(controller.signal)!));
           child.warnings.push(...reviewed.warnings);
-          await hydratePlacements(reviewRun, { preserveEdits: !!measured || isAstra(reviewRun.workflow?.requestedModel) });
+          await hydratePlacements(reviewRun, { preserveEdits: !!measured || isModelDriven(reviewRun.workflow?.requestedModel) });
           const reviewedIds = new Set(addedEvents.map(event => event.id));
           child.placements = [...source.placements, ...child.placements.filter(placement => reviewedIds.has(placement.eventId))];
           const activeAdded = () => placementsForOutputMode(child, child.placements).filter(p => reviewedIds.has(p.eventId) && !child.events.find(e => e.id === p.eventId)?.muted);

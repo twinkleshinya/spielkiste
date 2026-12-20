@@ -55,7 +55,7 @@ export class GeminiAudioSelector {
       if (!event.layers?.length) event.layers = [{ id: "default", role: event.category === "other" ? "texture" : event.category, query: event.query, offset: 0, candidates: [...event.candidates] }];
       for (const layer of event.layers || []) {
         layer.candidates = layer.candidates.filter(c => assets.get(c.assetId)?.usable);
-        const ids = layer.candidates.slice(0, 4).map(c => c.assetId);
+        const ids = layer.candidates.slice(0, Math.min(12, layer.candidates.length)).map(c => c.assetId);
         if (ids.length) groups.push({ taskId: `${event.id}:${layer.id}`, events: [event], layers: [layer], ids });
       }
     }

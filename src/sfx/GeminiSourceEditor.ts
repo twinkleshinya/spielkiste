@@ -15,7 +15,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
   // Astra mode does not upload local audio. Keep the model-selected source interval
   // and report an explicit manual-review gap instead of falling back to local semantics.
-  if (modelDriven && !localOnly) {
+  if (astra && !localOnly) {
     const report={model:model.model,status:"skipped",decisions:[],warnings:["Astra 模式未上传本地音频；源音频区间沿用模型贴片方案，需人工试听确认。"]};
     run.sourceReview={model:report.model,status:"skipped",reviewed:0};
     await writeJson(path.join(outputDir,'source-edit-report.json'),report);

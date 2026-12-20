@@ -11,7 +11,7 @@ import { z } from "zod";
 import { CategorySchema, ContactFields, DistanceSchema, EventSchema, ImportanceSchema, Scene, SoundEvent, round } from "./models.js";
 import { MediaSource } from "./MediaTools.js";
 import { writeJson } from "./SfxRunStore.js";
-import { isAstra, SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { isModelDriven, SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { trustedDistance } from "./MixPerspective.js";
 import { CONTACT_ANALYSIS_PROMPT, hitTime, isAttackEvent, isTargetReactionEvent, normalizeContactEvents } from "./ContactOutcome.js";
 import { SOUND_FOCUS_PROMPT, consolidateIncidentalDebris, applyDirectorFocus } from './SoundFocus.js';
@@ -203,7 +203,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   }};
   let focusedWindows=0;
   signal?.throwIfAborted();
-  const adaptive=isAstra(director.model)?new AdaptiveAnalysis(outputDir,progress,signal,options.resumeDir):undefined;
+  const adaptive=isModelDriven(director.model)?new AdaptiveAnalysis(outputDir,progress,signal,options.resumeDir):undefined;
   const dense=adaptive&&duration<=SFX_WORKFLOW.timing.astraWholeSeconds;
   const fps=dense?SFX_WORKFLOW.timing.contactFps:adaptive?SFX_WORKFLOW.timing.reviewFps:SFX_WORKFLOW.timing.fps;
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
@@ -482,7 +482,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   if (!adaptive) events = focus.events;
   if(adaptive&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, authority: authorityReport, workflow: adaptive?"astra-independent-v3":"d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`Astra 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, authority: authorityReport, workflow: adaptive?`${director.model || "model"}-independent-v3` : "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: adaptive?completedWindows||1:windows.length, refinedContacts, timingNote: adaptive?`${director.model || "模型"} 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive.adjustments} 次，复用 ${adaptive.reused} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus: beforeAuthority, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
