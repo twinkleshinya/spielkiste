@@ -58,8 +58,8 @@ export async function testSelectedModelOwnsEveryGatewayRequest() {
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     calls.push(body);
-    const content = body.messages?.[0]?.content || [];
-    const hasAudio = content.some((part: any) => part.type === "input_audio");
+    const content = body.messages?.[0]?.content || body.input?.[0]?.content || [];
+    const hasAudio = Array.isArray(content) && content.some((part: any) => part.type === "input_audio");
     return Response.json({
       model: body.model,
       choices: [{ message: { content: JSON.stringify(hasAudio ? { assets: [] } : body.model === ASTRA_MODEL ? { picks: [] } : { events: [] }) } }]
@@ -135,4 +135,5 @@ export async function testAstraAudioProviderCannotSilentlyUploadOrSwitch() {
     globalThis.fetch = previousFetch;
   }
 }
+
 
