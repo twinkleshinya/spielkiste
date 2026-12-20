@@ -55,13 +55,14 @@ export async function testSelectedModelOwnsEveryGatewayRequest() {
   });
   const previousFetch = globalThis.fetch;
   const calls: any[] = [];
+  let returnedModel: string | undefined;
   globalThis.fetch = async (_url, init) => {
     const body = JSON.parse(String(init?.body));
     calls.push(body);
     const content = body.messages?.[0]?.content || body.input?.[0]?.content || [];
     const hasAudio = Array.isArray(content) && content.some((part: any) => part.type === "input_audio");
     return Response.json({
-      model: body.model,
+      model: returnedModel || body.model,
       choices: [{ message: { content: JSON.stringify(hasAudio ? { assets: [] } : body.model === ASTRA_MODEL ? { picks: [] } : { events: [] }) } }]
     });
   };
@@ -79,6 +80,7 @@ export async function testSelectedModelOwnsEveryGatewayRequest() {
 
     calls.length = 0;
     process.env.SFX_CCSWITCH_MODEL = "gemini-4-argon";
+    returnedModel = "gemini-4-argon";
     await assert.rejects(
       requestModelPlan("返回空选材", ASTRA_MODEL, "max"),
       /模型路由不一致|网关未返回所请求/,
