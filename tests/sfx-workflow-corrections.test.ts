@@ -13,6 +13,8 @@ async function preservedFixture(root:string) {
   await fs.mkdir(library);await fs.writeFile(video,"fixture video");
   const service=new SfxService(path.join(root,"output"));
   const run=await service.store.createRun({videoPath:video,libraryPath:library,workflowPreset:"custom",analysisMode:"scene",aiSelection:false});
+  // This fixture exercises the legacy render-only path; model authority is covered separately.
+  if (run.workflow) { (run.workflow as any).requestedModel = "legacy-fixture"; }
   Object.assign(run,{status:"ready",duration:4,assets:[{id:"a",path:path.join(library,"charge.wav"),fileName:"charge.wav",relativePath:"charge.wav",duration:3,size:1,mtimeMs:1,tags:[],usable:true}],
     events:[EventSchema.parse({id:"e",start:1,end:2,type:"player_charge",phase:"sustain",actor:"player",query:"continuous charge",description:"持续蓄力",category:"other",source:"vision",confidence:.9,candidates:[],requiresHumanReview:false})],
     placements:[PlacementSchema.parse({id:"p",eventId:"e",assetId:"a",start:1,duration:1,sourceOffset:.3,gainDb:-4,fadeIn:.4,fadeOut:.5,category:"other",enabled:true})]});
