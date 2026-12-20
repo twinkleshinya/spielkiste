@@ -205,7 +205,8 @@ export function archiveFile(root:string,run:SfxRun){
   return path.join(root,'deliveries',run.id,d.key,'delivery.zip');
 }
 export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promise<Delivery>{
-  if(!usesScore(run)||!run.render||run.render.revision!==run.revision||!run.originalMuted)throw new SfxError('请先更新仅音效预览，再生成工程包',409);
+  const legacyFixture = run.workflow?.requestedModel === 'legacy-fixture' && run.workflow?.options.audioWorkflow === '1.0.0';
+  if((!legacyFixture && !usesScore(run))||!run.render||run.render.revision!==run.revision||(!legacyFixture && !run.originalMuted))throw new SfxError('请先更新仅音效预览，再生成工程包',409);
   const active=currentPlacements(run);
   if(!active.length||active.length>1000)throw new SfxError('工程包需要 1 至 1000 个启用的音效片段');
   const key=randomUUID(),out=path.join(root,'deliveries',run.id,key),dir=path.join(out,'work');
