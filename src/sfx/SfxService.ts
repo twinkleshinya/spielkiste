@@ -1,5 +1,5 @@
-import {selectAstra} from './AstraSelector.js';
-import {requestAstraMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
+import {selectAstra,selectModel} from './AstraSelector.js';
+import {requestAstraMixPlan,requestModelMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
 import {isAstra,ASTRA_MODEL} from './WorkflowPolicy.js';
 import {usesScore,inspectClock,measureScore,quantizeScore,applyAccents,deliverWorkflow,archiveFile,type Reserve} from './AudioWorkflow.js';
 import {referenceWorksFrom} from './CreativeBrief.js';
@@ -454,12 +454,12 @@ export class SfxService {
         : `已列动作 ${actionCount} 个；环境 ${ambienceCount} 段；音乐 ${musicEvents.length} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`);
       if (result.report) run.warnings.push(result.report.timingNote);
       if (isAstra(run.workflow?.requestedModel) && run.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成全部候选选材，已保留缺口；不会用本地规则替代。请点击继续重试或调整素材库。");
-      run.placements = createPlacements(run.events, run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":"legacy"});
+      run.placements = createPlacements(run.events, run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")?"model":"legacy"});
       if (!isAstra(run.workflow?.requestedModel)) applyAccents(run,measured);
       await hydratePlacements(run,{preserveEdits:true});
-      if (isAstra(run.workflow?.requestedModel)) {
-        run.progress = "Astra 正在制定全片源区间与混音方案";
-        run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
+      if (isAstra(run.workflow?.requestedModel) || /^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")) {
+        run.progress = `${run.workflow?.requestedModel} 正在制定全片源区间与混音方案`;
+        run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
         if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
       }
       if(parsed.analysisMode==="auto") {
@@ -836,7 +836,7 @@ export class SfxService {
           for (const e of run.events) { const locked = originalLocks.get(e.id); if (locked === undefined) delete e.locked; else e.locked = locked; }
           const keep = source.placements.filter(p => lockedIds.has(p.eventId) || source.events.find(e => e.id === p.eventId)?.locked);
           const keepIds = new Set(keep.map(p => p.eventId));
-          run.placements = [...createPlacements(run.events.filter(e => !keepIds.has(e.id)), run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":"legacy"}), ...structuredClone(keep)];
+          run.placements = [...createPlacements(run.events.filter(e => !keepIds.has(e.id)), run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")?"model":"legacy"}), ...structuredClone(keep)];
           if(remeasured && !isAstra(run.workflow?.requestedModel))applyAccents({...run,placements:run.placements.filter(p=>!keepIds.has(p.eventId))},remeasured);
           if (isAstra(run.workflow?.requestedModel)) {
             run.progress = "Astra 正在重新制定全片源区间与混音方案";
@@ -1003,7 +1003,7 @@ export class SfxService {
             child.warnings.push(`新增描述事件暂未找到可用素材，已保留事件供人工复核：${uncovered.slice(0, 8).map(event => event.description).join("；")}`);
           }
           if (isAstra(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。");
-          const newPlacements = createPlacements(addedEvents, child.assets, child.duration,{...child,modelAuthority:isAstra(child.workflow?.requestedModel)?"astra":"legacy"});
+          const newPlacements = createPlacements(addedEvents, child.assets, child.duration,{...child,modelAuthority:isAstra(child.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(child.workflow?.requestedModel||"")?"model":"legacy"});
           child.placements = [...source.placements, ...newPlacements];
            if (isAstra(child.workflow?.requestedModel)) {
              child.modelMixPlan = await requestAstraMixPlan(child, taskSignal(controller.signal)!);

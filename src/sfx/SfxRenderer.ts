@@ -4,7 +4,7 @@ import path from "node:path";
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { SfxRun, round, validateTimeline } from "./models.js";
-import { isAstra } from "./WorkflowPolicy.js";
+import { isAstra, isModelDriven } from "./WorkflowPolicy.js";
 import { MediaTools } from "./MediaTools.js";
 import { exportTimeline } from "./SfxRunStore.js";
 import { runFfmpeg } from "./FfmpegBinaries.js";
@@ -38,7 +38,7 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
 /** Delivery must reproduce the same filters as the preview, including locked events. */
 /** Delivery must reproduce the same filters as the preview, including locked events. */
 export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:SfxRun['placements'],planned:ReturnType<typeof planAutoMix>|undefined){
-  if (isAstra(run.workflow?.requestedModel)) {
+  if (isModelDriven(run.workflow?.requestedModel)) {
     const item = run.modelMixPlan?.placements.find(value => value.placementId === p.id);
     if (!item) return { duck: '', highPass: '', fades: [] as string[] };
     const duck = modelDuckFilter(p.id, p.start, p.duration, run.modelMixPlan!);
@@ -98,12 +98,12 @@ export class SfxRenderer {
   }
   private async renderPrepared(run:SfxRun,outputDir:string,options:NonNullable<Parameters<SfxRenderer['renderPreview']>[2]>) {
     const preserveSourceEdits=options.preserveSourceEdits ?? (run.workflow?.options.audioWorkflow==="1.0.0"||options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
-    const astraAuthority = isAstra(run.workflow?.requestedModel);
+    const astraAuthority = isModelDriven(run.workflow?.requestedModel);
     await hydratePlacements(run,{preserveEdits:preserveSourceEdits || astraAuthority});
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
-    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan) throw new Error("Astra 未返回完整混音方案，已停止渲染；原版本保持不变。");
+    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan) throw new Error("所选模型未返回完整混音方案，已停止渲染；原版本保持不变。");
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
     const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
     const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;

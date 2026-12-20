@@ -8,7 +8,7 @@ import {ffmpegBinary,ffprobeBinary} from './FfmpegBinaries.js';
 import {writeJson} from './SfxRunStore.js';
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
 import {SfxError,type SfxRun,type SoundEvent,type SoundPlacement} from './models.js';
-import {isAstra,SFX_WORKFLOW} from './WorkflowPolicy.js';
+import {isAstra,isModelDriven,SFX_WORKFLOW} from './WorkflowPolicy.js';
 import {measureDiverseShortlist} from './CandidatePreparation.js';
 import {planSourceEdit} from './ClipEdit.js';
 import {ReaperExporter} from './ReaperExporter.js';
@@ -19,7 +19,7 @@ import {clipProcessing,placementsForOutputMode} from './SfxRenderer.js';
 const resources=()=>appResource('templates','audio-workflow');
 export function audioContract(){return JSON.parse(readFileSync(path.join(resources(),'workflow.json'),'utf8'));}
 export function usesScore(run:SfxRun){
-  return run.workflow?.options.audioWorkflow==='1.0.0' && isAstra(run.workflow.requestedModel) && run.audioOutputMode==='sfx';
+  return run.workflow?.options.audioWorkflow==='1.0.0' && isModelDriven(run.workflow.requestedModel) && run.audioOutputMode==='sfx';
 }
 const read=async(file:string)=>JSON.parse(await fs.readFile(file,'utf8'));
 const policy=(run:SfxRun)=>run.workflow?.options.stereoPolicy==='convert'?'convert' as const:'strict' as const;
@@ -222,7 +222,7 @@ export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promi
   const project={...run,placements,assets:resolved.assets.map(a=>({...assets.get(a.id)!,path:a.path,fileName:a.fileName}))};
   // Astra owns the complete source and mix plan. Re-planning here would let the
   // local legacy mixer rewrite the model decision during REAPER export.
-  const plan=!isAstra(run.workflow?.requestedModel) && run.autoMix
+  const plan=!isModelDriven(run.workflow?.requestedModel) && run.autoMix
     ? planAutoMix(run,{preserveSourceEdits:true,preserveLevels:true})
     : undefined;
   const filters=active.map((p,i)=>{
