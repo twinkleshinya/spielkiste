@@ -90,7 +90,7 @@ export async function testFailedClipCannotSurviveFallback() {
     const report=await selector.select([ev],index([bad,good]),{outputDir:root,cacheDir:path.join(root,"cache")});
     assert.equal(bad.usable,false);
     assert.deepEqual(ev.layers![0].candidates,[],"model failure must not promote another local candidate into execution");
-    assert.deepEqual(ev.layers![0].alternatives?.map(c=>c.assetId),[bad.id,good.id],"failed selection keeps the bounded candidates for manual audition/retry");
+    assert.deepEqual(ev.layers![0].alternatives?.map(c=>c.assetId),[good.id],"failed selection keeps usable candidates for manual audition/retry");
     assert.deepEqual(createPlacements([ev],[bad,good],3),[],"no executable placement may survive a model selection failure");
     assert.equal(report.fallbackLayers,1);
     assert.ok(report.warnings.some(w=>w.includes("bad.wav")));
