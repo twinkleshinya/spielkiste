@@ -141,6 +141,7 @@ export class GeminiAudioSelector {
       options.signal?.throwIfAborted();
       const batch = tasks.slice(i, i + 8).filter(t => t.candidates.length);
       let choices: z.infer<typeof choicesSchema>["choices"] = [];
+      let batchFailure: unknown;
       if (batch.length) {
         const selectionLabel = index.audioOutputMode === "sfx"
           ? "音效"
@@ -156,10 +157,24 @@ export class GeminiAudioSelector {
           }
           choices = choicesSchema.parse(await this.model.choose(batch, options.signal,audio)).choices;
         }
-        catch { options.signal?.throwIfAborted(); report.warnings.push(requiresProjectAudioReview(index)?`${this.model.model} 项目风格选材决策失败，本批候选仅供人工试听，未确认声音保留缺口。`:`${this.model.model} 选材决策失败，本批候选保留缺口，不使用本地规则替代。` ); }
+        catch (error) {
+          options.signal?.throwIfAborted();
+          batchFailure = error;
+          const detail = error instanceof Error ? error.message.slice(0, 240) : "模型请求失败";
+          report.warnings.push(`${this.model.model} 选材决策失败：${detail}；本批不使用本地候选替代，需重试。`);
+        }
       }
       for (const task of tasks.slice(i, i + 8)) {
         const group = groups.find(g => g.taskId === task.taskId)!;
+        // A failed request is a transport/model failure, not an intentional
+        // rejection. Keep the candidate manifest for retry and mark the layer as
+        // fallback so the service stops before creating placements.
+        if (batchFailure) {
+          for (const event of group.events) event.requiresHumanReview = true;
+          report.fallbackLayers += group.layers.length;
+          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "fallback", reason: `${this.model.model} 未完成该批最终选材，工具不使用本地规则替代：${batchFailure instanceof Error ? batchFailure.message.slice(0, 240) : "模型请求失败"}` });
+          continue;
+        }
         // Captions can miss swept tones; apply measured UI constraints before trusting them.
         const matches = choices.filter(c => c.taskId === task.taskId);
         const choice = matches.length === 1 ? matches[0] : undefined;
@@ -256,9 +271,11 @@ export class GeminiAudioSelector {
       }catch(error){options.signal?.throwIfAborted();report.warnings.push(`扩展检索未完成：${error instanceof Error?error.message:'模型请求失败'}；缺项保留，不能视为已配声。`);}
     }
     for(const event of unlocked){
-      const used=new Set<string>();
+      // Do not deduplicate across layers after the model has made its choices:
+      // two layers may intentionally share a motif or the same recording. Only
+      // remove assets that became unusable and bound the manual alternatives.
       for(const layer of event.layers||[]){
-        layer.candidates=layer.candidates.filter(c=>!used.has(c.assetId));if(layer.candidates[0])used.add(layer.candidates[0].assetId);
+        layer.candidates=layer.candidates.filter(c=>assets.get(c.assetId)?.usable);
         layer.alternatives=uniqueCandidates((layer.alternatives||[]).filter(c=>assets.get(c.assetId)?.usable),SFX_WORKFLOW.candidates.alternatives);
       }
       event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
