@@ -270,8 +270,7 @@ export async function testSfxAnalysis() {
     assert.equal(PlacementSchema.safeParse({ ...placements[0], duration: 0 }).success, false);
     assert.throws(() => validateTimeline({ duration: 6, assets: index.assets }, [e], [{ ...placements[0], fadeIn: 8 }]));
     const brokenProvider = { describe: async () => { throw new Error("model offline"); } };
-    const degraded = await new SfxVideoAnalyzer(media, brokenProvider).analyze("fixture.mp4", ".");
-    assert.equal(degraded.mode, "scene"); assert.ok(degraded.warnings.some(w => w.includes("model offline")));
+    await assert.rejects(new SfxVideoAnalyzer(media, brokenProvider).analyze("fixture.mp4", "."), /不会切换到本地镜头复核/);
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
 
