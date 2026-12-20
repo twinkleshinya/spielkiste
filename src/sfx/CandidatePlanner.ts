@@ -61,9 +61,7 @@ export function planModelCandidateManifest(event: SoundEvent, index: AudioLibrar
     if (selected.length >= Math.max(1, limit) || seen.has(asset.id)) return;
     seen.add(asset.id); selected.push(asset);
   };
-  for (const asset of ordered) {
-    if ((index.libraryPreferences || []).some(preference => literalPathMatch(asset, preference.path)) || (index.keywordPreferences || []).some(preference => literalKeywordMatch(asset, preference.keyword))) add(asset);
-  }
+  // The tool only builds a mechanically bounded manifest. Positive paths and keywords are sent to the selected model; they never locally rank or select a winner.
   // Fill the rest by deterministic uniform coverage instead of semantic rank.
   if (selected.length < Math.max(1, limit) && ordered.length) {
     const remaining = Math.max(1, limit) - selected.length;

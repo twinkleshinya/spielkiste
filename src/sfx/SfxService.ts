@@ -113,7 +113,7 @@ export class SfxService {
   private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string;ready:Promise<void>;started:Promise<void>;wake:()=>void}>();
   constructor(
     public root = path.resolve(".output/sfx"),
-    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isAstra(model) ? {select:(events,index,options)=>selectAstra(events,index,options,effort)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
+    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isAstra(model) ? {select:(events,index,options)=>selectAstra(events,index,options,effort,undefined,model)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
     private timingFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): EventTimingProvider => new CcSwitchVisionProvider(model, effort,brief),
     private mediaFactory = (): MediaSource => new MediaTools(),
     private rendererFactory = (): PreviewRenderer => new SfxRenderer()
