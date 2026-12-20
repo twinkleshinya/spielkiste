@@ -48,7 +48,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
       const m=a.acoustics;
       // Keep a sanitized name and relative tail for model-side lexical matching; never send absolute paths.
-      return [i,a.fileName.slice(0,240),a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null,{pathPreference:(brief.libraryPreferences||[]).map((p,index)=>({id:`priority-${index+1}`,directory:path.basename(p.path),weight:p.weight,match:a.path===p.path||a.path.startsWith(p.path+'\\')||a.relativePath.includes(path.basename(p.path))})),keywordPreferences:(brief.keywordPreferences||[]).map(p=>({keyword:p.keyword,weight:p.weight,scope:p.scope,match:`${a.fileName} ${a.relativePath}`.toLocaleLowerCase().includes(p.keyword.toLocaleLowerCase())}))}] as const;
+      return [i,a.fileName.slice(0,240),a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null] as const;
     });
     return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:event.query,category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));
