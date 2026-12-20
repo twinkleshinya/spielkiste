@@ -70,7 +70,7 @@ export async function testOlderAcceptedVersionStaysProtected() {
     const original=await fs.readFile(path.join(dir,"run.json"),"utf8");
     // A legacy accepted run only has the content-keyed record. A new default cannot discard its protection.
     await fs.unlink(path.join(service.root,"preserved","runs",`${run.id}.json`));
-    const next=await service.store.createRun({videoPath:run.videoPath,libraryPath:run.libraryPath});
+    const next=await service.store.createRun({videoPath:run.videoPath,libraryPath:run.libraryPath,workflowPreset:"custom",analysisMode:"scene",aiSelection:false});
     const nextDir=service.store.directory(next.id);
     const alternate={...structuredClone(run),id:next.id,createdAt:next.createdAt,render:{video:path.join(nextDir,"preview.mp4"),audio:path.join(nextDir,"preview.wav"),revision:0}};
     await fs.writeFile(alternate.render.video,"new accepted video");await fs.writeFile(alternate.render.audio,"new accepted audio");await service.store.save(alternate);
