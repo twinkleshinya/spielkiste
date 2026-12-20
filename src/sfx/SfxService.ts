@@ -1095,7 +1095,6 @@ export class SfxService {
       Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb,originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, modelMixPlan: source.modelMixPlan, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport,selectionScope: source.selectionScope,sourceReview:source.sourceReview }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"full",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:true,originalGainDb:source.originalGainDb}));
       run.modelMixPlan = structuredClone(source.modelMixPlan);
-      if (!isModelDriven(run.workflow?.requestedModel)) await this.pinCurrentModel(run.workflow);
       Object.assign(run.workflow,{operation:"automix",timing:"reused",selection:"reused",source:input.reviewSource?"fresh":"reused"});
       run.workflow.options.autoMix=true;
       run.workflow.options.astraReview=input.astraReview;
