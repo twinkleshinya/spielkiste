@@ -183,6 +183,9 @@ export class SfxService {
     return {...creativeFields({...run,libraryCount:run.assets.length,libraryPathCount:run.libraryPaths?.length || 1,excludedLibraryCount:run.excludedLibraryPaths?.length || 0}),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};
   }
   private async pinCurrentModel(workflow:NonNullable<SfxRun['workflow']>) {
+    // Legacy/manual runs have no gateway model authority. Their local workflow
+    // marker must never be compared with the current CC Switch connection.
+    if (!isModelDriven(workflow.requestedModel)) return;
     // Derived operations keep the model selected for the parent run. A changed
     // global CC Switch selection is a conflict, never a silent reroute.
     const active = await new AiConfigService().snapshot();
