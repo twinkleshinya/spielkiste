@@ -181,22 +181,10 @@ export class GeminiAudioSelector {
           report.decisions.push({taskId:task.taskId,eventIds:group.events.map(e=>e.id),assetId:null,basis:'audio-context',reason:choice?.reason||'未获得描述符合性判断'});
           continue;
         }
-        if (!strictDescription && choice?.assetId === null && task.previousAssetId && task.candidates.some(c => c.assetId === task.previousAssetId && !c.hasMusic && !c.hasSpeech) && group.events[0].category !== "music") {
-          const reason = "重新选材未确认更合适素材，保留上一版已用贴片；名称和音色待复核";
-          for (const layer of group.layers) layer.candidates = [{ assetId: task.previousAssetId, score: 1, reason }, ...layer.candidates.filter(c => c.assetId !== task.previousAssetId)];
-          report.fallbackLayers += group.layers.length;
-          report.warnings.push("部分重新选材未找到替代素材，已保留上一版已用贴片，避免仅因名称差异让动作声消失。");
-          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: task.previousAssetId, reason, basis: "fallback" });
-          continue;
-        }
         if (!choice || choice.assetId !== null && !task.candidates.some(c => c.assetId === choice.assetId)) {
-          report.fallbackLayers += group.layers.length;
-          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "fallback", reason: "未获得有效音频选材决策，保留文件名规则候选" });
+          report.rejectedLayers += group.layers.length;
+          report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: "model-rejected", reason: "所选模型未返回有效候选，工具不使用本地规则替代" });
           continue;
-        }
-        if (choice.assetId !== null && group.events[0].category !== "music") {
-          const duplicate = report.decisions.some(d => d.basis === "audio-context" && d.assetId === choice.assetId && d.eventIds.includes(group.events[0].id));
-          if (duplicate) { choice.assetId = null; choice.reason = "模型选中已用于该动作其他层的相同素材，省略重复叠加"; }
         }
         const preferred=choice.assetId?pathPreference(assets.get(choice.assetId)!.path,index.libraryPreferences):undefined;
         const reason = `Gemini 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}：${preferred.path}（相关性优先）`:""}`;
@@ -208,19 +196,9 @@ export class GeminiAudioSelector {
         report.decisions.push({ taskId: task.taskId, eventIds: group.events.map(e => e.id), assetId: choice.assetId, reason, basis: "audio-context" });
       }
     }
-    // Resolve successful decisions first, then keep distinct rule fallback assets.
-    for (const event of unlocked.filter(e => e.category !== "music")) {
-      const used = new Set<string>();
-      const priority = [...event.layers || []].sort((a, b) => Number(report.decisions.some(d => d.taskId === `${event.id}:${b.id}` && d.basis === "audio-context" && d.assetId !== null)) - Number(report.decisions.some(d => d.taskId === `${event.id}:${a.id}` && d.basis === "audio-context" && d.assetId !== null)));
-      for (const layer of priority) {
-        layer.candidates = layer.candidates.filter(c => assets.get(c.assetId)?.usable && !used.has(c.assetId));
-        if (layer.candidates.length) used.add(layer.candidates[0].assetId);
-      }
-    }
-    for(const decision of report.decisions.filter(d=>d.basis==="fallback")) {
-      const retained=groups.find(g=>g.taskId===decision.taskId)?.layers[0]?.candidates[0]?.assetId;
-      decision.assetId=retained||null;
-    }
+    // The selected model owns cross-layer deduplication and the final winner.
+    // Local code only keeps usable IDs and never turns a missing model decision
+    // into a filename-rule selection.
     for (const event of unlocked) if (event.layers) event.candidates = event.layers.flatMap(l => l.candidates).slice(0, 8);
     for(const group of groups)for(const layer of group.layers) {
       const selectedId=layer.candidates[0]?.assetId,description=selectedId?descriptions.get(selectedId):undefined;
