@@ -1,6 +1,6 @@
 import {selectAstra,selectModel} from './AstraSelector.js';
 import {requestAstraMixPlan,requestModelMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
-import {isAstra,ASTRA_MODEL} from './WorkflowPolicy.js';
+import {isAstra,isModelDriven,ASTRA_MODEL} from './WorkflowPolicy.js';
 import {usesScore,inspectClock,measureScore,quantizeScore,applyAccents,deliverWorkflow,archiveFile,type Reserve} from './AudioWorkflow.js';
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher,sharedProjectStyleDirectory} from "./StyleResearch.js";
@@ -428,8 +428,8 @@ export class SfxService {
       // selected output boundary after that rebuild so a sfx-only request never
       // grows music events back into candidate planning.
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
-      if(clock && !isAstra(run.workflow?.requestedModel)) quantizeScore(run.events,clock);
-      if (isAstra(run.workflow?.requestedModel)) {
+      if(clock && !isModelDriven(run.workflow?.requestedModel)) quantizeScore(run.events,clock);
+      if (isModelDriven(run.workflow?.requestedModel)) {
         for (let i = 0; i < run.events.length; i++) {
           const event = run.events[i];
           await taskCheckpoint(); taskSignal(controller.signal)!.throwIfAborted();
@@ -440,8 +440,8 @@ export class SfxService {
       } else {
         await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
       }
-      if (!isAstra(run.workflow?.requestedModel)) await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
-      if (!isAstra(run.workflow?.requestedModel) && !(parsed.aiSelection && parsed.analysisMode === "auto" && isAstra(run.workflow?.requestedModel))) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
+      if (!isModelDriven(run.workflow?.requestedModel)) await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
+      if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
       const measured=parsed.aiSelection && parsed.analysisMode === 'auto'?await this.selectAudio(run,taskSignal(controller.signal)!):undefined;
       const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
       if (uncovered.length) run.warnings.push(`有 ${uncovered.length} 个动作暂未找到同类素材，已保留事件供复核：${uncovered.slice(0, 8).map(e => e.description).join("；")}`);
@@ -453,9 +453,9 @@ export class SfxService {
         ? `仅音效模式：已跳过音乐分析、独立音乐目录扫描和音乐候选；已列动作 ${actionCount} 个、环境 ${ambienceCount} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`
         : `已列动作 ${actionCount} 个；环境 ${ambienceCount} 段；音乐 ${musicEvents.length} 段；缺少动作素材 ${uncovered.length} 个。事件数量不等于识别准确率，请复核试听。`);
       if (result.report) run.warnings.push(result.report.timingNote);
-      if (isAstra(run.workflow?.requestedModel) && run.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成全部候选选材，已保留缺口；不会用本地规则替代。请点击继续重试或调整素材库。");
+      if (isModelDriven(run.workflow?.requestedModel) && run.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成全部候选选材，已保留缺口；不会用本地规则替代。请点击继续重试或调整素材库。");
       run.placements = createPlacements(run.events, run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")?"model":"legacy"});
-      if (!isAstra(run.workflow?.requestedModel)) applyAccents(run,measured);
+      if (!isModelDriven(run.workflow?.requestedModel)) applyAccents(run,measured);
       await hydratePlacements(run,{preserveEdits:true});
       if (isAstra(run.workflow?.requestedModel) || /^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")) {
         run.progress = `${run.workflow?.requestedModel} 正在制定全片源区间与混音方案`;
@@ -717,19 +717,20 @@ export class SfxService {
     return { runId: child.id, projectId, git: result.git };
   }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
-    const localOnly=projectProcessingPolicy(run).localAudio && !isAstra(run.workflow?.requestedModel);
+    const localOnly=projectProcessingPolicy(run).localAudio;
+    if (localOnly && isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`当前项目禁止向外部模型发送音频素材；所选 ${run.workflow?.requestedModel} 无法执行模型试听选材，请改用允许外发的项目或人工模式。`);
     if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
     run.aiSelection = true;
     const scope = requiresProjectAudioReview(run)||isAstra(run.workflow?.requestedModel)?"full":run.selectionScope || "full";
     const reviewed = selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
-    if (!isAstra(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
+    if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={brief:creativeFields(run),measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     run.selectionReport = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(reviewed,this.runIndex(run),selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(reviewed,this.runIndex(run), selectionOptions));
-    if(measured&&!localOnly&&run.selectionReport.fallbackLayers)throw new SfxError('Astra 尚未完成全部候选选择，请点击继续重试，或调整素材库。');
+    if(!localOnly&&isModelDriven(run.workflow?.requestedModel)&&run.selectionReport.fallbackLayers)throw new SfxError(`${run.workflow?.requestedModel} 未完成全部候选选择，已停止执行；不会使用本地规则替代，请点击继续重试或调整素材库。`);
     run.selectionReport.scope = scope;
-     if (!isAstra(run.workflow?.requestedModel)) {
+     if (!isModelDriven(run.workflow?.requestedModel)) {
     const assetMap=new Map(run.assets.map(a=>[a.id,a]));
     for(const event of run.events.filter(e=>!e.locked)) {
       for(const layer of event.layers||[]) {
@@ -753,7 +754,7 @@ export class SfxService {
     run.aiSelection = true;
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
-    if (!isAstra(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else for (const event of events) planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
+    if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else for (const event of events) planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
     const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id),reserve):undefined;
     const selectionOptions={brief:creativeFields(brief ? {...run,...brief} : run),measurements:measured?.valid,
       outputDir: this.store.directory(run.id),
@@ -781,7 +782,7 @@ export class SfxService {
     } else run.selectionReport = report;
     run.selectionReport.scope = requiresProjectAudioReview(index)||isAstra(report.model)?"full":run.selectionScope || "selective";
     run.warnings.push(...report.warnings);
-    if(!localOnly&&report.fallbackLayers)throw new SfxError('Astra 补声选材未完成，请点击继续重试；没有使用本地首选素材替代。');
+    if(!localOnly&&isModelDriven(run.workflow?.requestedModel)&&report.fallbackLayers)throw new SfxError(`${run.workflow?.requestedModel} 补声选材未完成，请点击继续重试；没有使用本地首选素材替代。`);
     return measured;
   }
   async reselect(id: string, body: unknown) {
@@ -837,13 +838,13 @@ export class SfxService {
           const keep = source.placements.filter(p => lockedIds.has(p.eventId) || source.events.find(e => e.id === p.eventId)?.locked);
           const keepIds = new Set(keep.map(p => p.eventId));
           run.placements = [...createPlacements(run.events.filter(e => !keepIds.has(e.id)), run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")?"model":"legacy"}), ...structuredClone(keep)];
-          if(remeasured && !isAstra(run.workflow?.requestedModel))applyAccents({...run,placements:run.placements.filter(p=>!keepIds.has(p.eventId))},remeasured);
-          if (isAstra(run.workflow?.requestedModel)) {
-            run.progress = "Astra 正在重新制定全片源区间与混音方案";
-            run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
+          if(remeasured && !isModelDriven(run.workflow?.requestedModel))applyAccents({...run,placements:run.placements.filter(p=>!keepIds.has(p.eventId))},remeasured);
+          if (isModelDriven(run.workflow?.requestedModel)) {
+            run.progress = `${run.workflow?.requestedModel} 正在重新制定全片源区间与混音方案`;
+            run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
             if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
           }
-          await hydratePlacements(run,{preserveEdits:!!remeasured || isAstra(run.workflow?.requestedModel)});
+          await hydratePlacements(run,{preserveEdits:!!remeasured || isModelDriven(run.workflow?.requestedModel)});
           const reviewed = await usagePhase("audio-source-edit",()=>reviewSourceEdits(run,this.audioProvider(run),new AudioCandidateClips(),this.store.directory(run.id),taskSignal(controller.signal)!));
           run.warnings.push(...reviewed.warnings);
           if(remeasured){
@@ -1006,7 +1007,7 @@ export class SfxService {
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,{...child,modelAuthority:isAstra(child.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(child.workflow?.requestedModel||"")?"model":"legacy"});
           child.placements = [...source.placements, ...newPlacements];
            if (isAstra(child.workflow?.requestedModel)) {
-             child.modelMixPlan = await requestAstraMixPlan(child, taskSignal(controller.signal)!);
+             child.modelMixPlan = await requestModelMixPlan(child, taskSignal(controller.signal)!);
              if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
            }
           const reviewRun = { ...child, events: addedEvents, placements: newPlacements };
@@ -1075,7 +1076,7 @@ export class SfxService {
           const advice = assetNameAdvice(e, p.role || p.category, asset);
           if (p.enabled && advice.warnings.length) advisories.push({ eventId: e.id, start: p.start, fileName: asset.fileName, warnings: advice.warnings });
         }
-        await hydratePlacements(run,{preserveEdits:!input.reviewSource || isAstra(run.workflow?.requestedModel)});
+        await hydratePlacements(run,{preserveEdits:!input.reviewSource || isModelDriven(run.workflow?.requestedModel)});
         if(input.refreshAlternatives) {
           for(const e of run.events.filter(e=>!e.locked))for(const layer of e.layers||[]) {
             const selected=run.placements.find(p=>p.enabled&&p.eventId===e.id&&p.layerId===layer.id);
@@ -1083,9 +1084,9 @@ export class SfxService {
           }
           await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,this.runIndex(run),this.store.directory(run.id),undefined,message=>{run.progress=message;}));
         }
-        if (isAstra(run.workflow?.requestedModel)) {
-          run.progress = "Astra 正在复核现有贴片的全片混音方案";
-          run.modelMixPlan = await requestAstraMixPlan(run, taskSignal());
+        if (isModelDriven(run.workflow?.requestedModel)) {
+          run.progress = `${run.workflow?.requestedModel} 正在复核现有贴片的全片混音方案`;
+          run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
           if (run.modelMixPlan) applyAstraExecutionPlan(run, run.modelMixPlan);
         }        if(input.reviewSource) {
           run.warnings[0]="复用上一版画面点位与已选素材，重新复核角色发声的源音频区间，并比较不同音色备选；模型请求见本次用量报告。";
@@ -1094,7 +1095,7 @@ export class SfxService {
         }
         await writeJson(path.join(this.store.directory(run.id), "name-stage-review.json"), { sourceRunId: id, policy: "advisory", repairs: [], advisories });
         if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:false,videoSource:source.render?.video}));
-        else if (!isAstra(run.workflow?.requestedModel)) { const mixed = planAutoMix(run,{preserveSourceEdits:!input.reviewSource}); run.placements = mixed.placements; run.mixReport = mixed.report; }
+        else if (!isModelDriven(run.workflow?.requestedModel)) { const mixed = planAutoMix(run,{preserveSourceEdits:!input.reviewSource}); run.placements = mixed.placements; run.mixReport = mixed.report; }
         run.status = "ready"; run.progress = "自动混音版本已生成，原版本已保留";
         await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "automix");
       }, "automix-reused-timing-selection");
@@ -1327,9 +1328,9 @@ export class SfxService {
           const located = applyEventTiming(event, source.placements, { ...result, description: input.description?.trim() }, source.duration);
           child.events = child.events.map(item => item.id === event.id ? located.event : item);
           child.placements = located.placements;
-          if (isAstra(child.workflow?.requestedModel)) {
+          if (isModelDriven(child.workflow?.requestedModel)) {
             // Moving an event invalidates old absolute model mix times.
-            child.modelMixPlan = await requestAstraMixPlan(child, taskSignal(controller.signal)!);
+            child.modelMixPlan = await requestModelMixPlan(child, taskSignal(controller.signal)!);
             if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
           }
           await writeJson(path.join(this.store.directory(child.id), "timing-reidentify.json"), {
