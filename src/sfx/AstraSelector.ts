@@ -42,9 +42,11 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     const decision: SelectionReport['decisions'][number]={taskId:`${event.id}:${layer.id}`,eventIds:[event.id],assetId:null,reason:`等待 ${model} 对候选素材作最终判断`,basis:'fallback'};
     report.decisions.push(decision);
     const choices=layer.candidates.map(({assetId},i)=>{
-      const a=assets.get(assetId); if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
+      const a=assets.get(assetId);
+      if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
       const m=a.acoustics;
-      return [i,a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null] as const;
+      // Keep a sanitized name and relative tail for model-side lexical matching; never send absolute paths.
+      return [i,a.fileName.slice(0,240),a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null] as const;
     });
     return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:event.query,category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));

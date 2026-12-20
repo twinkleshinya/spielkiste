@@ -32,13 +32,13 @@ export function planModelCandidateManifest(event: SoundEvent, index: AudioLibrar
       const pathRule = pathPreference(asset.path, index.libraryPreferences);
       const keywordRule = keyword(asset);
       return { asset, pathWeight: pathRule?.weight || 1, keywordWeight: keywordRule?.weight || 1, preference: (pathRule?.weight || 1) + (keywordRule?.weight || 1) - 2 };
-    })
-    // Preferences affect which candidates are exposed to the model, never the
-    // final pick. Include both preferred and ordinary assets when available.
-    .sort((a, b) => b.preference - a.preference || b.pathWeight - a.pathWeight || b.keywordWeight - a.keywordWeight || a.asset.id.localeCompare(b.asset.id))
-    .slice(0, Math.max(1, limit));
+    });
+  // The model owns semantic retrieval. Local code applies only hard exclusions, output-mode filtering and a deterministic coverage cap.
+  const candidates = pool.length > limit ? pool.slice(0, Math.max(1, limit)) : pool;
+
+
   for (const layer of event.layers || []) {
-    layer.candidates = pool.map(({ asset, pathWeight, keywordWeight }, position) => ({
+    layer.candidates = candidates.map(({ asset, pathWeight, keywordWeight }, position) => ({
       assetId: asset.id,
       score: 0,
       reason: `候选池覆盖 ${position + 1}；由所选模型依据全片设计、匿名声学特征和用户偏好最终判断（目录优先级 ${pathWeight}，关键词偏好 ${keywordWeight}）`
