@@ -58,7 +58,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
           return Boolean(wanted) && (target===wanted || target.startsWith(`${wanted}/`));
         })
         .map((preference,index)=>({label:`priority-${index+1}`,directory:path.basename(preference.path),weight:preference.weight}));
-      const matchedKeywords=keywordPreferencesFor({category:a.musicOnly ? "music" : undefined}, brief.keywordPreferences || [])
+      const matchedKeywords=keywordPreferencesFor(event, brief.keywordPreferences || [])
         .filter(preference => `${a.fileName} ${a.relativePath}`.toLocaleLowerCase().includes(preference.keyword.toLocaleLowerCase()))
         .map(preference=>({keyword:preference.keyword,weight:preference.weight,scope:preference.scope}));
       return {index:i,fileName:a.fileName.slice(0,240),relativePath:a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),duration:a.duration??null,onset:a.onset??null,attackTime:m?.attackTime??null,energyEnd:m?.energyEnd??null,rms90Db:m?.rms90Db??null,peakDb:a.peakDb??null,centroid:m?.centroid??null,bands:m?.bands??null,envelope:m?.envelope??null,preference:{paths:matchedPaths,keywords:matchedKeywords}};
@@ -127,6 +127,7 @@ function layerCandidate(layer:NonNullable<SoundEvent['layers']>[number],index:nu
 }
 
 export const selectAstra = (events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,effort:AiReasoningEffort='high',ask?: (prompt:string,e:AiReasoningEffort,signal?:AbortSignal)=>Promise<unknown>,model=ASTRA_MODEL) => selectModel(events,index,options,model,effort,ask || ((prompt,e,signal)=>requestModelPlan(prompt,model,e,signal)));
+
 
 
 
