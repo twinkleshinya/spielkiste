@@ -40,7 +40,13 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
 export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:SfxRun['placements'],planned:ReturnType<typeof planAutoMix>|undefined){
   if (isModelDriven(run.workflow?.requestedModel)) {
     const item = run.modelMixPlan?.placements.find(value => value.placementId === p.id);
-    if (!item) return { duck: '', highPass: '', fades: [] as string[] };
+    if (!item) {
+      // Re-identification and other timing-only edits intentionally reuse the
+      // saved source edit and mix. Keep the saved edge fades when there is no
+      // new model mix plan instead of inventing a neutral replacement.
+      const fades = [p.fadeIn > 0 ? `afade=t=in:st=0:d=${p.fadeIn}` : '', p.fadeOut > 0 ? `afade=t=out:st=${Math.max(0,p.duration-p.fadeOut)}:d=${p.fadeOut}` : ''].filter(Boolean);
+      return { duck: '', highPass: '', fades };
+    }
     const duck = modelDuckFilter(p.id, p.start, p.duration, run.modelMixPlan!);
     const highPass = item.highPassHz > 0 ? `highpass=f=${item.highPassHz}` : '';
     const fades = [p.fadeIn > 0 ? `afade=t=in:st=0:d=${p.fadeIn}` : '', p.fadeOut > 0 ? `afade=t=out:st=${Math.max(0,p.duration-p.fadeOut)}:d=${p.fadeOut}` : ''].filter(Boolean);
@@ -103,7 +109,8 @@ export class SfxRenderer {
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
     // automatic mixes and manual edits keep their saved levels.
-    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 未返回完整混音方案，已停止渲染；原版本保持不变。`);
+    const allUnlockedArePreserved = !!options.preservePlacementIds && run.placements.filter(p => !p.locked).every(p => options.preservePlacementIds!.has(p.id));
+    if (astraAuthority && run.placements.some(p => !p.locked) && !run.modelMixPlan && !allUnlockedArePreserved) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 未返回完整混音方案，已停止渲染；原版本保持不变。`);
     const reapplySavedRules = options.reapplySavedMixRules === true || options.preserveSavedMix && shouldReapplySavedMixRules(run);
     const verify=independentMix(run)&&!options.preserveSavedMix&&!options.preservePlacementIds&&(!preserveSourceEdits||options.astraReview===true);
     const askAstra=verify&&options.astraReview===true&&run.aiSelection===true;
@@ -116,7 +123,10 @@ export class SfxRenderer {
     const planned = astraAuthority ? undefined : (run.autoMix ? planAutoMix(run,{measuredClips,preserveSourceEdits:verify||preserveSourceEdits,preserveLevels:options.preserveSavedMix && !reapplySavedRules,preservePlacementIds:options.preservePlacementIds}) : undefined);
     if (planned) { run.placements = planned.placements; run.mixReport = planned.report; }
     if (astraAuthority) {
-      const plan = run.modelMixPlan!;
+      const plan = run.modelMixPlan;
+      if (!plan) {
+        run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-preserved-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:0,targetLufs:SFX_WORKFLOW.mix.targetLufs,truePeakDb:SFX_WORKFLOW.mix.truePeakDb};
+      } else {
       const byId = new Map(plan.placements.map(item => [item.placementId, item]));
       for (const p of run.placements) {
         const item = byId.get(p.id);
@@ -125,6 +135,7 @@ export class SfxRenderer {
       }
       if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
       run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
+      }
     }
     // A model-driven plan owns source range and fades. Legacy projects still get
     // the historical edge-fade safety pass, but it must never overwrite a model
