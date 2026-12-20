@@ -461,6 +461,16 @@ export class SfxService {
       if (!isModelDriven(run.workflow?.requestedModel)) await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
       if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
       const measured=parsed.aiSelection && parsed.analysisMode === 'auto'?await this.selectAudio(run,taskSignal(controller.signal)!):undefined;
+      // In model-driven mode a missing model decision is a hard failure. Do not
+      // continue to placement creation or let the renderer produce a partial
+      // video that looks complete. Legacy/manual projects keep the old warning.
+      if (isModelDriven(run.workflow?.requestedModel) && run.events.some(event =>
+        event.descriptionAllowed !== false && !event.muted &&
+        !(event.layers || []).some(layer => layer.candidates.length)
+      )) {
+        const missing = run.events.filter(event => event.descriptionAllowed !== false && !event.muted && !(event.layers || []).some(layer => layer.candidates.length));
+        throw new SfxError(`${run.workflow?.requestedModel} 未完成 ${missing.length} 个事件的素材决定，已停止生成；保留模型缺口和人工试听备选，不使用本地规则替代。`);
+      }
       const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
       if (uncovered.length) run.warnings.push(`有 ${uncovered.length} 个动作暂未找到同类素材，已保留事件供复核：${uncovered.slice(0, 8).map(e => e.description).join("；")}`);
       const musicEvents = run.events.filter(e => e.category === "music");
