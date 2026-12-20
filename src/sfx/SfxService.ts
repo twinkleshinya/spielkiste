@@ -182,12 +182,20 @@ export class SfxService {
     return {...creativeFields({...run,libraryCount:run.assets.length,libraryPathCount:run.libraryPaths?.length || 1,excludedLibraryCount:run.excludedLibraryPaths?.length || 0}),version:1 as const,root:run.libraryPath,generatedAt:run.createdAt,assets:run.assets,warnings:[],musicLibraryConfigured:run.audioOutputMode === "sfx" ? false : Boolean(run.musicLibraryPath && path.resolve(run.musicLibraryPath)!==path.resolve(run.libraryPath) && run.musicEnabled !== false),libraryPreferences:run.libraryPreferences,keywordPreferences:run.keywordPreferences,excludedLibraryPaths:run.excludedLibraryPaths,excludedKeywords:run.excludedKeywords};
   }
   private async pinCurrentModel(workflow:NonNullable<SfxRun['workflow']>) {
-    const active = await new AiConfigService().snapshot(workflow.requestedModel || undefined);
+    // Derived operations keep the model selected for the parent run. A changed
+    // global CC Switch selection is a conflict, never a silent reroute.
+    const active = await new AiConfigService().snapshot();
     if (!active.configured) return;
+    if (workflow.requestedModel && active.model !== workflow.requestedModel) {
+      throw new SfxError(`AI 设置已变化：当前版本固定使用 ${workflow.requestedModel}，当前连接是 ${active.model}。请切回原模型后重试。`,409);
+    }
+    if (workflow.requestedModel && workflow.reasoningEffort && (active.reasoningEffort || 'high') !== workflow.reasoningEffort) {
+      throw new SfxError(`推理档位已变化：当前版本固定使用 ${workflow.requestedModel} / ${workflow.reasoningEffort}，当前连接是 ${active.model} / ${active.reasoningEffort || 'high'}。请恢复原档位后重试。`,409);
+    }
     if (!active.ready) throw new SfxError(`AI 连接未就绪：${active.error || '请先测试连接'}`,503);
-    workflow.requestedModel=active.model;
-    workflow.config.model=active.model;
-    workflow.reasoningEffort=active.reasoningEffort || 'high';
+    if (!workflow.requestedModel) workflow.requestedModel=active.model;
+    workflow.config.model=workflow.requestedModel;
+    workflow.reasoningEffort=workflow.reasoningEffort || active.reasoningEffort || 'high';
   }
   private audioProvider(run:SfxRun) {return new CcSwitchAudioProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));}
   async status(id: string) {
@@ -1027,7 +1035,8 @@ export class SfxService {
              if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
            }
           const reviewRun = { ...child, events: addedEvents, placements: newPlacements };
-          applyAccents(reviewRun,measured);
+          // The selected model owns gain and layer decisions in model-driven mode.
+          if (!isModelDriven(child.workflow?.requestedModel)) applyAccents(reviewRun,measured);
           const reviewed = await usagePhase("audio-source-edit", () => reviewSourceEdits(reviewRun, this.audioProvider(child), new AudioCandidateClips(), this.store.directory(child.id), taskSignal(controller.signal)!));
           child.warnings.push(...reviewed.warnings);
           await hydratePlacements(reviewRun, { preserveEdits: !!measured || isModelDriven(reviewRun.workflow?.requestedModel) });
@@ -1094,11 +1103,15 @@ export class SfxService {
         }
         await hydratePlacements(run,{preserveEdits:!input.reviewSource || isModelDriven(run.workflow?.requestedModel)});
         if(input.refreshAlternatives) {
-          for(const e of run.events.filter(e=>!e.locked))for(const layer of e.layers||[]) {
-            const selected=run.placements.find(p=>p.enabled&&p.eventId===e.id&&p.layerId===layer.id);
-            if(selected)layer.candidates=[{assetId:selected.assetId,score:layer.candidates[0]?.score||1,reason:"保留当前已选素材"},...layer.candidates.filter(c=>c.assetId!==selected.assetId)];
+          if (isModelDriven(run.workflow?.requestedModel)) {
+            run.warnings.push("模型主导模式不使用本地规则刷新备选；如需重新选材，请点击“重新选材”，由当前固定模型重新判断候选。");
+          } else {
+            for(const e of run.events.filter(e=>!e.locked))for(const layer of e.layers||[]) {
+              const selected=run.placements.find(p=>p.enabled&&p.eventId===e.id&&p.layerId===layer.id);
+              if(selected)layer.candidates=[{assetId:selected.assetId,score:layer.candidates[0]?.score||1,reason:"保留当前已选素材"},...layer.candidates.filter(c=>c.assetId!==selected.assetId)];
+            }
+            await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,this.runIndex(run),this.store.directory(run.id),undefined,message=>{run.progress=message;}));
           }
-          await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,this.runIndex(run),this.store.directory(run.id),undefined,message=>{run.progress=message;}));
         }
         if (isModelDriven(run.workflow?.requestedModel)) {
           run.progress = `${run.workflow?.requestedModel} 正在复核现有贴片的全片混音方案`;
