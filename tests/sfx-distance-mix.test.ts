@@ -56,7 +56,7 @@ export async function testDistanceAnalysisAndPersistence() {
     const result=await analyzeTemporal("fixture",2,path.join(root,"analysis"),{
       inspect:async()=>({duration:2,hasAudio:false}),scenes:async()=>[],thumbnail:async()=>undefined,
       sampleFrames:async(_v,start,end)=>[{start,end,thumbnail:"fixture.jpg"}]
-    },{model:"legacy-fixture",analyzeFrames:async(_frames,prompt)=>{
+    },{model:"gemini-4-argon",analyzeFrames:async(_frames,prompt)=>{
       prompts.push(prompt);
       if(prompt.includes('描述要求提取'))return {exclusive:false,restrictions:['环境轻一点'],requirements:[{id:'stone',text:'远处投石和落地'}],conflicts:[]};
       if(prompt.includes('描述逐项画面复核')){
@@ -144,4 +144,5 @@ export async function testDistanceRenderedHeadroom() {
     assert.deepEqual(far.placements,previous,"preview refresh cannot reapply distance gain");
   }finally {await fs.rm(root,{recursive:true,force:true});}
 }
+
 
