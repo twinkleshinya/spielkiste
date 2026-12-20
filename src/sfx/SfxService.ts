@@ -87,9 +87,11 @@ async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): 
   // resolved through the local CC Switch compatible gateway. Direct Google
   // Gemini environment variables must never silently replace that selection.
   const service = new AiConfigService();
-  const snapshot = await service.snapshot(parsed.expectedAi?.model);
-  if (!snapshot.ready) throw new SfxError(`AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
+  // Validate the page snapshot against the active connection before checking readiness.
+  // A stale page is a 409 model conflict; an unavailable gateway is a 503 readiness error.
+  const snapshot = await service.snapshot();
   checkExpectedAi(parsed.expectedAi, snapshot);
+  if (!snapshot.ready) throw new SfxError(`AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
   return { model: snapshot.model, reasoningEffort: snapshot.reasoningEffort || "high" };
 }
 
@@ -1521,5 +1523,7 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
+
 
 
