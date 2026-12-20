@@ -61,7 +61,8 @@ export async function testExclusionsCandidateAndGeminiBoundaries() {
       {sample:async a=>{sampled.push(a.id);return {assetId:a.id,data:"test",format:"wav",segments:[{start:0,end:1}]};}});
       await selector.select([modelEvent],lib,{outputDir:root,cacheDir:path.join(root,`cache-${fail}`),previousPlacements:[{id:"p",eventId:"e",layerId:"voice",assetId:"folder",start:0,duration:1,sourceOffset:0,gainDb:-8,fadeIn:.01,fadeOut:.05,category:"foley",enabled:true}]});
       assert.deepEqual(sampled,["safe"],"forbidden audio must never be sent to the model");assert.deepEqual(sent,["safe"]);
-      assert.deepEqual(modelEvent.candidates.map(c=>c.assetId),["safe"],"invalid model choices and outages must retain only allowed fallback");
+      assert.deepEqual(modelEvent.candidates.map(c=>c.assetId),[],"invalid model choices and outages must not leave executable local fallbacks");
+      assert.deepEqual(modelEvent.layers?.[0].alternatives?.map(c=>c.assetId),["safe"],"the allowed candidate remains available only for manual audition or retry");
     }
   }finally {await fs.rm(root,{recursive:true,force:true});}
 }
