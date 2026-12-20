@@ -1,4 +1,5 @@
 import {assertProjectExternalProcessingAllowed,compatibilityEvidence,requiresProjectAudioReview,scopeProjectStyleProfile,projectProcessingPolicy,type CreativeBrief} from "./CreativeBrief.js";
+import {isModelDriven} from "./WorkflowPolicy.js";
 import type {AiReasoningEffort} from "./ReasoningEffort.js";
 import {selectLocalAudio} from './LocalAudioSelector.js';
 import { AudioAsset, AudioLibraryIndex, SoundEvent, SoundPlacement } from "./models.js";
@@ -42,7 +43,10 @@ const choicesSchema = z.object({ choices: z.array(z.object({ taskId: z.string(),
 export class GeminiAudioSelector {
   constructor(private model: AudioSelectionModel, private clips: AudioClipSource) {}
   async select(events: SoundEvent[], index: AudioLibraryIndex, options: SelectionOptions): Promise<SelectionReport> {
-    if(projectProcessingPolicy(index).localAudio)return selectLocalAudio(events,index,options);
+    if(projectProcessingPolicy(index).localAudio){
+      if(isModelDriven(this.model.model)) throw new Error(`${this.model.model} 不能在禁止音频外发的项目中执行素材试听选材；已停止，不使用本地规则替代。`);
+      return selectLocalAudio(events,index,options);
+    }
     assertProjectExternalProcessingAllowed(index,'audio');
     const selectionStarted = Date.now();
     options.signal?.throwIfAborted();
