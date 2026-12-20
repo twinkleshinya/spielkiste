@@ -321,9 +321,9 @@ export class SfxService {
     }
     // A model-driven request must always honor the current model, user brief,
     // library preferences and output mode. Reusing a preserved preview here
-    // would bypass the selected model's new analysis, so preservation remains
-    // available only for legacy/manual runs.
-    if(parsed.reusePreserved && !isModelDriven(parsed.expectedAi?.model) && !(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(parsed.expectedAi?.model||ASTRA_MODEL))) {
+    // would bypass the selected model's new analysis. Preservation is therefore
+    // reserved for legacy/manual runs; explicit model requests always re-run.
+    if(parsed.reusePreserved && !parsed.expectedAi?.model && !(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(parsed.expectedAi?.model||ASTRA_MODEL))) {
       const preserved=new PreservedSounds(path.join(this.root,"preserved"));
       const record=await preserved.find({...parsed,videoPath:video,libraryPath:library,musicLibraryPath:musicLibrary,audioOutputMode:parsed.audioOutputMode || "all"});
       if(record) {
