@@ -74,6 +74,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Pr
     styleCompatibility: run.styleCompatibility,
     descriptionConstraints: run.descriptionConstraints,
     audioOutputMode: run.audioOutputMode,
+    libraryRootNames: run.libraryRootNames || run.libraryPaths?.map(value => value.split(/[\\/]/).at(-1)).filter(Boolean),
     libraryPreferences: (run.libraryPreferences || []).map((item, index) => ({ path: `priority-${index + 1}`, directory: item.path.split(/[\\/]/).at(-1), weight: item.weight })),
     keywordPreferences: run.keywordPreferences || [],
     excludedKeywords: run.excludedKeywords || [],

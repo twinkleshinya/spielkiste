@@ -5,7 +5,7 @@ export type DescriptionConstraints=z.infer<typeof DescriptionConstraintsSchema>;
 export const DescriptionReviewSchema=z.object({constraints:DescriptionConstraintsSchema,requirements:z.array(z.object({id:z.string(),text:z.string(),eventIds:z.array(z.string()),status:z.enum(['located','not-visible']),reason:z.string()}))});
 export type DescriptionReview=z.infer<typeof DescriptionReviewSchema>;
 
-export const CreativeFields={videoDescription:z.string().trim().max(4000).optional(),soundRequirements:z.string().trim().max(4000).optional(),style:z.string().trim().max(120).optional(),referenceWorks:z.array(z.string().trim().min(1).max(120)).max(12).optional()};
+export const CreativeFields={videoDescription:z.string().trim().max(4000).optional(),soundRequirements:z.string().trim().max(4000).optional(),style:z.string().trim().max(120).optional(),referenceWorks:z.array(z.string().trim().min(1).max(120)).max(12).optional(),libraryRootNames:z.array(z.string().trim().min(1).max(260)).max(14).optional()};
 export const ProjectStyleRuleSchema=z.object({scope:z.string().min(1).max(200),requirement:z.string().min(1).max(1600),source:z.string().min(1).max(300),domain:z.enum(['baseline','music','ui','ambience','skill','delivery']).optional(),branch:z.string().min(1).max(80).optional(),triggers:z.array(z.string().min(1).max(120)).max(40).optional()});
 export type ProjectStyleRule=z.infer<typeof ProjectStyleRuleSchema>;
 export const ProjectSkillSpecSchema=z.object({name:z.string().min(1).max(160),aliases:z.array(z.string().min(1).max(160)).max(12).optional(),branch:z.string().min(1).max(80),cues:z.array(z.string().min(1).max(160)).max(24),phases:z.array(z.string().min(1).max(80)).max(12),note:z.string().max(600).optional()});
@@ -127,7 +127,7 @@ export function scopeProjectStyleProfile(profile:StyleProfile|undefined,context:
 export function creativeContext(input:CreativeBrief) {
   assertProjectExternalProcessingAllowed(input,'visual');
   input=visualCreativeBrief(input);
-  const hasLibraryIntent=Boolean(input.libraryPreferences?.length||input.keywordPreferences?.length||input.excludedKeywords?.length||input.excludedLibraryPaths?.length);
+  const hasLibraryIntent=Boolean(input.libraryRootNames?.length||input.libraryPreferences?.length||input.keywordPreferences?.length||input.excludedKeywords?.length||input.excludedLibraryPaths?.length);
   if(!input.videoDescription&&!input.soundRequirements&&!input.style&&!input.styleProfile&&!input.referenceStyles?.length&&!hasLibraryIntent)return '';
   const scopedStyleProfile=scopeProjectStyleProfile(input.styleProfile,input);
   const scopedRefs=input.referenceStyles?.map(({keyword,profile})=>({keyword,profile:scopeProjectStyleProfile(profile,input)!}));

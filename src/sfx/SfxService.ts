@@ -788,7 +788,8 @@ export class SfxService {
       previousPlacements: [],
       progress: (message:string) => { run.progress = message; }
     };
-    const report = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(events,index,selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run)).select(events, index, selectionOptions));
+    const effectiveBrief = creativeFields(brief ? { ...run, ...brief } : run);
+    const report = await usagePhase("audio-selection", () => localOnly?selectLocalAudio(events,index,selectionOptions):this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",effectiveBrief).select(events, index, selectionOptions));
     if (run.selectionReport) {
       run.selectionReport = {
         ...run.selectionReport,

@@ -164,7 +164,7 @@ export const CreateRunSchema = z.object({...CreativeFields,
   input={...input,name:input.name||(videoName||"视频音效贴片").slice(0,120)};
   input={...input,referenceWorks:referenceWorksFrom(input),keywordPreferences:input.keywordPreferences?.filter(p=>p.purpose!=="reference")};
   const libraryPaths=[...new Set([input.libraryPath,...(input.libraryPaths||[])].map(value=>value.trim()).filter(Boolean))];
-  input={...input,libraryPath:libraryPaths[0],libraryPaths};
+  input={...input,libraryPath:libraryPaths[0],libraryPaths,libraryRootNames:input.libraryRootNames?.length ? input.libraryRootNames : libraryPaths.map(value=>path.basename(value)).filter(Boolean)};
   const workflowPreset=input.workflowPreset||(input.analysisMode==="auto"?"reference-v6":"custom");
   const audioOutputMode = input.audioOutputMode || "all";
   // Output mode is a generation constraint. In "sfx" mode we do not even
