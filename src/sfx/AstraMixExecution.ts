@@ -84,7 +84,10 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
     libraryPathCount: run.libraryPaths?.length || 1,
     excludedLibraryCount: run.excludedLibraryPaths?.length || 0
   };
-  const raw = await requestModelPlan(`${planPrompt}\n用户输入和偏好（优先级最高，必须遵从）：${JSON.stringify(userBrief)}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与候选素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
+  const raw = await requestModelPlan(`${planPrompt}
+用户输入和偏好（优先级最高，必须遵从）：${JSON.stringify(userBrief)}
+视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。
+贴片与候选素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
   const parsed = executionPlan.parse(raw);
   const expected = new Set(payload.map(item => item.id));
   const returned = new Set(parsed.placements.map(item => item.placementId));
@@ -101,7 +104,7 @@ export function buildAstraExecutionPlan(run: SfxRun): ModelMixPlan {
   return run.modelMixPlan;
 }
 
-export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preservePlacementIds?: ReadonlySet<string>) {
+export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preservePlacementIds?: ReadonlySet<string>, options: { preserveSource?: boolean } = {}) {
   const preserved = preservePlacementIds || new Set<string>();
   if (!isModelDriven(run.workflow?.requestedModel) || plan.model !== run.workflow?.requestedModel) throw new Error('混音执行方案与当前选择的模型不一致');
   const events = new Map(run.events.map(event => [event.id, event]));
@@ -118,9 +121,17 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preserv
     if (start + duration > run.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 贴片超出视频时长：${p.id}`);
     if (!loop && asset.duration !== undefined && sourceOffset + duration > asset.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 源区间超出素材时长：${p.id}`);
     if (item.fadeIn + item.fadeOut > duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 淡入淡出超过贴片时长：${p.id}`);
-    Object.assign(p, { start: round(start), sourceOffset: round(sourceOffset), duration: round(duration), loop, enabled: item.enabled, gainDb: round(item.gainDb), fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut) });
-  }
-  return run;
+    Object.assign(p, {
+      // A pure re-mix keeps the previously selected source body and edge fades.
+      // The model still owns the level, enable state and duck plan.
+      ...(options.preserveSource ? {} : {
+        start: round(start), sourceOffset: round(sourceOffset), duration: round(duration), loop,
+        fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut)
+      }),
+      enabled: item.enabled,
+      gainDb: round(item.gainDb)
+    });
+  }\n  return run;
 }
 
 export function modelDuckFilter(placementId: string, placementStart: number, placementDuration: number, plan: ModelMixPlan) {
