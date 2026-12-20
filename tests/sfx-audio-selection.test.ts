@@ -156,8 +156,8 @@ export async function testGeminiAudioSelectionBoundaries() {
     assert.equal(events[0].layers![0].candidates.length, 0, "explicit no-fit cannot silently select first candidate");
     assert.equal(events[1].layers![0].candidates.length, 0, "fabricated asset ID must not enter placements");
     assert.equal(events[2].layers![0].candidates[0].reason, "filename", "locked events must remain unchanged");
-    assert.equal(report.rejectedLayers, 1);
-    assert.equal(report.fallbackLayers, 1);
+    assert.equal(report.rejectedLayers, 2, "explicit rejection and invalid asset ID are both unresolved model decisions");
+    assert.equal(report.fallbackLayers, 0, "an invalid or missing choice is a model rejection, not a transport fallback");
     assert.equal(report.decisions.find(d=>d.eventIds.includes("invalid"))?.assetId,null,"invalid model output must remain an unresolved gap");
     const before = calls;
     const abort = new AbortController(); abort.abort(new Error("cancelled"));
@@ -257,8 +257,9 @@ export async function testGeminiAudioDistinctLayers() {
       const partial = { ...model, async choose(tasks: SelectionTask[]) { return { choices: tasks.filter((_, i) => i !== missing).map(t => ({ taskId: t.taskId, assetId: "a", reason: "合适", confidence: .8 })) }; } };
       const report = await new GeminiAudioSelector(partial, { async sample(a) { return { assetId: a.id, data: "d2F2", format: "wav", segments: [{ start: 0, end: 2 }] }; } }).select([mixed], { version: 1, root: ".", generatedAt: "now", assets: [asset("a"), asset("b")], warnings: [] }, { outputDir: root, cacheDir: path.join(root, "cache") });
       const mixedPlacements = createPlacements([mixed], [asset("a"), asset("b")], 4);
-      assert.equal(report.fallbackLayers, 1);
-      assert.equal(new Set(mixedPlacements.map(p => p.assetId)).size, mixedPlacements.length, "rule fallback and AI choices cannot repeat a file within one action");
+      assert.equal(report.rejectedLayers, 1, "a missing task response is an unresolved model rejection");
+      assert.equal(report.fallbackLayers, 0, "missing task response is not a transport fallback");
+      assert.equal(new Set(mixedPlacements.map(p => p.assetId)).size, mixedPlacements.length, "local code must not force cross-layer deduplication");
     }
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 }
