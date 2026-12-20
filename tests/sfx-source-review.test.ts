@@ -26,21 +26,17 @@ export async function testGeminiSourceEditBoundaries() {
     assert.deepEqual(run.placements[0],locked);
     for(const choice of [{sourceStart:-1,bodyEnd:.4,releaseEnd:.8},{sourceStart:0,bodyEnd:1.5,releaseEnd:3},{sourceStart:.2,bodyEnd:.8,releaseEnd:1.1,assetId:"invented"}]) {
       run.placements=createPlacements([e],[a],6);
+      const before=structuredClone(run.placements);
       const invalid={...model,async editSources(tasks:any[]){return {edits:tasks.map(t=>({placementId:t.placementId,assetId:a.id,reason:"bad",confidence:.9,...choice}))};}};
-      const rejected=await sourceEditor.reviewSourceEdits(run,invalid,clips,folder);
-      assert.equal(rejected.decisions[0].basis,"local-bounded","invalid source ranges must be labelled fallback");
-      assert.ok(run.placements[0].sourceOffset>=0&&run.placements[0].duration<=1.05);
+      await assert.rejects(() => sourceEditor.reviewSourceEdits(run,invalid,clips,folder), /未获得有效/);
+      assert.deepEqual(run.placements,before,"invalid model ranges keep the original version unchanged");
     }
     run.placements=createPlacements([e],[a],6);
-    const missing=await sourceEditor.reviewSourceEdits(run,{...model,async editSources(){return {edits:[]};}},clips,folder);
-    assert.equal(missing.status,"fallback");
-    assert.ok(missing.warnings.length,"a missing model decision must be disclosed in the tool");
+    await assert.rejects(() => sourceEditor.reviewSourceEdits(run,{...model,async editSources(){return {edits:[]};}},clips,folder), /未获得有效/);
     run.placements=createPlacements([e],[a],6);
-    const microscopic=await sourceEditor.reviewSourceEdits(run,{...model,async editSources(tasks:any[]){return {edits:tasks.map(t=>({placementId:t.placementId,assetId:a.id,sourceStart:.2004,bodyEnd:.2005,releaseEnd:.2006,reason:"too short",confidence:.9}))};}},clips,folder);
-    assert.equal(microscopic.status,"fallback","a sub-millisecond phrase must not round into an invalid placement");
-    const failed=await sourceEditor.reviewSourceEdits(run,{...model,async editSources(){throw new Error("offline");}},clips,folder);
-    assert.equal(failed.status,"fallback");
-    assert.ok(failed.warnings.some(w=>w.includes("失败")));
+    await assert.rejects(() => sourceEditor.reviewSourceEdits(run,{...model,async editSources(tasks:any[]){return {edits:tasks.map(t=>({placementId:t.placementId,assetId:a.id,sourceStart:.2004,bodyEnd:.2005,releaseEnd:.2006,reason:"too short",confidence:.9}))};}},clips,folder), /未获得有效/);
+    run.placements=createPlacements([e],[a],6);
+    await assert.rejects(() => sourceEditor.reviewSourceEdits(run,{...model,async editSources(){throw new Error("offline");}},clips,folder), /未返回有效/);
   } finally {await fs.rm(folder,{recursive:true,force:true});}
 }
 
