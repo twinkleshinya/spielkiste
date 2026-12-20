@@ -1079,6 +1079,7 @@ export class SfxService {
       const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · 自动混音`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths:source.libraryPaths, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: source.aiSelection,originalGainDb:source.originalGainDb,autoMix: true });
       Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb,originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport,selectionScope: source.selectionScope,sourceReview:source.sourceReview }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"full",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:true,originalGainDb:source.originalGainDb}));
+      await this.pinCurrentModel(run.workflow);
       Object.assign(run.workflow,{operation:"automix",timing:"reused",selection:"reused",source:input.reviewSource?"fresh":"reused"});
       run.workflow.options.autoMix=true;
       run.workflow.options.astraReview=input.astraReview;
@@ -1536,6 +1537,7 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
 
 
 
