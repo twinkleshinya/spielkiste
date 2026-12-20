@@ -8,6 +8,31 @@ import {modelGatewayError} from './ModelGatewayError.js';
 import type { SourceEditTask } from "./GeminiSourceEditor.js";
 import { AiConfigService, type AiReasoningEffort } from "./SfxAiConfig.js";
 
+/** Keep real filenames and paths local while still giving the selected model
+ * the user's preference ranks and anonymous asset identifiers. */
+function outboundBrief(brief: CreativeBrief): Record<string, unknown> {
+  return {
+    ...brief,
+    libraryPreferences: brief.libraryPreferences?.map((item, index) => ({ path: `priority-${index + 1}`, weight: item.weight })),
+    excludedLibraryPaths: undefined
+  };
+}
+
+function outboundTask(task: SelectionTask) {
+  return {
+    ...task,
+    creativeBrief: task.creativeBrief ? outboundBrief(task.creativeBrief) : undefined,
+    candidates: task.candidates.map(({ fileName: _fileName, pathPreference, ...candidate }) => ({
+      ...candidate,
+      pathPreference: pathPreference ? { path: "priority-directory", weight: pathPreference.weight } : undefined
+    }))
+  };
+}
+
+function outboundCatalogue(catalogue: RecoveryAsset[]) {
+  return catalogue.map(asset => ({ assetId: asset.assetId, acoustics: asset.acoustics }));
+}
+
 /** Gateways may forward externally. Check audio and metadata permissions before building a payload. */
 export class CcSwitchAudioProvider implements AudioSelectionModel {
   private resolvedModel?: string;
