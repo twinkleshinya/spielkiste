@@ -120,9 +120,10 @@ export class GeminiAudioSelector {
       for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>assets.get(c.assetId)?.usable);
     }
     for(const group of groups.filter(g=>g.taskId!=="music:continuous")) {
-      const keep=uniqueCandidates(group.ids.map(assetId=>({assetId,score:1,reason:"模型候选池"})),Math.min(12, group.ids.length)).map(r=>r.assetId);
-      group.ids=keep;
-      for(const layer of group.layers)layer.candidates=layer.candidates.filter(c=>keep.includes(c.assetId));
+      // Keep the complete bounded manifest for the selected model. Only the
+      // number of clips sent for acoustic audition is capped below; a model may
+      // still choose any valid candidate from the user's path/keyword pool.
+      group.ids=uniqueCandidates(group.ids.map(assetId=>({assetId,score:1,reason:"模型候选池"})),SFX_WORKFLOW.independent.searchLimit).map(r=>r.assetId);
     }
     if(index.audioOutputMode==="sfx")for(const group of groups){
       const musical=new Set(group.ids.filter(id=>descriptions.get(id)?.hasMusic));
