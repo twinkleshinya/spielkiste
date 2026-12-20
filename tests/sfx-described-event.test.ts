@@ -131,6 +131,8 @@ export async function testAddDescribedEventApiLocatesAndPreservesExistingTimelin
   }};
   const service = new SfxService(path.join(root, "output"), () => fakeSelector as any, () => fakeTimingProvider as any, () => fakeMedia as any, () => renderer);
   const source = await service.store.createRun({ videoPath: video, libraryPath: root, name: "described fixture" });
+  // Deterministic fixture: fake providers are not a gateway model run.
+  source.workflow!.requestedModel = "legacy-fixture";
   Object.assign(source, {
     status: "ready",
     duration: 4,
