@@ -65,6 +65,14 @@ export function testAstraMixPlanIsTheOnlyMixAuthority() {
   assert.equal(filters.duck, "", "no local semantic duck is invented when Astra returned none");
 }
 
+export function testModelDrivenGeminiPlacementAuthority() {
+  const ev = event("gemini-hit", "target_hit_react");
+  const swing = asset("swing", "sword_whoosh.wav");
+  const placement = createPlacements([ev], [swing], 3, { modelAuthority: "model" });
+  assert.equal(placement.length, 1, "Gemini model-selected candidate must not be removed by local semantic guards");
+  assert.equal(placement[0].gainDb, 0, "Gemini model path starts with a neutral shell before its mix plan");
+}
+
 export function testAstraOutputModeIsOnlyAHardFilter() {
   const placements = [
     { enabled: true, category: "music" },

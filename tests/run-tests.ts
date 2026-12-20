@@ -5,6 +5,8 @@ import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBo
 import {testSfxExclusionsStageRestoreAndGuard,testSfxSeparatedGroupsAndBulkMute,testFailedGenerationShowsCauseAndAllowsRetry,testReanalysisMaterialSettingsAreIndependentAndSubmitted,testReanalysisStyleConflictUsesVisibleRequirements} from "./sfx-edit-preview-ui.test.js";
 await testReanalysisMaterialSettingsAreIndependentAndSubmitted();await testReanalysisStyleConflictUsesVisibleRequirements();
 import assert from "node:assert/strict";
+import {testAstraPlacementAuthority,testAstraEventsPreserveModelCues,testAstraMixPlanIsTheOnlyMixAuthority,testAstraOutputModeIsOnlyAHardFilter,testModelDrivenGeminiPlacementAuthority} from "./sfx-astra-authority.test.js";
+testAstraPlacementAuthority();testAstraEventsPreserveModelCues();testAstraMixPlanIsTheOnlyMixAuthority();testAstraOutputModeIsOnlyAHardFilter();testModelDrivenGeminiPlacementAuthority();
 for(const test of Object.values(await import('./sfx-concurrency.test.js')))await test();
 for(const test of Object.values(await import('./sfx-data-boundary.test.js')).filter(value=>typeof value==='function'&&value.name.startsWith('test')))await test();
 await (await import('./sfx-project-style.test.js')).testPrivateProjectBlocksExternalProcessing();
