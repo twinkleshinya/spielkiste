@@ -5,7 +5,7 @@ export const isSupportedModel = (model:string) => isAstra(model) || /^gemini(?:-
 /** A model selected in the workbench must remain the model used by every stage. */
 export function assertModelRoute(requested:string|undefined, actual:string|undefined, stage="模型请求") {
   if (!requested || !actual) return;
-  if (requested !== actual) throw new Error(`${stage}模型路由不一致：请求 ${requested}，实际返回 ${actual}。已停止执行，不能静默切换模型。`);
+  if (requested !== actual) throw new Error(`${stage}网关未确认模型路由一致：请求 ${requested}，实际返回 ${actual}。已停止执行，不能静默切换模型。`);
 }
 /** Any selected gateway model is the semantic authority for the model-driven workflow. */
 export const isModelDriven = (model?: string) => Boolean(model && isSupportedModel(model));
