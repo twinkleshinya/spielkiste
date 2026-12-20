@@ -7,6 +7,7 @@ import {prepareRecovery,recovery} from "./AdaptiveAnalysis.js";
 import {modelJson} from "./ModelUsage.js";
 import {ASTRA_MODEL} from "./WorkflowPolicy.js";
 import {creativeContext} from "./CreativeBrief.js";
+import { keywordPreferencesFor, pathPreference } from "./LibraryPreferences.js";
 import {writeJson} from "./SfxRunStore.js";
 import path from "node:path";
 import {projectProcessingPolicy} from "./CreativeBrief.js";
@@ -48,7 +49,19 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
       const m=a.acoustics;
       // Keep a sanitized name and relative tail for model-side lexical matching; never send absolute paths.
-      return [i,a.fileName.slice(0,240),a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),a.duration??null,a.onset??null,m?.attackTime??null,m?.energyEnd??null,m?.rms90Db??null,a.peakDb??null,m?.centroid??null,m?.bands??null,m?.envelope??null] as const;
+      // User priority is model context, not a local winner: expose every matching directory/keyword
+      // and its weight so Astra can weigh it against the full-scene sound design.
+      const matchedPaths=(brief.libraryPreferences || [])
+        .filter(preference => {
+          const target=a.path.replace(/\\/g,'/').toLowerCase();
+          const wanted=preference.path.replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+          return Boolean(wanted) && (target===wanted || target.startsWith(`${wanted}/`));
+        })
+        .map((preference,index)=>({label:`priority-${index+1}`,directory:path.basename(preference.path),weight:preference.weight}));
+      const matchedKeywords=keywordPreferencesFor({category:a.musicOnly ? "music" : undefined}, brief.keywordPreferences || [])
+        .filter(preference => `${a.fileName} ${a.relativePath}`.toLocaleLowerCase().includes(preference.keyword.toLocaleLowerCase()))
+        .map(preference=>({keyword:preference.keyword,weight:preference.weight,scope:preference.scope}));
+      return {index:i,fileName:a.fileName.slice(0,240),relativePath:a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),duration:a.duration??null,onset:a.onset??null,attackTime:m?.attackTime??null,energyEnd:m?.energyEnd??null,rms90Db:m?.rms90Db??null,peakDb:a.peakDb??null,centroid:m?.centroid??null,bands:m?.bands??null,envelope:m?.envelope??null,preference:{paths:matchedPaths,keywords:matchedKeywords}};
     });
     return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:event.query,category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));
@@ -73,7 +86,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       weight: entry.weight
     }))
   };
-  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部和声学数值；绝对路径不会发送。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学特征试听判断。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(modelBrief),preferences:anonymousPreferences})}
+  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学特征试听判断。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(modelBrief),preferences:anonymousPreferences})}
 全片设计如下：`;
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
