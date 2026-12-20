@@ -34,7 +34,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
       continue;
     }
     const local=planSourceEdit(e,p.role,a,run.duration,p.start);
-    if (!astra) {
+    if (!modelDriven) {
       Object.assign(p,{sourceOffset:local.sourceOffset,duration:local.duration,...edgeFades(local.duration,true)});
       p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:"local-bounded",reason:local.reason};
     }

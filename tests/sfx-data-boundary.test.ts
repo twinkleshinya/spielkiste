@@ -121,7 +121,7 @@ export async function testPrivateUnifiedBoundaryAndReport(){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'sfx-boundary-report-'));
   const modulePath='../src/sfx/DataBoundary.js';const dataBoundary:any=await import(modulePath);
   const previousFetch=globalThis.fetch;const received:any[]=[];
-  globalThis.fetch=(async(url:any,init:any)=>{received.push({url:String(url),body:JSON.parse(init.body)});return new Response(JSON.stringify({choices:[{message:{content:'{"events":[]}'}}]}),{status:200,headers:{'content-type':'application/json'}});}) as typeof fetch;
+  globalThis.fetch=(async(url:any,init:any)=>{received.push({url:String(url),body:JSON.parse(init.body)});return new Response(JSON.stringify({model:'gemini-test',choices:[{message:{content:'{"events":[]}'}}]}),{status:200,headers:{'content-type':'application/json'}});}) as typeof fetch;
   const envKeys=['SFX_CCSWITCH_BASE_URL','SFX_CCSWITCH_BEARER','SFX_CCSWITCH_MODEL','SFX_CCSWITCH_WIRE_API','SFX_AI_CONFIG_PATH'];
   const before=new Map(envKeys.map(key=>[key,process.env[key]]));
   try{

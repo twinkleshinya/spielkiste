@@ -89,9 +89,11 @@ export async function testFailedClipCannotSurviveFallback() {
     const selector=new GeminiAudioSelector(model,{async sample(a){if(a.id===bad.id)throw new Error("decode failed");return {assetId:a.id,data:"wav",format:"wav",segments:[{start:0,end:1}]};}});
     const report=await selector.select([ev],index([bad,good]),{outputDir:root,cacheDir:path.join(root,"cache")});
     assert.equal(bad.usable,false);
-    assert.deepEqual(ev.layers![0].candidates.map(c=>c.assetId),[good.id]);
-    assert.deepEqual(createPlacements([ev],[bad,good],3).map(p=>p.assetId),[good.id]);
-    assert.ok(report.warnings.some(w=>w.includes("bad.wav")&&!w.includes("保留规则候选")));
+    assert.deepEqual(ev.layers![0].candidates,[],"model failure must not promote another local candidate into execution");
+    assert.deepEqual(ev.layers![0].alternatives?.map(c=>c.assetId),[bad.id,good.id],"failed selection keeps the bounded candidates for manual audition/retry");
+    assert.deepEqual(createPlacements([ev],[bad,good],3),[],"no executable placement may survive a model selection failure");
+    assert.equal(report.fallbackLayers,1);
+    assert.ok(report.warnings.some(w=>w.includes("bad.wav")));
   } finally {await fs.rm(root,{recursive:true,force:true});}
 }
 
