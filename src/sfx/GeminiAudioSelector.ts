@@ -105,7 +105,7 @@ export class GeminiAudioSelector {
       }
       if (!samples.length) continue;
       for(const sample of samples)auditionSamples.set(sample.assetId,sample);
-      options.progress?.(`Gemini 分析本地候选声音：${Math.min(i + 3, pending.length)}/${pending.length}，另有 ${report.cachedAssets} 份缓存`);
+      options.progress?.(`${this.model.model} 分析本地候选声音：${Math.min(i + 3, pending.length)}/${pending.length}，另有 ${report.cachedAssets} 份缓存`);
       try {
         const parsed = z.object({ assets: z.array(descriptionSchema).max(10) }).parse(await this.model.describe(samples, options.signal));
         for (const sample of samples) {
@@ -171,7 +171,7 @@ export class GeminiAudioSelector {
           : index.audioOutputMode === "music"
             ? "音乐"
             : "音效与音乐";
-        options.progress?.(`Gemini 结合画面选择${selectionLabel}：${Math.min(i + 8, tasks.length)}/${tasks.length} 层`);
+        options.progress?.(`${this.model.model} 结合画面选择${selectionLabel}：${Math.min(i + 8, tasks.length)}/${tasks.length} 层`);
         try {
           const audio:AudioSample[]=[];
           for(const id of new Set(batch.flatMap(t=>t.candidates.map(c=>c.assetId)))){
