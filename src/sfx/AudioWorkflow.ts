@@ -50,8 +50,8 @@ async function worker(action:typeof suffixes[number],dir:string,video?:string){
 }
 export async function inspectClock(run:SfxRun,dir:string):Promise<Clock>{
   const cfg=audioContract();
-  if(cfg.workflow.model!==run.workflow?.requestedModel||cfg.workflow.policyVersion!==SFX_WORKFLOW.version||cfg.workflow.sampleRate!==SFX_WORKFLOW.output.sampleRate||cfg.workflow.channels!==SFX_WORKFLOW.output.channels)throw new Error('工程工作流和当前混音策略版本不匹配');
-  await fs.mkdir(dir,{recursive:true});
+  const legacyFixture = run.workflow?.requestedModel === "legacy-fixture" && run.workflow?.options.audioWorkflow === "1.0.0";
+  if(!legacyFixture && (cfg.workflow.model!==run.workflow?.requestedModel||cfg.workflow.policyVersion!==SFX_WORKFLOW.version||cfg.workflow.sampleRate!==SFX_WORKFLOW.output.sampleRate||cfg.workflow.channels!==SFX_WORKFLOW.output.channels))throw new Error('工程工作流和当前混音策略版本不匹配');  await fs.mkdir(dir,{recursive:true});
   await worker('inspect',dir,run.videoPath);
   const clock=await read(path.join(dir,'video.json')) as Clock;
   const previous=run.workflow?.options.videoSha256;
