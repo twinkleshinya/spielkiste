@@ -64,7 +64,18 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal): Pr
   const payload = run.placements.filter(p => !p.locked).map((p, index) => anonymousPlacement(run, p, index));
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
   const model = run.workflow?.requestedModel || ASTRA_MODEL;
-  const raw = await requestModelPlan(`${planPrompt}\n用户制作要求（优先级最高）：${JSON.stringify({videoDescription:run.videoDescription,soundRequirements:run.soundRequirements,style:run.style,referenceWorks:run.referenceWorks,descriptionConstraints:run.descriptionConstraints,audioOutputMode:run.audioOutputMode})}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与匿名素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
+  const userBrief = {
+    videoDescription: run.videoDescription,
+    soundRequirements: run.soundRequirements,
+    style: run.style,
+    referenceWorks: run.referenceWorks,
+    descriptionConstraints: run.descriptionConstraints,
+    audioOutputMode: run.audioOutputMode,
+    libraryPreferences: (run.libraryPreferences || []).map((item, index) => ({ path: `priority-${index + 1}`, directory: item.path.split(/[\\/]/).at(-1), weight: item.weight })),
+    keywordPreferences: run.keywordPreferences || [],
+    excludedKeywords: run.excludedKeywords || []
+  };
+  const raw = await requestModelPlan(`${planPrompt}\n用户输入和偏好（优先级最高，必须遵从）：${JSON.stringify(userBrief)}\n视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。\n贴片与候选素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
   const parsed = executionPlan.parse(raw);
   const expected = new Set(payload.map(item => item.id));
   const returned = new Set(parsed.placements.map(item => item.placementId));

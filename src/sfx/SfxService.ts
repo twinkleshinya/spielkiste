@@ -72,18 +72,9 @@ function checkExpectedAi(expected: z.infer<typeof ExpectedAiSchema>, active: {mo
 async function assertAutomaticAiReady(parsed: z.infer<typeof CreateRunSchema>): Promise<{ model: string; reasoningEffort?: AiReasoningEffort } | undefined> {
   if (parsed.analysisMode !== "auto") return undefined;
 
-  // reference-v6 always uses the local CC Switch-compatible model gateway.
-  // A direct Google Gemini key is only a valid provider for an explicitly
-  // custom automatic workflow, so it must not hide a missing CC Switch config
-  // for the standard workflow.
-  const directGemini = process.env.SFX_USE_GEMINI === "1" && Boolean(process.env.GEMINI_API_KEY?.trim());
-  const requiresCcSwitch = parsed.workflowPreset === "reference-v6" || !directGemini;
-  if (!requiresCcSwitch) {
-    const direct = {model:process.env.SFX_GEMINI_MODEL?.trim() || "gemini-2.5-flash"};
-    checkExpectedAi(parsed.expectedAi, direct);
-    return direct;
-  }
-
+  // Every automatic run is pinned to the model selected in the workbench and
+  // resolved through the local CC Switch compatible gateway. Direct Google
+  // Gemini environment variables must never silently replace that selection.
   const service = new AiConfigService();
   const snapshot = await service.snapshot(parsed.expectedAi?.model);
   if (!snapshot.ready) throw new SfxError(`AI 连接未就绪：${snapshot.error || "请先打开右上角 AI 连接设置并测试连接"}`, 503);
@@ -404,13 +395,12 @@ export class SfxService {
       await this.store.save(run);
       const useVision = parsed.analysisMode === "auto" || parsed.analysisMode === "ollama";
       if (parsed.analysisMode === "auto" && process.env.SFX_USE_CCSWITCH === "0" && (parsed.workflowPreset==="reference-v6" || !(process.env.SFX_USE_GEMINI === "1" && process.env.GEMINI_API_KEY?.trim()))) throw new SfxError("自动点位分析必须连接 AI。标准流程使用本机 CC Switch 专用配置，请检查连接。");
+      // The model pinned at submission is the authority for every automatic
+      // stage. Never let a direct Google Gemini environment variable or an old
+      // custom-workflow branch silently replace the model selected in the UI.
       const provider = !useVision ? undefined
         : parsed.analysisMode === "ollama" ? new OllamaVisionProvider()
-        : parsed.workflowPreset==="reference-v6" || projectProcessingPolicy(run).framesOnly ? new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run))
-        : process.env.SFX_USE_GEMINI === "1" && process.env.GEMINI_API_KEY?.trim() ? new GeminiVideoProvider(creativeFields(run))
-        : process.env.SFX_USE_CCSWITCH !== "0" ? new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run))
-        : new OllamaVisionProvider();
-      if (parsed.analysisMode === "auto" && provider?.kind === "gemini") run.progress = "上传视频到 Gemini，分析动作时间点和声音事件";
+        : new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));
       if (parsed.analysisMode === "auto" && provider?.kind === "ccswitch") run.progress = "读取 CC Switch 本地配置，分析关键帧动作和声音事件";
       const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:clock?.duration,resumeDir:resumed&&resumed.id===run.parentRunId&&resumed.workflow?.requestedModel===requestedModel?.model&&resumed.workflow?.reasoningEffort===requestedModel?.reasoningEffort?this.store.directory(resumed.id):undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
       if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`AI 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
@@ -1508,4 +1498,5 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
 

@@ -34,7 +34,8 @@ export async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?
  * anonymous manifest and applies its returned pick. */
 export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,model=ASTRA_MODEL,effort:AiReasoningEffort='high',ask=(prompt:string,e:AiReasoningEffort,signal?:AbortSignal)=>requestModelPlan(prompt,model,e,signal)):Promise<SelectionReport>{
   const started=Date.now();
-  if(projectProcessingPolicy(index).privateProject)throw new Error(`当前项目禁止把素材判断所需信息交给 ${model}；请允许公司网关处理素材元数据后再生成，或改为人工编辑。`);
+  const policy = projectProcessingPolicy(index);
+  if(!policy.audioAllowed || !policy.internalDataAllowed) throw new Error(`当前项目策略禁止把素材判断所需信息交给 ${model}；请改为本地选材或先允许公司网关处理素材元数据。`);
   const report:SelectionReport={model,processing:'gateway',status:'skipped',analyzedAssets:0,cachedAssets:0,selectedLayers:0,rejectedLayers:0,fallbackLayers:0,pendingAuditionLayers:0,warnings:[],decisions:[],audio:[]};
   const assets=new Map(index.assets.map(a=>[a.id,a]));
   const tasks=events.filter(e=>!e.locked).flatMap(event=>(event.layers||[]).flatMap(layer=>{
@@ -55,14 +56,14 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   const design=tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
   const brief = (options.brief || index) as SelectionOptions["brief"] & Partial<AudioLibraryIndex>;
   const anonymousPreferences = {
-    libraryPreferenceWeights: (brief.libraryPreferences || []).map(p => ({weight: p.weight})),
+    libraryPreferenceWeights: (brief.libraryPreferences || []).map((p, index) => ({path: `priority-${index + 1}`, directory: path.basename(p.path), weight: p.weight})),
     keywordPreferences: (brief.keywordPreferences || []).map(p => ({keyword: p.keyword, weight: p.weight, scope: p.scope})),
     excludedKeywordCount: (brief.excludedKeywords || []).length,
     libraryCount: brief.libraryCount ?? index.assets.length,
     libraryPathCount: brief.libraryPathCount ?? 1,
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
   };
-  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选只提供匿名编号和声学数值，不发送文件名、目录或路径；编号不能证明实际音色。用户素材库偏好只是候选覆盖与解释，不能单独决定 winner。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
+  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部和声学数值；绝对路径不会发送。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学特征试听判断。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
 全片设计如下：`;
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
