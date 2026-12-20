@@ -83,7 +83,7 @@ export async function testSelectedModelOwnsEveryGatewayRequest() {
     returnedModel = "gemini-4-argon";
     await assert.rejects(
       requestModelPlan("返回空选材", ASTRA_MODEL, "max"),
-      /模型路由不一致|网关未返回所请求/,
+      /模型路由不一致|网关未返回所请求|网关未确认模型路由一致/,
       "网关返回错误型号时必须失败，不能静默切换"
     );
   } finally {
@@ -137,5 +137,6 @@ export async function testAstraAudioProviderCannotSilentlyUploadOrSwitch() {
     globalThis.fetch = previousFetch;
   }
 }
+
 
 
