@@ -61,6 +61,7 @@ function creativeFields(input:CreativeBrief):CreativeBrief{
     referenceWorks:input.referenceWorks,styleProfile:input.styleProfile,styleCompatibility:input.styleCompatibility,
     referenceStyles:input.referenceStyles,libraryPreferences:input.libraryPreferences,keywordPreferences:input.keywordPreferences,
     excludedKeywords:input.excludedKeywords,excludedLibraryPaths:input.excludedLibraryPaths,
+    libraryRootNames:input.libraryRootNames ?? value.libraryPaths?.map(item=>path.basename(item)).filter(Boolean),
     libraryCount:input.libraryCount ?? value.assets?.length,
     libraryPathCount:input.libraryPathCount ?? value.libraryPaths?.length ?? 1,
     excludedLibraryCount:input.excludedLibraryCount ?? input.excludedLibraryPaths?.length ?? 0
@@ -1537,6 +1538,7 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
 
 
 
