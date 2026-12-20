@@ -126,9 +126,14 @@ export class SfxRenderer {
       if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
       run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
     }
-    for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
-      const a=run.assets.find(a=>a.id===p.assetId);
-      Object.assign(p,edgeFades(p.duration,p.sourceOffset>0||p.sourceOffset+p.duration<(a?.duration??Infinity)-.001,p.fadeIn,p.fadeOut));
+    // A model-driven plan owns source range and fades. Legacy projects still get
+    // the historical edge-fade safety pass, but it must never overwrite a model
+    // decision supplied by the selected model.
+    if (!astraAuthority) {
+      for(const p of run.placements.filter(p=>!preserveSourceEdits&&!options.preservePlacementIds?.has(p.id)&&p.enabled&&!p.locked&&!run.events.find(e=>e.id===p.eventId)?.locked)) {
+        const a=run.assets.find(a=>a.id===p.assetId);
+        Object.assign(p,edgeFades(p.duration,p.sourceOffset>0||p.sourceOffset+p.duration<(a?.duration??Infinity)-.001,p.fadeIn,p.fadeOut));
+      }
     }
     if(run.workflow?.options.audioWorkflow&&run.audioOutputMode==='sfx')for(const p of run.placements){
       if(!p.enabled)continue;
