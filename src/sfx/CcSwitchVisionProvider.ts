@@ -99,7 +99,8 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
-    const streamAstra = process.env.SFX_ASTRA_STREAM === '1';
+    // Stream Astra by default so long requests keep progress flowing. Set SFX_ASTRA_STREAM=0 for gateways without SSE.
+    const streamAstra = process.env.SFX_ASTRA_STREAM !== "0";
      return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra),frames);
   }
 
@@ -134,6 +135,8 @@ export async function readConfig(file?: string, modelOverride?:string, reasoning
     : await new AiConfigService().resolve(modelOverride, reasoningOverride);
   return { baseUrl: resolved.baseUrl, model: resolved.model, wireApi: resolved.wireApi, reasoningEffort: reasoningOverride || resolved.reasoningEffort || "high", bearer: resolved.bearer };
 }
+
+
 
 
 
