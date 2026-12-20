@@ -460,7 +460,12 @@ export class SfxService {
       }
       if (!isModelDriven(run.workflow?.requestedModel)) await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
       if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(run.events,index,this.store.directory(run.id),taskSignal(controller.signal)!,message=>{run.progress=message;}));
-      const measured=parsed.aiSelection && parsed.analysisMode === 'auto'?await this.selectAudio(run,taskSignal(controller.signal)!):undefined;
+      // Model-driven runs must always execute the model selection stage. The
+      // tool never treats a missing or disabled aiSelection flag as permission
+      // to choose by filename or to create a default placement.
+      const measured=parsed.aiSelection || isModelDriven(run.workflow?.requestedModel)
+        ? await this.selectAudio(run,taskSignal(controller.signal)!)
+        : undefined;
       // In model-driven mode a missing model decision is a hard failure. Do not
       // continue to placement creation or let the renderer produce a partial
       // video that looks complete. Legacy/manual projects keep the old warning.
