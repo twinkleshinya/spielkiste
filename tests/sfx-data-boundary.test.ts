@@ -166,7 +166,7 @@ export async function testPrivateSupplementAndReselectStayLocal(){
     const renderer={renderPreview:async(run:any,outputDir:string)=>{renders++;await fs.mkdir(outputDir,{recursive:true});const preview=path.join(outputDir,'preview.mp4'),wav=path.join(outputDir,'preview.wav');await fs.copyFile(video,preview);await fs.copyFile(audio,wav);return {video:preview,audio:wav,revision:run.revision};}};
     const service=new SfxService(path.join(root,'output'),()=>{audioFactories++;throw Error('private edit must not construct audio model');},()=>timing,()=>media,()=>renderer);
     const source=await service.store.createRun({videoPath:video,libraryPath:root,workflowPreset:'custom',audioOutputMode:'sfx',aiSelection:true,autoMix:true,originalGainDb:-60});
-    source.workflow!.requestedModel='legacy-fixture';
+    source.workflow!.requestedModel='gpt-6.3-astra';
     Object.assign(source,{status:'ready',duration:3,styleProfile:privateFrameProfile(),scenes:[{start:0,end:3}],assets,events:[EventSchema.parse({id:'original',start:.1,end:.4,type:'impact',description:'物体触地',query:'impact',category:'impact',phase:'contact',confidence:.9,source:'vision',requiresHumanReview:true,candidates:[{assetId:assets[0].id,score:5,reason:'local'}]})]});
     source.placements=createPlacements(source.events,source.assets,source.duration,source);assert.ok(source.placements.length);
     await service.store.save(source);
@@ -201,7 +201,7 @@ export async function testPrivateLocalPreviewRendersWithoutNetwork(){
     await runFfmpeg(['-v','error','-y','-f','lavfi','-i','sine=frequency=150:duration=0.7','-c:a','pcm_s16le',audio],{});
     const store=new SfxRunStore(path.join(root,'runs'));
     const run=await store.createRun({videoPath:video,libraryPath:root,analysisMode:'scene',workflowPreset:'custom',name:'private synthetic media',autoMix:true,audioOutputMode:'sfx'});
-    run.workflow!.requestedModel='legacy-fixture';
+    run.workflow!.requestedModel='gpt-6.3-astra';
     run.duration=2;run.styleProfile=privateFrameProfile();run.status='ready';run.originalMuted=true;
     const modulePath='../src/sfx/DataBoundary.js';const dataBoundary:any=await import(modulePath);
     await dataBoundary.withProjectDataBoundary(run,store.directory(run.id),'local-test',async()=>{
