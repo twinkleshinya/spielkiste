@@ -30,15 +30,16 @@ export async function requestPlan(prompt:string,effort:AiReasoningEffort,signal?
   return requestModelPlan(prompt,ASTRA_MODEL,effort,signal,phase);
 }
 
-/** Astra is authoritative. Local code only hands it a bounded manifest and applies its returned pick. */
+/** The selected model is authoritative. Local code only hands it a bounded,
+ * anonymous manifest and applies its returned pick. */
 export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,model=ASTRA_MODEL,effort:AiReasoningEffort='high',ask=(prompt:string,e:AiReasoningEffort,signal?:AbortSignal)=>requestModelPlan(prompt,model,e,signal)):Promise<SelectionReport>{
   const started=Date.now();
-  if(projectProcessingPolicy(index).privateProject)throw new Error("当前项目禁止把素材判断所需信息交给 Astra；请允许公司网关处理素材元数据后再生成，或改为人工编辑。");
+  if(projectProcessingPolicy(index).privateProject)throw new Error(`当前项目禁止把素材判断所需信息交给 ${model}；请允许公司网关处理素材元数据后再生成，或改为人工编辑。`);
   const report:SelectionReport={model,processing:'gateway',status:'skipped',analyzedAssets:0,cachedAssets:0,selectedLayers:0,rejectedLayers:0,fallbackLayers:0,pendingAuditionLayers:0,warnings:[],decisions:[],audio:[]};
   const assets=new Map(index.assets.map(a=>[a.id,a]));
   const tasks=events.filter(e=>!e.locked).flatMap(event=>(event.layers||[]).flatMap(layer=>{
     delete layer.astraMix;
-    const decision: SelectionReport['decisions'][number]={taskId:`${event.id}:${layer.id}`,eventIds:[event.id],assetId:null,reason:'等待 Astra 对候选素材作最终判断',basis:'fallback'};
+    const decision: SelectionReport['decisions'][number]={taskId:`${event.id}:${layer.id}`,eventIds:[event.id],assetId:null,reason:`等待 ${model} 对候选素材作最终判断`,basis:'fallback'};
     report.decisions.push(decision);
     const choices=layer.candidates.map(({assetId},i)=>{
       const a=assets.get(assetId); if(!a)return [i,'<missing>',null,null,null,null,null,null,null,null,null,null] as const;
@@ -69,8 +70,8 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     let parsed:z.infer<typeof answer>;
     try{parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n本批候选：'+JSON.stringify(payload),effort,options.signal));}
     catch(error){
-      if(recovery(error)){await prepareRecovery(error,0,'重试 Astra 选材',message=>options.progress?.(message),options.signal);continue;}
-      for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='fallback';report.fallbackLayers++;}
+      if(recovery(error)){await prepareRecovery(error,0,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
+      for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='model-rejected';item.decision.reason += '；工具不使用本地候选替代';report.rejectedLayers++;}
       report.warnings.push(`${model} 选材未完成 ${batch.length} 层；已保留缺口，没有使用本地候选替代。`);
       break;
     }
