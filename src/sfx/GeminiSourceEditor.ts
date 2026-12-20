@@ -4,17 +4,18 @@ import { z } from "zod";
 import { isCharacterVocal, planSourceEdit, edgeFades } from "./ClipEdit.js";
 import { writeJson } from "./SfxRunStore.js";
 import path from "node:path";
-import { isAstra, SFX_WORKFLOW } from "./WorkflowPolicy.js";
+import { isAstra, isModelDriven, SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import {assertProjectExternalProcessingAllowed,projectProcessingPolicy} from './CreativeBrief.js';
 export type SourceEditTask = { placementId: string; assetId: string; fileName: string; duration: number; event: { start: number; end: number; type: string; description: string; evidence?: string }; proposed: { sourceStart: number; duration: number } };
 export type SourceEditModel = {model:string;editSources(tasks:SourceEditTask[],samples:import("./GeminiAudioSelector.js").AudioSample[],signal?:AbortSignal):Promise<unknown>};
 export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, clips: AudioClipSource, outputDir: string, signal?: AbortSignal) {
   const astra=isAstra(model.model);
+  const modelDriven=isModelDriven(model.model);
   const localOnly=projectProcessingPolicy(run).localAudio;
   if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
   // Astra mode does not upload local audio. Keep the model-selected source interval
   // and report an explicit manual-review gap instead of falling back to local semantics.
-  if (astra && !localOnly) {
+  if (modelDriven && !localOnly) {
     const report={model:model.model,status:"skipped",decisions:[],warnings:["Astra 模式未上传本地音频；源音频区间沿用模型贴片方案，需人工试听确认。"]};
     run.sourceReview={model:report.model,status:"skipped",reviewed:0};
     await writeJson(path.join(outputDir,'source-edit-report.json'),report);
@@ -67,7 +68,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
       p.duration=Math.floor((d.releaseEnd-p.sourceOffset+1e-9)*1000)/1000;
       Object.assign(p,edgeFades(p.duration,true));
       p.sourceEdit={assetId:a.id,sourceOffset:p.sourceOffset,duration:p.duration,basis:"gemini-audio",reason:d.reason};
-    } else if (astra) throw new Error(`${e.start.toFixed(2)} 秒未获得有效的 Astra 源音频剪辑决定，已停止贴片生成；原版本保持不变。`);
+    } else if (modelDriven) throw new Error(`${e.start.toFixed(2)} 秒未获得有效的 ${model.model} 源音频剪辑决定，已停止贴片生成；原版本保持不变。`);
     else report.warnings.push(`${e.start.toFixed(2)} 秒${d?"源音频裁剪区间无效":"缺少有效的模型剪辑决定"}，已保留本地有界剪辑。`);
     report.decisions.push({placementId:p.id,...p.sourceEdit!,basis:p.sourceEdit!.basis==="gemini-audio"?"gemini-audio":"local-bounded"});
   }

@@ -1,6 +1,6 @@
 import {selectAstra,selectModel} from './AstraSelector.js';
 import {requestAstraMixPlan,requestModelMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
-import {isAstra,isModelDriven,ASTRA_MODEL} from './WorkflowPolicy.js';
+import {isAstra,isModelDriven,isSupportedModel,ASTRA_MODEL} from './WorkflowPolicy.js';
 import {usesScore,inspectClock,measureScore,quantizeScore,applyAccents,deliverWorkflow,archiveFile,type Reserve} from './AudioWorkflow.js';
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher,sharedProjectStyleDirectory} from "./StyleResearch.js";
@@ -108,7 +108,7 @@ export class SfxService {
   private queued = new Map<string,{run:SfxRun;work:()=>Promise<void>;operation:string;ready:Promise<void>;started:Promise<void>;wake:()=>void}>();
   constructor(
     public root = path.resolve(".output/sfx"),
-    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isAstra(model) ? {select:(events,index,options)=>selectAstra(events,index,options,effort)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
+    private selectorFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): Pick<GeminiAudioSelector,'select'> => isModelDriven(model) ? {select:(events,index,options)=>selectModel(events,index,options,model,effort)} : new GeminiAudioSelector(new CcSwitchAudioProvider(model, effort,brief), new AudioCandidateClips()),
     private timingFactory = (model?:string, effort?:AiReasoningEffort,brief?:CreativeBrief): EventTimingProvider => new CcSwitchVisionProvider(model, effort,brief),
     private mediaFactory = (): MediaSource => new MediaTools(),
     private rendererFactory = (): PreviewRenderer => new SfxRenderer()
@@ -748,7 +748,8 @@ export class SfxService {
 
   /** Run candidate selection only for events introduced by a described-event operation. */
   private async selectAudioForEvents(run: SfxRun, events: SfxRun["events"], signal?: AbortSignal, brief?: CreativeBrief) {
-    const localOnly=(projectProcessingPolicy(run).localAudio||Boolean(brief&&projectProcessingPolicy(brief).localAudio)) && !isAstra(run.workflow?.requestedModel);
+    const localOnly=projectProcessingPolicy(run).localAudio || Boolean(brief&&projectProcessingPolicy(brief).localAudio);
+    if (localOnly && isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`当前项目禁止向外部模型发送音频素材；所选 ${run.workflow?.requestedModel} 无法执行模型试听选材，请改用允许外发的项目或人工模式。`);
     if(!localOnly){assertProjectExternalProcessingAllowed(run,'audio');if(brief)assertProjectExternalProcessingAllowed(brief,'audio');}
     if (!events.length) return;
     run.aiSelection = true;
@@ -1006,7 +1007,7 @@ export class SfxService {
           if (isModelDriven(child.workflow?.requestedModel) && child.selectionReport?.fallbackLayers) throw new SfxError("Astra 没有完成新增事件的候选选材，已保留缺口；不会用本地规则替代。");
           const newPlacements = createPlacements(addedEvents, child.assets, child.duration,{...child,modelAuthority:isAstra(child.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(child.workflow?.requestedModel||"")?"model":"legacy"});
           child.placements = [...source.placements, ...newPlacements];
-           if (isAstra(child.workflow?.requestedModel)) {
+           if (isModelDriven(child.workflow?.requestedModel)) {
              child.modelMixPlan = await requestModelMixPlan(child, taskSignal(controller.signal)!);
              if (child.modelMixPlan) applyAstraExecutionPlan(child, child.modelMixPlan);
            }
