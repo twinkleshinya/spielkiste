@@ -29,53 +29,60 @@ export function planModelCandidateManifest(event: SoundEvent, index: AudioLibrar
     }];
   }
 
+  // This stage is deliberately mechanical. It applies only hard exclusions and
+  // the selected output boundary, then builds a stable coverage manifest. It
+  // does not search by action words, expand synonyms, score filenames, rank
+  // priority directories, or decide which recording fits the picture. Positive
+  // keywords and priority paths are passed to the model as preferences; matching
+  // files are included to make those preferences visible without selecting them.
   const music = (asset: AudioLibraryIndex["assets"][number]) => asset.musicOnly === true || isMusicAsset(asset);
   const allowed = eligibleAssets(index.assets, index)
     .filter(asset => asset.usable)
     .filter(asset => event.category === "music"
       ? music(asset)
       : index.audioOutputMode === "sfx" ? !music(asset) : true);
-  const query = preferredSearchQuery(event.query || event.description || "", event, index.keywordPreferences);
-  const neutralIndex: AudioLibraryIndex = { ...index, assets: allowed };
-  const lexical = new Map(new AudioLibraryIndexer().searchNeutral(
-    neutralIndex,
-    query,
-    Math.max(limit * 3, 96)
-  ).map((row, position) => [row.asset.id, { score: row.score, position }] as const));
-  const keyword = keywordPreferenceResolver(index.keywordPreferences, event);
-  const pool = allowed.map(asset => {
-    const pathRule = pathPreference(asset.path, index.libraryPreferences);
-    const keywordRule = keyword(asset);
-    const lexicalRule = lexical.get(asset.id);
-    return {
-      asset,
-      pathWeight: pathRule?.weight || 1,
-      keywordWeight: keywordRule?.weight || 1,
-      lexicalScore: lexicalRule?.score || 0,
-      lexicalPosition: lexicalRule?.position ?? Number.MAX_SAFE_INTEGER
-    };
-  }).sort((a, b) =>
-    b.keywordWeight - a.keywordWeight ||
-    b.pathWeight - a.pathWeight ||
-    b.lexicalScore - a.lexicalScore ||
-    a.lexicalPosition - b.lexicalPosition ||
-    a.asset.relativePath.localeCompare(b.asset.relativePath)
-  );
-
-  // This is only a bounded manifest. It does not choose a winner, invent an
-  // event, or decide a layer. The selected model receives the candidate metadata
-  // and makes the semantic choice in the next stage.
-  const candidates = pool.slice(0, Math.max(1, limit));
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
+  const literalPathMatch = (asset: AudioLibraryIndex["assets"][number], raw: string) => {
+    const wanted = normalize(raw).replace(/[\\/]+$/, "");
+    if (!wanted) return false;
+    const full = normalize(asset.path);
+    const relative = normalize(asset.relativePath);
+    const base = normalize(raw.split(/[\\/]/).at(-1) || raw);
+    return full === wanted || full.startsWith(wanted + "\\") || full.startsWith(wanted + "/") || relative.startsWith(base + "\\") || relative.startsWith(base + "/") || relative.includes("/" + base + "/");
+  };
+  const literalKeywordMatch = (asset: AudioLibraryIndex["assets"][number], raw: string) => {
+    const keyword = normalize(raw).trim();
+    return keyword.length > 0 && normalize(`${asset.fileName} ${asset.relativePath}`).includes(keyword);
+  };
+  const ordered = [...allowed].sort((a, b) => a.id.localeCompare(b.id) || a.relativePath.localeCompare(b.relativePath));
+  const selected: AudioLibraryIndex["assets"] = [];
+  const seen = new Set<string>();
+  const add = (asset: AudioLibraryIndex["assets"][number]) => {
+    if (selected.length >= Math.max(1, limit) || seen.has(asset.id)) return;
+    seen.add(asset.id); selected.push(asset);
+  };
+  for (const asset of ordered) {
+    if ((index.libraryPreferences || []).some(preference => literalPathMatch(asset, preference.path)) || (index.keywordPreferences || []).some(preference => literalKeywordMatch(asset, preference.keyword))) add(asset);
+  }
+  // Fill the rest by deterministic uniform coverage instead of semantic rank.
+  if (selected.length < Math.max(1, limit) && ordered.length) {
+    const remaining = Math.max(1, limit) - selected.length;
+    const stride = Math.max(1, Math.ceil(ordered.length / remaining));
+    for (let i = 0; i < ordered.length && selected.length < Math.max(1, limit); i += stride) add(ordered[i]);
+    for (const asset of ordered) add(asset);
+  }
+  const candidates = selected.slice(0, Math.max(1, limit));
   for (const layer of event.layers || []) {
-    layer.candidates = candidates.map(({ asset, pathWeight, keywordWeight, lexicalScore }, position) => ({
+    layer.candidates = candidates.map((asset, position) => ({
       assetId: asset.id,
       score: 0,
-      reason: `模型候选 ${position + 1}；名称/相对路径与用户偏好仅用于候选覆盖（目录优先 ${pathWeight}，关键词优先 ${keywordWeight}，字面命中 ${lexicalScore}），最终由所选模型决定`
+      reason: `模型候选 ${position + 1}；仅通过输出模式、排除项和可用性硬约束；目录优先、关键词、名称与声学特征交由所选模型判断`
     }));
   }
   event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
   return event;
 }
+
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
   if (!event.direction && isTargetReactionEvent(event) && !/\bbody hit impact\b/.test(event.query)) {
