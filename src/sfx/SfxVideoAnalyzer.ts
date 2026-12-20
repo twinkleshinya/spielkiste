@@ -66,7 +66,15 @@ export class SfxVideoAnalyzer {
         if (!events.some(event => event.category === "ambience") && !isModelDriven((this.provider as VideoUnderstandingProvider & {model?:string}).model)) {
           events.push(EventSchema.parse({ id: randomUUID(), start: 0, end: duration, type: "environment_ambience", description: "全片环境氛围层：根据场景补充风、空间、地面和远景环境声", query: "ambience environment wind outdoor", category: "ambience", confidence: .45, source: "vision", candidates: [], requiresHumanReview: true }));
         }
-      } catch (e) { warnings.push(`视觉模型不可用，切换到镜头复核：${String(e).slice(0, 300)}`); events = []; }
+      } catch (e) {
+        const detail = String(e instanceof Error ? e.message : e).slice(0, 600);
+        // A selected model is the semantic authority. If its request fails, do
+        // not silently replace its answer with local shot boundaries or a
+        // first-candidate rule. The run remains retryable and the previous
+        // version is kept by SfxService.
+        if (this.provider) throw new Error(`视觉模型 ${((this.provider as VideoUnderstandingProvider & { model?: string }).model || this.provider.kind || "所选模型")} 请求失败，已停止自动分析；不会切换到本地镜头复核：${detail}`, { cause: e });
+        warnings.push(`视觉模型不可用：${detail}`); events = [];
+      }
     }
     if (mode === "scene") {
       warnings.push("当前仅检测镜头边界，尚未识别人物动作或声音语义；请填写事件描述和检索词，或启用本地视觉模型。镜头切换不代表必须添加音效。");
