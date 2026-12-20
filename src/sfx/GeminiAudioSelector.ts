@@ -17,7 +17,7 @@ import {AudioLibraryIndexer} from './AudioLibraryIndexer.js';
 
 export type AudioSample = { assetId: string; data: string; format: "wav"; segments: { start: number; end: number }[] };
 export type AudioDescription = { assetId: string; summary: string; tags: string[]; energy: number; hasMusic: boolean; hasSpeech: boolean };
-export type SelectionTask = { creativeBrief?:CreativeBrief; taskId: string; event: Pick<SoundEvent, "id" | "category" | "description" | "query" | "type" | "start" | "end" | "actor" | "phase" | "evidence" | "musicStage" | "intensity" | "distance" | "importance" | "contactOutcome" | "targetActor" | "contactEvidence" | "contactTime" | "sourceAttackEventId">; role: string; layerQuery: string; previousAssetId?: string; candidates: (AudioDescription & { fileName: string; relativePath?: string; duration?: number; pathPreference?: {path:string;weight:number}; keywordPreference?: NonNullable<AudioLibraryIndex["keywordPreferences"]>[number]; pitchSweep?: boolean; nameAdvice?: ReturnType<typeof assetNameAdvice>; continuityAdvice?: ReturnType<typeof chargeContinuityAdvice> })[] };
+export type SelectionTask = { creativeBrief?:CreativeBrief; taskId: string; event: Pick<SoundEvent, "id" | "category" | "description" | "query" | "type" | "start" | "end" | "actor" | "phase" | "evidence" | "musicStage" | "intensity" | "distance" | "importance" | "contactOutcome" | "targetActor" | "contactEvidence" | "contactTime" | "sourceAttackEventId">; role: string; layerQuery: string; previousAssetId?: string; candidates: (AudioDescription & { fileName: string; relativePath?: string; duration?: number; pathPreference?: {path:string;weight:number}; pathPreferences?: {path:string;weight:number}[]; keywordPreference?: NonNullable<AudioLibraryIndex["keywordPreferences"]>[number]; keywordPreferences?: NonNullable<AudioLibraryIndex["keywordPreferences"]>[number][]; pitchSweep?: boolean; nameAdvice?: ReturnType<typeof assetNameAdvice>; continuityAdvice?: ReturnType<typeof chargeContinuityAdvice> })[] };
 export type RecoveryTask = {taskId:string;query:string;description:string;reason:string};
 export type RecoveryAsset = {assetId:string;fileName:string;relativePath:string;acoustics?:AudioAsset['acoustics']};
 export type AudioSelectionModel = { model: string; reasoningEffort?: AiReasoningEffort; initialize?(): Promise<void>; describe(samples: AudioSample[], signal?: AbortSignal): Promise<unknown>; choose(tasks: SelectionTask[], signal?: AbortSignal,samples?:AudioSample[]): Promise<unknown>; discover?(tasks:RecoveryTask[],catalogue:RecoveryAsset[],signal?:AbortSignal):Promise<unknown> };
@@ -149,8 +149,21 @@ export class GeminiAudioSelector {
       const candidateRows = g.ids.filter(id => descriptions.has(id)).map(id => {
         const asset = assets.get(id)!;
         const pref = pathPreference(asset.path, index.libraryPreferences);
-        const prefIndex = pref ? (index.libraryPreferences || []).findIndex(item => item.path === pref.path) : -1;
-        return { ...descriptions.get(id)!, fileName: asset.fileName, relativePath: asset.relativePath.split(/[\\/]/).slice(-2).join('/').slice(0, 240), pathPreference: pref ? { path: prefIndex >= 0 ? `priority-${prefIndex + 1}` : "priority-directory", weight: pref.weight } : undefined, keywordPreference: keywordPreferenceResolver(index.keywordPreferences, event)(asset), duration: asset.duration, pitchSweep: asset.pitchSweep, nameAdvice: assetNameAdvice(event, g.layers[0]?.role || event.category, asset), continuityAdvice: chargeContinuityAdvice(event, layerQuery, descriptions.get(id)!.summary, descriptions.get(id)!.tags) };
+        const allPrefs = (index.libraryPreferences || []).flatMap((item, index) => {
+          const target = asset.path.replace(/\\/g, "/").toLowerCase();
+          const wanted = item.path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+          return wanted && (target === wanted || target.startsWith(`${wanted}/`))
+            ? [{ path: `priority-${index + 1}`, weight: item.weight }]
+            : [];
+        });
+        const keywordResolver = keywordPreferenceResolver(index.keywordPreferences, event);
+        const keyword = keywordResolver(asset);
+        const allKeywords = (index.keywordPreferences || []).filter(item => {
+          if (item.purpose === "reference" || item.weight <= 1) return false;
+          const name = `${asset.fileName} ${asset.relativePath} ${asset.path}`.normalize("NFKC").toLowerCase();
+          return name.includes(item.keyword.normalize("NFKC").toLowerCase());
+        });
+        return { ...descriptions.get(id)!, fileName: asset.fileName, relativePath: asset.relativePath.split(/[\/]/).slice(-2).join('/').slice(0, 240), pathPreference: pref ? { path: allPrefs[0]?.path || "priority-directory", weight: pref.weight } : undefined, pathPreferences: allPrefs, keywordPreference: keyword, keywordPreferences: allKeywords, duration: asset.duration, pitchSweep: asset.pitchSweep, nameAdvice: assetNameAdvice(event, g.layers[0]?.role || event.category, asset), continuityAdvice: chargeContinuityAdvice(event, layerQuery, descriptions.get(id)!.summary, descriptions.get(id)!.tags) };
       });
       return { creativeBrief: { audioOutputMode: index.audioOutputMode, descriptionConstraints: index.descriptionConstraints, videoDescription: index.videoDescription, soundRequirements: index.soundRequirements, style: index.style, referenceWorks: index.referenceWorks, libraryRootNames: index.libraryRootNames, libraryPreferences: index.libraryPreferences, keywordPreferences: index.keywordPreferences, excludedKeywords: index.excludedKeywords, excludedLibraryPaths: index.excludedLibraryPaths, libraryCount: index.libraryCount ?? index.assets.length, libraryPathCount: index.libraryPathCount ?? 1, excludedLibraryCount: index.excludedLibraryCount ?? index.excludedLibraryPaths?.length ?? 0, styleProfile: scopeProjectStyleProfile(index.styleProfile, { videoDescription: index.videoDescription, soundRequirements: index.soundRequirements, audioOutputMode: index.audioOutputMode, event }), styleCompatibility: compatibilityEvidence(index.styleCompatibility), referenceStyles: referenceStylesFor(event, index.referenceStyles)?.map(r => ({ ...r, profile: scopeProjectStyleProfile(r.profile, { videoDescription: index.videoDescription, soundRequirements: index.soundRequirements, audioOutputMode: index.audioOutputMode, event })! })) }, taskId: g.taskId, role: g.layers[0]?.role || event.category, layerQuery, previousAssetId, event: { id: event.id, start: event.start, end: g.events.at(-1)!.end, type: event.type, category: event.category, description: event.category === "music" ? g.events.map(e => `${e.musicStage || ""}: ${e.description}`).join("；").slice(0, 2000) : event.description, query: g.events.map(e => e.query).join("；").slice(0, 2000), actor: event.actor, phase: event.phase, evidence: event.evidence, musicStage: event.musicStage, intensity: event.intensity, distance: event.distance, importance: event.importance, contactOutcome: event.contactOutcome, targetActor: event.targetActor, contactEvidence: event.contactEvidence, contactTime: event.contactTime, sourceAttackEventId: event.sourceAttackEventId }, candidates: candidateRows };
     });
@@ -349,6 +362,7 @@ export class GeminiAudioSelector {
     return report;
   }
 }
+
 
 
 
