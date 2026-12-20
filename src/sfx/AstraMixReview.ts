@@ -37,7 +37,7 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
   const data=rows.map(({data},i)=>[i,...data]);
   for(let i=0;i<rows.length;i+=64){
     const end=Math.min(i+64,rows.length);
-    run.progress=`Astra 根据初混电平复核全片动作强弱 ${i+1}–${end}/${rows.length}`;
+    run.progress=`${run.workflow?.requestedModel || "所选模型"} 根据初混电平复核全片动作强弱 ${i+1}–${end}/${rows.length}`;
     const input=`${prompt} 只处理编号${i}至${end-1}。${JSON.stringify(data.slice(Math.max(0,i-8),end+8))}`;
     try{
       const {moves}=answer.parse(await ask(input,run.workflow?.reasoningEffort||'high',taskSignal(),'astra-mix'));
@@ -59,7 +59,7 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
       break;
     }
   }
-  if(stats.pending)run.warnings.push(`Astra 初混复核有 ${stats.pending} 层未完成，保留原编排电平，请试听。`);
+  if(stats.pending)run.warnings.push(`${run.workflow?.requestedModel || "所选模型"} 初混复核有 ${stats.pending} 层未完成，保留原编排电平，请试听。`);
   return stats;
 }
 
