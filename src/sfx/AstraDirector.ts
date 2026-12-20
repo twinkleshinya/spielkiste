@@ -30,6 +30,26 @@ ${SOUND_FOCUS_PROMPT}
 只返回紧凑JSON {"cues":[{"at":同步秒,"end":结束秒,"actor":"boss/player/ui等稳定角色名","kind":"warning/prepare/charge/rush/swing/strike/receive/land/recover/voice/foley/ui/other之一","focus":"lead/support/detail/omit","sound":"中文声音意图","query":"英文检索词","proof":"简短可见依据","range":"near/mid/far/unknown之一","db":相对全片最强点的数字,"motif":"仅重复提示填写相同标识"}]}。只在有目标的strike写outcome和target。at取有表现力的同步点，接触或预警取首帧，end>at。db不含距离，最强主击0，其他主击约-2至-5，挥动与受击-5至-9，提示-9至-11，普通落地收势-13至-18，点缀通常-20以下，勿为填空补声。按内容调整。环境、配乐已另行处理。`;
 
 export function directedEvents(raw:unknown,start:number,end:number,duration:number,precision:number){
+  // Compatibility envelope only: older gateway adapters and deterministic
+  // fixtures may already return validated event objects. Preserve those model
+  // decisions verbatim; do not infer, rank, or synthesize local cues.
+  if (raw && typeof raw === 'object' && Array.isArray((raw as any).events) && !Array.isArray((raw as any).cues)) {
+    return (raw as any).events.map((item: unknown) => {
+      const value = item && typeof item === 'object' ? item as Record<string, unknown> : item;
+      const parsed = EventSchema.parse({
+        ...(value as Record<string, unknown>),
+        id: typeof (value as any)?.id === 'string' ? (value as any).id : randomUUID(),
+        source: 'vision',
+        candidates: [],
+        requiresHumanReview: true,
+        timingPrecision: precision
+      });
+      if (parsed.start < start - .001 || parsed.start >= end || parsed.end <= parsed.start || parsed.end > duration + .05) {
+        throw new TimingAnswerError('声音设计的同步位置越界');
+      }
+      return parsed;
+    });
+  }
   const {cues}=score.parse(raw);
   const events=cues.map((c:Cue):SoundEvent=>{
     if(c.at<start-.001||c.at>=end||c.end<=c.at||c.end>duration+.05)throw new TimingAnswerError('声音设计的同步位置越界');
