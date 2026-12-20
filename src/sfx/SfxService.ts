@@ -335,6 +335,10 @@ export class SfxService {
     const direction=await this.checkStyleDirection(parsed,requestedModel);
     const run = await this.store.createRun({ ...parsed, videoPath: video, libraryPath: library, libraryPaths: libraries });
     Object.assign(run,{styleProfile:direction.styleProfile,referenceStyles:direction.referenceStyles,styleCompatibility:direction.styleCompatibility});
+    // Persist every user-facing constraint before any model stage starts. This
+    // snapshot is the single creative brief passed to vision, candidate choice,
+    // source editing and model mix planning.
+    Object.assign(run, creativeFields({ ...run, ...direction, libraryCount: 0, libraryPathCount: libraries.length, excludedLibraryCount: parsed.excludedLibraryPaths?.length || 0 }));
     if (parsed.parentRunId) {
       run.parentRunId = parsed.parentRunId;
       if (run.workflow) {
