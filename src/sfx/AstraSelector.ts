@@ -83,7 +83,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     try{parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n本批候选：'+JSON.stringify(payload),effort,options.signal));}
     catch(error){
       if(recovery(error)){await prepareRecovery(error,0,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
-      for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='fallback';item.decision.reason += '；工具不使用本地候选替代';report.fallbackLayers++;}
+      for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='fallback';item.decision.reason += '；工具仅保留人工试听备选，不使用本地候选替代';item.layer.alternatives=structuredClone(item.layer.candidates);item.layer.candidates=[];report.fallbackLayers++;}
       report.warnings.push(`${model} 选材未完成 ${batch.length} 层；已保留缺口，没有使用本地候选替代。`);
       break;
     }
