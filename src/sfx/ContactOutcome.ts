@@ -39,7 +39,7 @@ export function isUncertainContact(event: SoundEvent): boolean {
 
 /** Keep obvious swing-only files for audition; an actual audio decision can override the name. */
 export function isUnverifiedSwingForTarget(event: SoundEvent, asset: AudioAsset, reason: string): boolean {
-  if (!isTargetReactionEvent(event) || /Gemini 音频片段[＋+]画面判断/.test(reason)) return false;
+  if (!isTargetReactionEvent(event) || /(?:Gemini|gpt-6\.3-astra).*音频片段[＋+]画面判断/i.test(reason)) return false;
   const name = asset.fileName.replace(/([a-z])([A-Z])/g, "$1_$2");
   return /(?:whoosh|swish|swing|挥舞|破空)/i.test(name) && !/(?:impact|hit|hurt|damage|pain|thud|接触|受击|命中|撞击)/i.test(name);
 }
