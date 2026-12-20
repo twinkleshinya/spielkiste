@@ -155,15 +155,25 @@ export class GeminiAudioSelector {
     // local rule candidate into audio while the selected model is incomplete.
     const blockedByDescription = new Set<string>();
     for (const group of groups) {
-      if (!group.ids.length || !group.ids.some(id => descriptionFailures.has(id))) continue;
-      blockedByDescription.add(group.taskId);
-      for (const event of group.events) event.requiresHumanReview = true;
+      // A decode/description failure belongs to the individual recording. It
+      // must not erase other valid candidates from the same event.
+      const failedIds = new Set(group.ids.filter(id => descriptionFailures.has(id)));
+      if (!failedIds.size) continue;
       for (const layer of group.layers) {
-        layer.alternatives = uniqueCandidates(layer.alternatives || layer.candidates, SFX_WORKFLOW.candidates.alternatives);
-        layer.candidates = [];
+        layer.candidates = layer.candidates.filter(candidate => !failedIds.has(candidate.assetId));
       }
-      report.fallbackLayers += group.layers.length;
-      report.decisions.push({taskId: group.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: 'fallback', reason: `${this.model.model} 未完成该层候选音频分析；工具仅保留人工试听备选并停止贴片，不使用本地规则替代`});
+      group.ids = group.ids.filter(id => !failedIds.has(id));
+      report.warnings.push(`${this.model.model} 有 ${failedIds.size} 份候选无法完成音频分析；已剔除失败文件，保留同层其余候选继续交给模型。`);
+      if (!group.ids.some(id => descriptions.has(id))) {
+        blockedByDescription.add(group.taskId);
+        for (const event of group.events) event.requiresHumanReview = true;
+        for (const layer of group.layers) {
+          layer.alternatives = uniqueCandidates(layer.alternatives || layer.candidates, SFX_WORKFLOW.candidates.alternatives);
+          layer.candidates = [];
+        }
+        report.fallbackLayers += group.layers.length;
+        report.decisions.push({taskId: group.taskId, eventIds: group.events.map(e => e.id), assetId: null, basis: 'fallback', reason: `${this.model.model} 未完成该层候选音频分析；同层没有剩余可用候选，工具仅保留人工试听备选并停止贴片，不使用本地规则替代`});
+      }
     }
     for (let i = 0; i < tasks.length; i += 8) {
       options.signal?.throwIfAborted();
