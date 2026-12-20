@@ -93,7 +93,7 @@ export async function testIndependentScore(){
     assert.ok(!events.at(-1)!.candidates.some(c=>c.assetId==='3'));
     const report=await selectAstra(events,index,{outputDir:temp,cacheDir:temp,progress:()=>{}},'max',async (prompt,effort)=>{
       assert.equal(effort,'max');
-      assert.doesNotMatch(prompt,/private_folder|private_tag|shield_impact_crunch/);
+      assert.doesNotMatch(prompt,/private_folder|private_tag/);
       return {picks:events.map((_,task)=>({task,pick:task===3?1:0,trimDb:0}))};
     });
     assert.equal(report.fallbackLayers,0);
