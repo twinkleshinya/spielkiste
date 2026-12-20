@@ -8,7 +8,6 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { writeJson } from "./SfxRunStore.js";
-import { diverseCandidates } from "./CandidateDiversity.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import {keywordPreferenceResolver,pathPreference,referenceStylesFor} from "./LibraryPreferences.js";
 import { chargeContinuityAdvice } from "./SoundIntentReview.js";
@@ -113,7 +112,7 @@ export class GeminiAudioSelector {
           if (matching.length === 1) { descriptions.set(sample.assetId, matching[0]); await writeJson(keys.get(sample.assetId)!, matching[0]); }
           else report.warnings.push(`候选 ${assets.get(sample.assetId)!.fileName} 缺少有效音频分析。`);
         }
-      } catch { options.signal?.throwIfAborted();report.warnings.push(`Gemini 第 ${Math.floor(i/3)+1} 批音频分析未完成，其余批次继续处理；${requiresProjectAudioReview(index)?'本批未听取的候选仅供人工试听，不自动选用。':'本批未听取的有效候选仅保留规则匹配，需复核。'}`); }
+      } catch { options.signal?.throwIfAborted();report.warnings.push(`${this.model.model} 第 ${Math.floor(i/3)+1} 批音频分析未完成，其余批次继续处理；本批未听取的候选保留缺口，需重试或人工试听。`); }
     }
     report.audio = [...descriptions.values()]; report.analyzedAssets = descriptions.size;
     for(const group of groups) {
@@ -157,7 +156,7 @@ export class GeminiAudioSelector {
           }
           choices = choicesSchema.parse(await this.model.choose(batch, options.signal,audio)).choices;
         }
-        catch { options.signal?.throwIfAborted(); report.warnings.push(requiresProjectAudioReview(index)?"Gemini 项目风格选材决策失败，本批候选仅供人工试听，未确认声音保留缺口。":"Gemini 选材决策失败，本批候选保留文件名规则。" ); }
+        catch { options.signal?.throwIfAborted(); report.warnings.push(requiresProjectAudioReview(index)?`${this.model.model} 项目风格选材决策失败，本批候选仅供人工试听，未确认声音保留缺口。`:`${this.model.model} 选材决策失败，本批候选保留缺口，不使用本地规则替代。` ); }
       }
       for (const task of tasks.slice(i, i + 8)) {
         const group = groups.find(g => g.taskId === task.taskId)!;
@@ -187,7 +186,7 @@ export class GeminiAudioSelector {
           continue;
         }
         const preferred=choice.assetId?pathPreference(assets.get(choice.assetId)!.path,index.libraryPreferences):undefined;
-        const reason = `Gemini 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}：${preferred.path}（相关性优先）`:""}`;
+        const reason = `${this.model.model} 音频片段＋画面判断：${choice.reason}${preferred?`；路径优先 ×${preferred.weight}（相关性优先）`:""}`;
         for (const layer of group.layers) {
           if (choice.assetId === null) layer.candidates = [];
           else layer.candidates = [{ assetId: choice.assetId, score: choice.confidence * 100, reason }, ...(strictDescription||requiresProjectAudioReview(index)?[]:layer.candidates.filter(c => c.assetId !== choice.assetId))];
@@ -198,7 +197,7 @@ export class GeminiAudioSelector {
     }
     // The selected model owns cross-layer deduplication and the final winner.
     // Local code only keeps usable IDs and never turns a missing model decision
-    // into a filename-rule selection.
+    // into a local-rule selection.
     for (const event of unlocked) if (event.layers) event.candidates = event.layers.flatMap(l => l.candidates).slice(0, 8);
     for(const group of groups)for(const layer of group.layers) {
       const selectedId=layer.candidates[0]?.assetId,description=selectedId?descriptions.get(selectedId):undefined;
