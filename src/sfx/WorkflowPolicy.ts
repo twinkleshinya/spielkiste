@@ -45,7 +45,11 @@ export const WORKFLOW_STAGES = [
 ] as const;
 
 export function workflowSnapshot(presetId:"reference-v6"|"custom",options:{analysisMode:string;selectionScope:string;musicEnabled:boolean;aiSelection:boolean;autoMix:boolean;originalGainDb:number;audioOutputMode?:"all"|"sfx"|"music"}) {
-  return {presetId,version:SFX_WORKFLOW.version,name:presetId==="reference-v6"?SFX_WORKFLOW.name:"自定义流程",requestedModel:process.env.SFX_CCSWITCH_MODEL?.trim()||SFX_WORKFLOW.model,
+  // Scene/manual/Ollama workflows do not send requests through the selected
+  // gateway model. Keep their snapshot explicitly legacy so model authority
+  // guards cannot turn a manual timeline into a failed gateway run.
+  const requestedModel = options.analysisMode === "auto" ? (process.env.SFX_CCSWITCH_MODEL?.trim()||SFX_WORKFLOW.model) : "legacy-fixture";
+  return {presetId,version:SFX_WORKFLOW.version,name:presetId==="reference-v6"?SFX_WORKFLOW.name:"自定义流程",requestedModel,
     operation:"create" as "create"|"reselect"|"automix"|"edit"|"reidentify"|"augment"|"reanalyze",timing:"fresh" as "fresh"|"reused",selection:"fresh" as "fresh"|"reused",source:"fresh" as "fresh"|"reused",referenceRunId:SFX_WORKFLOW.referenceRunId,
     config:structuredClone(SFX_WORKFLOW),options:{...options,audioOutputMode:options.audioOutputMode||"all"}};
 }
