@@ -13,10 +13,10 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   const modelDriven=isModelDriven(model.model);
   const localOnly=projectProcessingPolicy(run).localAudio;
   if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
-  // Astra mode does not upload local audio. Keep the model-selected source interval
+  // Model-driven mode does not upload local audio. Keep the model-selected source interval
   // and report an explicit manual-review gap instead of falling back to local semantics.
   if (astra && !localOnly) {
-    const report={model:model.model,status:"skipped",decisions:[],warnings:["Astra 模式未上传本地音频；源音频区间沿用模型贴片方案，需人工试听确认。"]};
+    const report={model:model.model,status:"skipped",decisions:[],warnings:[`${model.model} 模式未上传本地音频；源音频区间沿用模型贴片方案，需人工试听确认。`]};
     run.sourceReview={model:report.model,status:"skipped",reviewed:0};
     await writeJson(path.join(outputDir,'source-edit-report.json'),report);
     return report;
@@ -56,7 +56,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   }
   const schema=z.object({edits:z.array(z.object({placementId:z.string(),assetId:z.string(),sourceStart:z.number().finite(),bodyEnd:z.number().finite(),releaseEnd:z.number().finite(),reason:z.string().min(1).max(2000),confidence:z.number().min(0).max(1)})).max(24)});
   let decisions:z.infer<typeof schema>["edits"]=[];
-  if(tasks.length)try{decisions=schema.parse(await model.editSources(tasks,[...samples.values()],signal)).edits;}catch(error){signal?.throwIfAborted();if(astra)throw new Error("Astra 未返回有效源音频剪辑决定，已停止贴片生成；原版本保持不变。",{cause:error});report.warnings.push("Gemini 源音频剪辑复核失败，已保留有界剪辑和短淡入淡出；不能视为模型已确认。");}
+  if(tasks.length)try{decisions=schema.parse(await model.editSources(tasks,[...samples.values()],signal)).edits;}catch(error){signal?.throwIfAborted();if(modelDriven)throw new Error(`${model.model} 未返回有效源音频剪辑决定，已停止贴片生成；原版本保持不变。`,{cause:error});report.warnings.push(`${model.model} 源音频剪辑复核失败，已保留有界剪辑和短淡入淡出；不能视为模型已确认。`);}
   for(const p of wanted) {
     const e=events.get(p.eventId)!,a=assets.get(p.assetId)!, matches=decisions.filter(d=>d.placementId===p.id), d=matches.length===1?matches[0]:undefined;
     const action=e.end-p.start, sample=samples.get(a.id),contact=e.category==='impact'&&e.phase==='contact';

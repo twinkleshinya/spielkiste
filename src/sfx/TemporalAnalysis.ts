@@ -474,7 +474,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     await writeJson(path.join(outputDir,'description-review.json'),descriptionReview);
   }
   const beforeAuthority = events;
-  const authorityReport = { modelAuthoritative: Boolean(adaptive), localSemanticEdits: false, note: adaptive ? "Astra 返回的事件清单原样保留；本地只做 schema、时间、关联和输出模式校验。" : "旧流程保留本地规则兼容。" };
+  const authorityReport = { modelAuthoritative: Boolean(adaptive), localSemanticEdits: false, note: adaptive ? `${director.model || "所选模型"} 返回的事件清单原样保留；本地只做 schema、时间、关联和输出模式校验。` : "旧流程保留本地规则兼容。" };
   // Astra is the sole semantic director. Do not prune, merge, focus, or consolidate its events locally.
   const directorFocus = adaptive ? { events, merged: 0, omitted: [], combined: [] } : applyDirectorFocus(events);
   if (!adaptive) events = directorFocus.events;
