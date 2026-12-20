@@ -214,7 +214,7 @@ export async function testRefinedHitTimeControlsReceivingSound() {
   const root = await fs.mkdtemp(path.join(process.cwd(), ".output", "contact-test-"));
   try {
     let promptSeen = false;
-    const director = { model: "gemini-fixture", analyzeFrames: async (_frames: unknown[], prompt: string) => {
+    const director = { model: "legacy-fixture", analyzeFrames: async (_frames: unknown[], prompt: string) => {
       if (prompt.includes("先理解完整视频")) return { context: "挥剑攻击巨兽", events: [] };
       if (prompt.includes("逐帧复核")) {
         promptSeen = true;
@@ -238,7 +238,7 @@ export async function testRefinedHitTimeControlsReceivingSound() {
 export async function testContactReviewCanDisproveCoarseHit() {
   const root = await fs.mkdtemp(path.join(process.cwd(), ".output", "contact-miss-test-"));
   try {
-    const director = { model: "gemini-fixture", analyzeFrames: async (_frames: unknown[], prompt: string) => {
+    const director = { model: "legacy-fixture", analyzeFrames: async (_frames: unknown[], prompt: string) => {
       if (prompt.includes("先理解完整视频")) return { context: "挥刀未命中", events: [] };
       if (prompt.includes("逐帧复核")) return { visible: false, contactOutcome: "miss", evidence: "刀刃从目标身侧划过，无接触也无受击反应" };
       if (prompt.includes("完整场景")) return { events: [attack({ start: 1.7, contactOutcome: "hit", targetActor: "boss", contactTime: 1.7, contactEvidence: "初判接触" })] };
@@ -258,7 +258,7 @@ export async function testContactReviewCanDisproveCoarseHit() {
 export async function testSwingOutcomeIsReviewedWhenInitiallyMissing() {
   const root = await fs.mkdtemp(path.join(process.cwd(), ".output", "contact-gap-test-"));
   try {
-    const director = { model: "gemini-fixture", analyzeFrames: async (_frames: unknown[], prompt: string) => {
+    const director = { model: "legacy-fixture", analyzeFrames: async (_frames: unknown[], prompt: string) => {
       if (prompt.includes("先理解完整视频")) return { context: "挥剑击中", events: [] };
       if (prompt.includes("逐帧复核")) return { visible: true, start: 1.7, end: 1.9, contactOutcome: "hit", targetActor: "boss", evidence: "武器命中身体，Boss后仰" };
       if (prompt.includes("完整场景")) return { events: [attack({ type: "sword_swing", category: "whoosh", phase: "motion" })] };
@@ -355,4 +355,5 @@ export function testDisprovedAttackCannotLeaveUnlinkedReceivingSound() {
   assert.equal(normalizeContactEvents([miss,reaction],4).some(isTargetReactionEvent),false,
     'an unlinked coarse receiving event must not survive its attack being disproved');
 }
+
 
