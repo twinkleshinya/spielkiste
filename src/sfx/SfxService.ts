@@ -434,6 +434,7 @@ export class SfxService {
         index.warnings.push(...musicIndex.warnings);
       }
       if (!index.assets.some(a => a.usable)) run.warnings.push("素材库没有可用音效，可先编辑事件，再补充素材重新分析。");
+      Object.assign(run,{libraryCount:index.assets.length});
       Object.assign(index,creativeFields(run));
       // Many individually bounded model calls can legitimately take over 30
       // minutes. Providers and media tools enforce their own request deadlines.

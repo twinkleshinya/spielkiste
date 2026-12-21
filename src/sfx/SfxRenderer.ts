@@ -131,11 +131,12 @@ export class SfxRenderer {
       const preserveModelSource = run.workflow?.operation === 'automix' && run.workflow?.source === 'reused';
       for (const p of run.placements) {
         const item = byId.get(p.id);
-        if (!item) { if (p.enabled && !p.locked) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案缺少贴片 ${p.id}，已停止渲染。`); continue; }
+        if (!item) { if (!options.preserveSavedMix && !options.preservePlacementIds?.has(p.id) && p.enabled && !p.locked) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案缺少贴片 ${p.id}，已停止渲染。`); continue; }
+        if(options.preserveSavedMix||p.locked||options.preservePlacementIds?.has(p.id))continue;
         p.enabled = item.enabled; p.gainDb = item.gainDb;
         if (!preserveModelSource) { p.fadeIn = item.fadeIn; p.fadeOut = item.fadeOut; }
       }
-      if (byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
+      if (!options.preserveSavedMix && !options.preservePlacementIds && byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
       run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
       }
     }
@@ -227,16 +228,17 @@ export class SfxRenderer {
       let master = "alimiter=limit=0.95:level=0:latency=1";
       const targetTp=run.mixReport?.truePeakDb??SFX_WORKFLOW.mix.truePeakDb;
       const loudness=`I=${run.mixReport?.targetLufs??SFX_WORKFLOW.mix.targetLufs}:TP=${targetTp}:LRA=${SFX_WORKFLOW.mix.loudnessRange}`;
-      if (planned) {
+      const modelMaster=astraAuthority && !!run.modelMixPlan && !!run.mixReport;
+      if (planned || modelMaster) {
         const measured = await runFfmpeg(["-hide_banner", "-i", raw, "-af", `loudnorm=${loudness}:print_format=json`, "-f", "null", "-"], { });
         const match = measured.stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
         const levels = match ? JSON.parse(match[0]) as Record<string, string> : undefined;
         const finite = levels && ["input_i", "input_tp", "input_lra", "input_thresh", "target_offset"].every(k => Number.isFinite(Number(levels[k])));
         if (finite && levels) {
-          if(run.workflow?.options.audioWorkflow||verify||planned.report.perspective.knownClips>0) {
+          if(modelMaster||run.workflow?.options.audioWorkflow||verify||planned?.report.perspective.knownClips) {
             // Fixed gain retains the near/far hierarchy and avoids loudnorm's dynamic fallback.
-            const ceiling=run.workflow?.options.audioWorkflow ? Math.min(targetTp,20*Math.log10(SFX_WORKFLOW.mix.limiter)-.15) : targetTp;
-            const gainDb=round(Math.min(planned.report.targetLufs-Number(levels.input_i),ceiling-Number(levels.input_tp)));
+            const ceiling=run.workflow?.options.audioWorkflow || modelMaster ? Math.min(targetTp,20*Math.log10(SFX_WORKFLOW.mix.limiter)-.15) : targetTp;
+            const gainDb=round(Math.min((run.mixReport?.targetLufs??SFX_WORKFLOW.mix.targetLufs)-Number(levels.input_i),ceiling-Number(levels.input_tp)));
             master=`volume=${gainDb}dB,alimiter=limit=${SFX_WORKFLOW.mix.limiter}:level=0:latency=1`;
             if(run.mixReport)run.mixReport.mastering="linear-distance-headroom";
           } else {
@@ -246,7 +248,7 @@ export class SfxRenderer {
         }else if(run.mixReport)run.mixReport.mastering="peak-only";
       }
       await runFfmpeg( ["-hide_banner", "-loglevel", "error", "-y", "-i", raw, "-af", master, "-t", String(run.duration), "-ar", rate, "-ac", channels, "-c:a", output.audioCodec, tempAudio], { });
-      if (run.mixReport && planned) {
+      if (run.mixReport && (planned || modelMaster)) {
         const measured = await runFfmpeg(["-hide_banner", "-i", tempAudio, "-af", `loudnorm=${loudness}:print_format=json`, "-f", "null", "-"], { });
         const match = measured.stderr.match(/\{\s*"input_i"[\s\S]*?\}/);
         const levels = match ? JSON.parse(match[0]) as Record<string, string> : {};

@@ -23,7 +23,7 @@ export async function requestModelPlan(prompt:string,model:string,effort:AiReaso
   if(config.bearer&&config.bearer!=="PROXY_MANAGED")headers.authorization=`Bearer ${config.bearer}`;
   const responses=config.wireApi==='responses';
   const payload={model,temperature:.1,...(responses?{stream:true,input:[{role:"user",content:prompt}],reasoning:{effort}}:{messages:[{role:"user",content:prompt}],reasoning_effort:effort})};
-  const {response,body}=await withOutboundData("anonymous-features",()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:"POST",headers,signal,body:JSON.stringify(payload)},phase,model,true));
+  const {response,body}=await withOutboundData(phase==='anonymous-selection'?'library-metadata':'anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:"POST",headers,signal,body:JSON.stringify(payload)},phase,model,true));
   if(!response.ok)throw modelGatewayError(phase==='model-mix'?`${model} 混音`:`${model} 选材`,body,response.status, response.headers);
   return parseModelObject(modelAnswerText(body));
 }
@@ -61,7 +61,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       const matchedKeywords=keywordPreferencesFor(event, brief.keywordPreferences || [])
         .filter(preference => `${a.fileName} ${a.relativePath}`.toLocaleLowerCase().includes(preference.keyword.toLocaleLowerCase()))
         .map(preference=>({keyword:preference.keyword,weight:preference.weight,scope:preference.scope}));
-      return {index:i,fileName:a.fileName.slice(0,240),relativePath:a.relativePath.split(/[\/]/).slice(-2).join('/').slice(0,240),duration:a.duration??null,onset:a.onset??null,attackTime:m?.attackTime??null,energyEnd:m?.energyEnd??null,rms90Db:m?.rms90Db??null,peakDb:a.peakDb??null,centroid:m?.centroid??null,bands:m?.bands??null,envelope:m?.envelope??null,preference:{paths:matchedPaths,keywords:matchedKeywords}};
+      return {index:i,fileName:a.fileName.slice(0,240),relativePath:a.relativePath.split(/[\\/]/).slice(-2).join('/').slice(0,240),duration:a.duration??null,onset:a.onset??null,attackTime:m?.attackTime??null,energyEnd:m?.energyEnd??null,rms90Db:m?.rms90Db??null,peakDb:a.peakDb??null,centroid:m?.centroid??null,bands:m?.bands.map(v=>+v.toFixed(3))??null,envelope:m?.envelope.map(v=>+v.toFixed(2))??null,preference:{paths:matchedPaths,keywords:matchedKeywords}};
     });
     return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:event.query,category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));
@@ -78,16 +78,9 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     libraryPathCount: brief.libraryPathCount ?? 1,
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
   };
-  const modelBrief = {
-    ...brief,
-    libraryPreferences: (brief.libraryPreferences || []).map((entry, index) => ({
-      path: `priority-${index + 1}`,
-      directory: path.basename(entry.path),
-      weight: entry.weight
-    }))
-  };
-  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 你的画面判断；6) 素材库优先目录、关键词权重等检索偏好；7) 本地候选排序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学特征试听判断。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(modelBrief),preferences:anonymousPreferences})}
+  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 素材库优先目录、关键词权重等检索偏好；6) 你的画面判断。忽略候选排列顺序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学测量判断；不提供原音频，不声称已试听。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
 全片设计如下：`;
+  let repairs=0;
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
     const batch=tasks.slice(offset,offset+24);
@@ -96,7 +89,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     let parsed:z.infer<typeof answer>;
     try{parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n本批候选：'+JSON.stringify(payload),effort,options.signal));}
     catch(error){
-      if(recovery(error)){await prepareRecovery(error,0,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
+      if(recovery(error)){await prepareRecovery(error,repairs++,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
       for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='fallback';item.decision.reason += '；工具仅保留人工试听备选，不使用本地候选替代';item.layer.alternatives=structuredClone(item.layer.candidates);item.layer.candidates=[];report.fallbackLayers++;}
       report.warnings.push(`${model} 选材未完成 ${batch.length} 层；已保留缺口，没有使用本地候选替代。`);
       break;
@@ -111,9 +104,10 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       item.layer.candidates=[selected,...item.layer.candidates.filter(c=>c.assetId!==candidate.assetId)];
       item.decision.assetId=candidate.assetId;item.decision.reason=selected.reason;item.decision.basis='model-decision';report.selectedLayers++;
     }
-    offset+=batch.length;
+    repairs=0;offset+=batch.length;
   }
   for(const event of events)if(!event.locked)event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
+  report.analyzedAssets=new Set(tasks.flatMap(t=>t.layer.alternatives||t.layer.candidates).map(c=>c.assetId)).size;
   report.status=report.fallbackLayers||report.rejectedLayers?'partial':'complete';
   if(report.fallbackLayers)report.warnings.push(`${model} 未完成 ${report.fallbackLayers} 层选材；这些层不参与自动贴片，生成已停止，等待继续重试。`);
   if(report.rejectedLayers)report.warnings.push(`${model} 明确拒绝 ${report.rejectedLayers} 层候选；这些层保留缺口，不使用本地规则替代。`);
