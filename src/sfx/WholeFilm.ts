@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import path from 'node:path';
-import { type Scene, type SoundEvent } from './models.js';
+import { type Scene } from './models.js';
 import { type FrameDirector, type AnalysisOptions } from './TemporalAnalysis.js';
 import { creativeContext, DescriptionConstraintsSchema, type DescriptionReview } from './CreativeBrief.js';
 import { directedEvents } from './AstraDirector.js';
