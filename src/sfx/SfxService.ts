@@ -1198,16 +1198,9 @@ export class SfxService {
             run.progress = `${run.workflow?.requestedModel} 正在${input.reviewSource ? "复核" : "执行"}现有贴片的全片混音方案`;
             run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
           }
-          if (!run.modelMixPlan && !input.reviewSource) {
-            // Legacy runs may predate modelMixPlan. Preserve their selected source
-            // ranges and use the compatibility mixer only for this explicit remix.
-            const mixed = planAutoMix(run, { preserveSourceEdits: true });
-            run.placements = mixed.placements; run.mixReport = mixed.report;
-            run.warnings.push("旧版本缺少模型混音方案；本次仅保留源区间并执行兼容响度调整。需要重新判断点位、选材或源区间时，请重新分析。");
-          } else {
-            if (!run.modelMixPlan) throw new SfxError(`${run.workflow?.requestedModel || "所选模型"} 缺少已保存的混音方案；不会使用本地混音规则替代。`);
-            applyAstraExecutionPlan(run, run.modelMixPlan, undefined, { preserveSource: !input.reviewSource });
-          }        }
+          if (!run.modelMixPlan) throw new SfxError(`${run.workflow?.requestedModel || "所选模型"} 缺少已保存的混音方案；不会使用本地混音规则替代。请点击继续重试模型混音。`, 409);
+          applyAstraExecutionPlan(run, run.modelMixPlan, undefined, { preserveSource: !input.reviewSource });
+        }
         await writeJson(path.join(this.store.directory(run.id), "name-stage-review.json"), { sourceRunId: id, policy: "advisory", repairs: [], advisories });
         if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:false,videoSource:source.render?.video}));
         else if (!isModelDriven(run.workflow?.requestedModel)) { const mixed = planAutoMix(run,{preserveSourceEdits:!input.reviewSource}); run.placements = mixed.placements; run.mixReport = mixed.report; }
