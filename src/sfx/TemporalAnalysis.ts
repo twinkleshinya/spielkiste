@@ -167,14 +167,14 @@ export function parseEvents(value: unknown, duration: number, precision: number)
 /** Uses the same workflow for every video; no video-specific cue times or asset IDs. */
 export async function analyzeTemporal(video: string, duration: number, outputDir: string, media: MediaSource, director: FrameDirector, options: AnalysisOptions = {}) {
   let brief=creativeContext(options);
+  if (isModelDriven(director.model)) brief = `${MODEL_SOUND_DESIGN_CONTRACT}\n${brief}`;
   const originalDirector=director;
   const signal = options.signal, progress = (message:string) => options.progress?.(message.replace(/^AI /, `${director.model || "AI"} `));
   if (!media.sampleFrames) throw new Error("当前媒体工具不支持密集时间帧");
   const warnings: string[] = [];
   let categoryRepairs=0;
-  const modelContract = isModelDriven(originalDirector.model) ? `\n${MODEL_SOUND_DESIGN_CONTRACT}` : '';
   director={model:originalDirector.model,analyzeFrames:async(scenes,prompt,signal)=>{
-    const original=await originalDirector.analyzeFrames(scenes,prompt+modelContract+'\n'+categoryContract+'\n'+CONTACT_ANALYSIS_PROMPT+brief,signal);
+    const original=await originalDirector.analyzeFrames(scenes,prompt+'\n'+categoryContract+'\n'+CONTACT_ANALYSIS_PROMPT+brief,signal);
     signal?.throwIfAborted();
     const envelope=z.object({events:z.array(z.unknown()).max(160)}).passthrough().safeParse(original);
     if(!envelope.success)return original;
@@ -188,7 +188,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     progress(`AI 事件分类格式校正：${invalid.length} 个分类（保留动作与时间）`);
     try{
       signal?.throwIfAborted();
-      record.response=await originalDirector.analyzeFrames(scenes,`${MODEL_SOUND_DESIGN_CONTRACT}\n事件分类格式校正。已有画面分析中的以下category不符合工具格式。${categoryContract}
+      record.response=await originalDirector.analyzeFrames(scenes,`事件分类格式校正。已有画面分析中的以下category不符合工具格式。${categoryContract}
 只根据同一组画面及已有事件的声音意图校正category，不得修改原动作、时间、角色、阶段、主次、距离或命中证据，不重做点位分析，不新增或删除事件。UI反馈用other并保留type与actor；脚步/衣物细节通常foley，武器挥动通常whoosh，只有真实接触才impact，施法/发声等可用other，环境/音乐必须保留其对应类别。不要为通过校验把所有内容归other。
 只返回JSON {"categoryCorrections":[{"eventIndex":0,"category":"foley"}]}。每个待校正eventIndex必须有且只有一条，不返回其他字段或原events。
 待校正事件JSON：${JSON.stringify(invalid)}${brief}`,signal);
