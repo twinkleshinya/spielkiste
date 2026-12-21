@@ -17,6 +17,7 @@ import { isModelDriven, SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { trustedDistance } from "./MixPerspective.js";
 import { CONTACT_ANALYSIS_PROMPT, hitTime, isAttackEvent, isTargetReactionEvent, normalizeContactEvents } from "./ContactOutcome.js";
 import { SOUND_FOCUS_PROMPT, consolidateIncidentalDebris, applyDirectorFocus } from './SoundFocus.js';
+import { MODEL_SOUND_DESIGN_CONTRACT } from './ModelSoundDesign.js';
 
 export interface FrameDirector {
   readonly model?:string;
@@ -166,6 +167,7 @@ export function parseEvents(value: unknown, duration: number, precision: number)
 /** Uses the same workflow for every video; no video-specific cue times or asset IDs. */
 export async function analyzeTemporal(video: string, duration: number, outputDir: string, media: MediaSource, director: FrameDirector, options: AnalysisOptions = {}) {
   let brief=creativeContext(options);
+  if (isModelDriven(director.model)) brief = `${MODEL_SOUND_DESIGN_CONTRACT}\n${brief}`;
   const originalDirector=director;
   const signal = options.signal, progress = (message:string) => options.progress?.(message.replace(/^AI /, `${director.model || "AI"} `));
   if (!media.sampleFrames) throw new Error("当前媒体工具不支持密集时间帧");
