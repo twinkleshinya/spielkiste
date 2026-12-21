@@ -1,3 +1,5 @@
+import {analyzeWholeFilm} from './WholeFilm.js';
+import {isAstra} from './WorkflowPolicy.js';
 import {compareStrikes} from './SequenceComparison.js';
 import {strikeQuestion,strikeView,applyStrike,readStrike} from './StrikeReview.js';
 import {refineWarnings} from './WarningTiming.js';
@@ -209,6 +211,9 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, adaptive?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
+  if (adaptive && dense && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && frames.length<=600) {
+    return analyzeWholeFilm(frames,duration,outputDir,originalDirector,options,adaptive);
+  }
   // Astra remains the semantic authority for every output mode, including music-only runs.
   // The output-mode filter is applied after the model score; it must not switch back to legacy local analysis.
   const independent=Boolean(adaptive);

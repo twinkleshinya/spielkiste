@@ -45,7 +45,7 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
  * gateway. That endpoint streams choices[].delta.content, while Responses
  * streams response.completed. Normalize both formats to one response shape.
  */
-async function readReply(response:Response,activity:()=>void){
+async function readReply(response:Response){
   if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))return response.json().catch(()=>undefined);
   if(!response.body)throw new ModelAnswerError('网关返回空数据流');
   const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -66,7 +66,6 @@ async function readReply(response:Response,activity:()=>void){
         const text=part.split(/\r?\n/).filter(line=>line.startsWith('data:')).map(line=>line.slice(5).trimStart()).join('\n');
         if(!text||text==='[DONE]')continue;
         let event;try{event=JSON.parse(text);}catch{throw new ModelAnswerError('网关返回不完整的事件');}
-        if(event.type!=='ping')activity();
         if(Array.isArray(event.choices)){
           chatStream=true;
           chatId ||= typeof event.id==='string'?event.id:undefined;
@@ -103,22 +102,11 @@ async function readReply(response:Response,activity:()=>void){
     if (effort.success) entry.reasoningEffort = effort.data;
   } catch { /* Usage recording must never prevent a model request. */ }
   try {
-    // A silent connection can stay established after an upstream failure. Only
-    // restart that exchange. Progress events reset the inactivity interval.
-    const idle=new AbortController();
-    const timer=adaptive?setTimeout(()=>idle.abort(new ModelAnswerError('模型连接长时间没有返回进度')),8*60_000):undefined;
-    let response:Response,body:any;
-    try{
-      response=await generationFetch(url,adaptive?{...init,signal:init.signal?AbortSignal.any([init.signal,idle.signal]):idle.signal}:init);
-      entry.status=response.status;
-      timer?.refresh();
-      body=await readReply(response,()=>timer?.refresh());
-      idle.signal.throwIfAborted();
-    }catch(error){
-      taskSignal(init.signal||undefined)?.throwIfAborted();
-      if(idle.signal.aborted){entry.errorCode='upstream_idle';throw idle.signal.reason;}
-      throw error;
-    }finally{clearTimeout(timer);}
+    // Long Max requests can remain silent until their first answer token. The
+    // task signal and transport errors, not elapsed reasoning time, end a call.
+    const response=await generationFetch(url,init);
+    entry.status=response.status;
+    const body=await readReply(response);
     if(!response.ok)entry.errorCode=gatewayErrorInfo(body,response.status).code;
     entry.requestId = response.headers.get("x-request-id") || response.headers.get("request-id") || (typeof body?.id === "string" ? body.id : undefined);
     if (typeof body?.model === "string") entry.returnedModel = body.model;
