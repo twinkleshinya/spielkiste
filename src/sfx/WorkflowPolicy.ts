@@ -10,7 +10,7 @@ export function assertModelRoute(requested:string|undefined, actual:string|undef
 /** Any selected gateway model is the semantic authority for the model-driven workflow. */
 export const isModelDriven = (model?: string) => Boolean(model && isSupportedModel(model));
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.4.0", name: "全片独立声音设计", model: ASTRA_MODEL,
+  id: "reference-v6", version: "1.5.0", name: "全片模型独立声音设计 · 扎实接触与关键点优先", model: ASTRA_MODEL,
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain
@@ -22,7 +22,7 @@ export const SFX_WORKFLOW = {
   keywordPreference:{defaultWeight:3,minWeight:1,maxWeight:10,maxKeywords:12,match:"literal-name-tokens",overlap:"max",sharedPreferenceBudget:true,relevanceFirst:true},
   selection: {scope:"selective",ambiguousEvents:12,maxAudioAssets:160,effectSampleSeconds:6,musicSampleSeconds:24},
   // D版声音导演取舍：关键动作先成片，连续细节合并，允许留白。
-  director: {mode:"sparse-key-points",mergeWindowSeconds:.16,detailCeilingDb:-18,supportCeilingDb:-13,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true},
+  director: {mode:"model-owned-sparse-key-points",mergeWindowSeconds:.16,detailCeilingDb:-18,supportCeilingDb:-13,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true,contactMaterialAnchor:true,criticalSilenceBeforeContactMs:90,criticalSilenceAfterContactMs:120,lowFrequencyCorePriority:true,dropUnmotivatedDebris:true},
   editing: {fadeInSeconds:.005,fadeOutSeconds:.08,vocalReleaseSeconds:.35,movementReleaseSeconds:.18,maxModelExtensionSeconds:.5,maxModelReleaseSeconds:.4},
   mix: {addedReverb:false,preservePitch:true,preserveSpeed:true,originalGainDb:-60,originalMuted:true,targetLufs:-20,truePeakDb:-1.5,loudnessRange:11,
     density:{foregroundConcurrencyReview:5,consecutiveBossGapSeconds:.9,bossSecondaryLayers:1,incidentalDebrisGapSeconds:.9},
@@ -53,6 +53,7 @@ export function workflowSnapshot(presetId:"reference-v6"|"custom",options:{analy
     operation:"create" as "create"|"reselect"|"automix"|"edit"|"reidentify"|"augment"|"reanalyze",timing:"fresh" as "fresh"|"reused",selection:"fresh" as "fresh"|"reused",source:"fresh" as "fresh"|"reused",referenceRunId:SFX_WORKFLOW.referenceRunId,
     config:structuredClone(SFX_WORKFLOW),options:{...options,audioOutputMode:options.audioOutputMode||"all"}};
 }
+
 
 
 

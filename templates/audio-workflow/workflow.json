@@ -2,7 +2,7 @@
   "id": "spielkiste-audio-workflow",
   "version": "1.0.0",
   "name": "Spielkiste 视频音效分析、选材、混音与 REAPER 导出工作流",
-  "description": "配置驱动的本地视频音效工作流。支持视频点位、素材库检索、双声道校验、reference-v6 自动混音、试听页、REAPER 工程与可移植交付包。",
+  "description": "模型独立完成画面点位、声音层次、素材选择和相对混音；工具执行固定淡入淡出、响度、声道、格式、预览和 REAPER 导出校验。",
   "entrypoints": {
     "service": "POST /api/sfx/runs",
     "worker": "scripts/worker.py",
@@ -53,7 +53,7 @@
   },
   "workflow": {
     "preset": "reference-v6",
-    "policyVersion": "1.4.0",
+    "policyVersion": "1.5.0",
     "sampleRate": 48000,
     "channels": 2,
     "originalMuted": true,
@@ -123,3 +123,4 @@
     }
   ]
 }
+
