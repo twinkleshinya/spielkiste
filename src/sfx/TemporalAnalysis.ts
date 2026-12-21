@@ -211,7 +211,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, adaptive?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
-  if (adaptive && dense && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && duration>6 && frames.length>48 && frames.length<=600) {
+  if (adaptive && dense && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && duration>6 && frames.length>=300 && frames.length<=600) {
     return analyzeWholeFilm(frames,duration,outputDir,originalDirector,options,adaptive);
   }
   // Astra remains the semantic authority for every output mode, including music-only runs.
@@ -499,6 +499,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus: beforeAuthority, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }
+
 
 
 
