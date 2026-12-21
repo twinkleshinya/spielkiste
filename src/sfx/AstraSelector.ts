@@ -14,6 +14,7 @@ import {projectProcessingPolicy} from "./CreativeBrief.js";
 import type {AudioLibraryIndex,SoundEvent} from "./models.js";
 import type {SelectionOptions,SelectionReport} from "./GeminiAudioSelector.js";
 import type {AiReasoningEffort} from "./SfxAiConfig.js";
+import {MODEL_SOUND_DESIGN_CONTRACT} from "./ModelSoundDesign.js";
 
 const answer=z.object({picks:z.array(z.object({task:z.number().int(),pick:z.number().int(),trimDb:z.number().min(-9).max(0)})).max(64)});
 export async function requestModelPlan(prompt:string,model:string,effort:AiReasoningEffort,signal?:AbortSignal,phase="anonymous-selection"){
@@ -78,7 +79,8 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     libraryPathCount: brief.libraryPathCount ?? 1,
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
   };
-  const promptHead = `你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 素材库优先目录、关键词权重等检索偏好；6) 你的画面判断。忽略候选排列顺序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学测量判断；不提供原音频，不声称已试听。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
+  const promptHead = `${MODEL_SOUND_DESIGN_CONTRACT}
+你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 素材库优先目录、关键词权重等检索偏好；6) 你的画面判断。忽略候选排列顺序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学测量判断；不提供原音频，不声称已试听。接触、物理碎裂和重音必须优先于碎屑、衣物/护甲摩擦、链条轻响和重复尾巴；无独立画面价值的候选不要选。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
 全片设计如下：`;
   let repairs=0;
   for(let offset=0;offset<tasks.length;){
