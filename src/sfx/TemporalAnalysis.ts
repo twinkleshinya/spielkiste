@@ -188,7 +188,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
     progress(`AI 事件分类格式校正：${invalid.length} 个分类（保留动作与时间）`);
     try{
       signal?.throwIfAborted();
-      record.response=await originalDirector.analyzeFrames(scenes,`事件分类格式校正。已有画面分析中的以下category不符合工具格式。${categoryContract}
+      record.response=await originalDirector.analyzeFrames(scenes,modelContract+`事件分类格式校正。已有画面分析中的以下category不符合工具格式。${categoryContract}
 只根据同一组画面及已有事件的声音意图校正category，不得修改原动作、时间、角色、阶段、主次、距离或命中证据，不重做点位分析，不新增或删除事件。UI反馈用other并保留type与actor；脚步/衣物细节通常foley，武器挥动通常whoosh，只有真实接触才impact，施法/发声等可用other，环境/音乐必须保留其对应类别。不要为通过校验把所有内容归other。
 只返回JSON {"categoryCorrections":[{"eventIndex":0,"category":"foley"}]}。每个待校正eventIndex必须有且只有一条，不返回其他字段或原events。
 待校正事件JSON：${JSON.stringify(invalid)}${brief}`,signal);
@@ -392,7 +392,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
         const actor=event.actor!;
         const trace=await adaptive!.run(`3/4 逐击核对发力物体与受击 ${index+1}/${strikes.length}`,images,async batch=>{
           const question=strikeQuestion(actor,anchor,batch);
-          return adaptive!.verified(batch,SFX_WORKFLOW.version+brief+question,()=>originalDirector.analyzeFrames(batch,question,signal),raw=>readStrike(raw,batch,actor,anchor,lo,hi));
+          return adaptive!.verified(batch,SFX_WORKFLOW.version+brief+question,()=>originalDirector.analyzeFrames(batch,modelContract+question,signal),raw=>readStrike(raw,batch,actor,anchor,lo,hi));
         },{preserveDensity:true});
         await writeJson(path.join(outputDir,`analysis-contact-${i+1}.json`),{eventId:event.id,originalStart:anchor,originalQuery:event.query,times:images.map(f=>f.start),review:trace});
         applyStrike(actions,event,trace,images,duration,previous,next);
