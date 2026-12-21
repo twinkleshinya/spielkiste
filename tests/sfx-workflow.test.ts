@@ -133,7 +133,7 @@ export async function testStandardWorkflowDefaults() {
     const data=standard as typeof standard & {workflow?:{presetId:string;version:string;requestedModel:string}};
     assert.equal(data.workflow?.presetId,"reference-v6","standard runs need a reproducible workflow identity");
     assert.equal(data.workflow?.requestedModel,"gpt-6.3-astra");
-    assert.equal(data.workflow?.version,"1.4.0");
+    assert.equal(data.workflow?.version,"1.5.0");
     assert.equal(standard.selectionScope,"selective");
     assert.equal(standard.aiSelection,true);
     assert.equal(standard.autoMix,true);
@@ -187,3 +187,4 @@ export async function testWorkflowExportEvidence() {
     assert.equal(partial.quality.checks.find(c=>c.id==="timing")?.status,"review");
   }finally {await fs.rm(root,{recursive:true,force:true});}
 }
+
