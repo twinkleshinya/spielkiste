@@ -78,7 +78,8 @@ export async function testRemixPreservesSourceRanges() {
     const service=new SfxService(root),run=await service.store.createRun({videoPath:"v.mp4",libraryPath:root});
     Object.assign(run,{duration:4,status:"ready",assets:[{id:"a",path:path.join(root,"roar.wav"),fileName:"roar.wav",relativePath:"roar.wav",duration:3,size:1,mtimeMs:1,tags:[],usable:true,onset:0,rmsDb:-18,peakDb:-2}],
       events:[EventSchema.parse({id:"e",start:1,end:1.2,type:"boss_roar",actor:"boss",query:"roar",description:"猩猩咆哮",category:"other",source:"vision",confidence:.9,candidates:[],requiresHumanReview:false})],
-      placements:[PlacementSchema.parse({id:"p",eventId:"e",assetId:"a",start:1,duration:1.1,sourceOffset:.6,gainDb:-20,fadeIn:.012,fadeOut:.09,category:"other",enabled:true})]});
+      placements:[PlacementSchema.parse({id:"p",eventId:"e",assetId:"a",start:1,duration:1.1,sourceOffset:.6,gainDb:-20,fadeIn:.012,fadeOut:.09,category:"other",enabled:true})],
+      modelMixPlan:{model:"gpt-6.3-astra",status:"complete",placements:[{placementId:"p",start:1,sourceOffset:.6,duration:1.1,loop:false,enabled:true,gainDb:-12,fadeIn:.001,fadeOut:.001,highPassHz:0,reason:"preserve model source while adjusting level"}],ducks:[],targetLufs:-20,truePeakDb:-1.5}});
     await service.store.save(run);
     const {runId}=await service.automix(run.id,{revision:0,autoRender:false});const mixed=await service.waitForIdle(runId);
     assert.equal(mixed.status,"ready");
