@@ -4,6 +4,7 @@ import { taskSignal } from './TaskControl.js';
 import { z } from 'zod';
 import { creativeContext } from './CreativeBrief.js';
 import {MODEL_SOUND_DESIGN_CONTRACT,TOOL_EXECUTION_CONTRACT} from './ModelSoundDesign.js';
+import {edgeFades} from './ClipEdit.js';
 import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
 import type { AiReasoningEffort } from './SfxAiConfig.js';
 
@@ -125,11 +126,12 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preserv
     if (!loop && asset.duration !== undefined && sourceOffset + duration > asset.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 源区间超出素材时长：${p.id}`);
     if (item.fadeIn + item.fadeOut > duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 淡入淡出超过贴片时长：${p.id}`);
     Object.assign(p, {
-      // A pure re-mix keeps the previously selected source body and edge fades.
-      // The model still owns the level, enable state and duck plan.
+      // The model owns semantic timing, source range, level and enable state.
+      // Edge fades remain a fixed Spielkiste execution rule so every render has
+      // the same click-free boundary treatment regardless of model output.
       ...(options.preserveSource ? {} : {
         start: round(start), sourceOffset: round(sourceOffset), duration: round(duration), loop,
-        fadeIn: round(item.fadeIn), fadeOut: round(item.fadeOut)
+        ...edgeFades(duration, !loop && asset.duration !== undefined && sourceOffset + duration < asset.duration - .001)
       }),
       enabled: item.enabled,
       gainDb: round(item.gainDb)
