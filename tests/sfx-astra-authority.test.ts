@@ -60,6 +60,8 @@ export function testAstraMixPlanIsTheOnlyMixAuthority() {
   assert.equal(run.placements[0].sourceOffset, .2);
   assert.equal(run.placements[0].duration, .6);
   assert.equal(run.placements[0].gainDb, -12);
+  assert.equal(run.placements[0].fadeIn, .005, "model fade cannot override the fixed tool fade-in");
+  assert.equal(run.placements[0].fadeOut, .08, "tool keeps the fixed click-free fade-out");
   const filters = clipProcessing(run, run.placements[0], run.placements, undefined);
   assert.equal(filters.highPass, "highpass=f=80");
   assert.equal(filters.duck, "", "no local semantic duck is invented when Astra returned none");
