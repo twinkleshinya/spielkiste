@@ -167,14 +167,14 @@ export function parseEvents(value: unknown, duration: number, precision: number)
 /** Uses the same workflow for every video; no video-specific cue times or asset IDs. */
 export async function analyzeTemporal(video: string, duration: number, outputDir: string, media: MediaSource, director: FrameDirector, options: AnalysisOptions = {}) {
   let brief=creativeContext(options);
-  if (isModelDriven(director.model)) brief = `${MODEL_SOUND_DESIGN_CONTRACT}\n${brief}`;
   const originalDirector=director;
+  const modelContract = isModelDriven(originalDirector.model) ? `\n${MODEL_SOUND_DESIGN_CONTRACT}` : '';
   const signal = options.signal, progress = (message:string) => options.progress?.(message.replace(/^AI /, `${director.model || "AI"} `));
   if (!media.sampleFrames) throw new Error("当前媒体工具不支持密集时间帧");
   const warnings: string[] = [];
   let categoryRepairs=0;
   director={model:originalDirector.model,analyzeFrames:async(scenes,prompt,signal)=>{
-    const original=await originalDirector.analyzeFrames(scenes,prompt+'\n'+categoryContract+'\n'+CONTACT_ANALYSIS_PROMPT+brief,signal);
+    const original=await originalDirector.analyzeFrames(scenes,prompt+modelContract+'\n'+categoryContract+'\n'+CONTACT_ANALYSIS_PROMPT+brief,signal);
     signal?.throwIfAborted();
     const envelope=z.object({events:z.array(z.unknown()).max(160)}).passthrough().safeParse(original);
     if(!envelope.success)return original;
