@@ -43,7 +43,7 @@ export async function testDescriptionConstraints(){
     for(const field of ['videoDescription','soundRequirements']){
       let contractCalls=0,reviewCalls=0;
       const director={analyzeFrames:async(_frames:any[],prompt:string):Promise<unknown>=>{
-        if(prompt.includes('描述要求提取')){contractCalls++;return {exclusive:true,restrictions:['仅允许猩猩叫声'],requirements:[{id:'context',text:'举手仅为定位上下文',requiresSound:false},{id:'roar',text:'猩猩吼叫一声',requiresSound:true}],conflicts:[]};}
+        if(prompt.includes('描述要求提取')){contractCalls++;assert.match(prompt,/你是本片唯一的声音导演/,'description extraction must use the shared model authority contract');assert.match(prompt,/关键点位优先/,'description extraction must carry key-point priority');return {exclusive:true,restrictions:['仅允许猩猩叫声'],requirements:[{id:'context',text:'举手仅为定位上下文',requiresSound:false},{id:'roar',text:'猩猩吼叫一声',requiresSound:true}],conflicts:[]};}
         if(prompt.includes('描述逐项画面复核')){reviewCalls++;const current=JSON.parse(prompt.split('待复核点位JSON：')[1].split('\n')[0]);return {decisions:current.map((e:any)=>({eventId:e.id,allowed:e.type==='boss_roar',reason:e.type==='boss_roar'?'允许叫声':'只允许叫声',requirementIds:e.type==='boss_roar'?['roar']:[]})),events:[{...event('boss_roar',1.6),requirementIds:['roar'],allowed:true}],missing:[]};}
         if(prompt.includes('先理解完整视频'))return {context:'猩猩',events:[{...event('music',0),category:'music'}]};
         if(prompt.includes('短窗动作复查')||prompt.includes('动作覆盖查漏'))return {events:[]};
@@ -121,3 +121,4 @@ export async function testDescriptionConstraints(){
     assert.equal(createPlacements([fallback],[a],3).length,0,'strict scope must fail closed instead of silently keeping rule fallback');
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
+
