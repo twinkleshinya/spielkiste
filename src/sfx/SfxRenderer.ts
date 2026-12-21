@@ -142,7 +142,7 @@ export class SfxRenderer {
         }
       }
       if (!options.preserveSavedMix && !options.preservePlacementIds && byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
-      run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
+      run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v2`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:SFX_WORKFLOW.mix.targetLufs,truePeakDb:SFX_WORKFLOW.mix.truePeakDb};
       }
     }
     // A model-driven plan owns source range and fades. Legacy projects still get
