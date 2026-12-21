@@ -3,6 +3,7 @@ import { requestModelPlan } from './AstraSelector.js';
 import { taskSignal } from './TaskControl.js';
 import { z } from 'zod';
 import { creativeContext } from './CreativeBrief.js';
+import {MODEL_SOUND_DESIGN_CONTRACT,TOOL_EXECUTION_CONTRACT} from './ModelSoundDesign.js';
 import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
 import type { AiReasoningEffort } from './SfxAiConfig.js';
 
@@ -50,13 +51,15 @@ function anonymousPlacement(run: SfxRun, p: SfxRun['placements'][number], index:
   };
 }
 
-const planPrompt = `你是本片唯一的声音设计与混音决策者。工具不会替你判断、补层、改点位、改素材或推断响度。
+const planPrompt = `${MODEL_SOUND_DESIGN_CONTRACT}
+${TOOL_EXECUTION_CONTRACT}
+你是本片唯一的声音设计与混音决策者。工具不会替你判断、补层、改点位、改素材或推断响度。
 请根据整片动作关系和每个贴片的匿名声学特征，返回可直接执行的完整混音方案：
 1. 每个未锁定贴片必须返回且只能返回一次；placementId 必须原样复制。
 2. 你决定 start、sourceOffset、duration、是否 loop、gainDb、fadeIn、fadeOut 和 highPassHz。start 是贴片真正开始播放的绝对秒数，不要用工具默认值。
 3. sourceOffset/duration 必须来自该素材时长和声学特征；不要把整段长文件当作尾音，也不要截断主体声体。所有区间必须落在视频和素材范围内。
 4. 你决定所有让位关系 ducks。sourcePlacementId 是前景声，targetPlacementIds 是需要让位的贴片；没有依据就返回空数组。
-5. 主击/命中/受击/吼叫/蓄力/预警按画面重要性和距离分层；普通脚步、衣甲、碎屑和尾音只能在画面有独立价值时保留并压低。不要增加混响、变速或变调。
+5. 主击/命中/受击/吼叫/蓄力/预警按画面重要性和距离分层；可见接触和物理碎裂要有扎实主体，临界点前后保留短暂抽静与低频核心；普通脚步、衣甲、碎屑、链条轻响和尾音只能在画面有独立价值时保留并压低，否则删除或禁用。不要增加混响、变速或变调。
 6. targetLufs 和 truePeakDb 只给总线技术目标，不改变相对层级。重音对齐关系为 start+attackTime-sourceOffset=画面同步点，尽量在一帧内。按实测rms90Db和峰值估算各贴片响度，避免弱声被吞。约束中指定的声音必须 enabled=true，禁用内容不得混入。每段只用一次明确起音，保留自然尾部。所有时间用秒，至多3位小数，gainDb为-60到12。ducks只允许使用形如 {"sourcePlacementId":"前景id","targetPlacementIds":["背景id"],"floor":0.6,"attackSeconds":0.04,"holdSeconds":0.08,"releaseSeconds":0.2,"reason":"理由"} 的条目。
 只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"全片混音依据"}。`;
 
@@ -159,3 +162,5 @@ export function modelDuckFilter(placementId: string, placementStart: number, pla
   });
   return ramps.length ? `volume='${ramps.reduce((a,b) => `min(${a},${b})`)}':eval=frame` : '';
 }
+
+
