@@ -1,3 +1,4 @@
+import {measureShortlist} from "./CandidatePreparation.js";
 import {selectAstra,selectModel} from './AstraSelector.js';
 import {requestAstraMixPlan,requestModelMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
 import {isAstra,isModelDriven,isSupportedModel,ASTRA_MODEL} from './WorkflowPolicy.js';
@@ -25,7 +26,7 @@ import { SfxRenderer, eventsForOutputMode, placementsForOutputMode } from "./Sfx
 import { probeAudio } from "./AudioLibraryIndexer.js";
 import { hydratePlacements } from "./HydratePlacements.js";
 import { buildEventTimeline } from "./EventTimelineBuilder.js";
-import { planAllEventCandidatesResponsive, planModelCandidateManifest, repairEventCandidates } from "./CandidatePlanner.js";
+import { planAllEventCandidatesResponsive, modelSearch, repairEventCandidates } from "./CandidatePlanner.js";
 import { assetNameAdvice } from "./AssetIntent.js";
 import { planAutoMix, shouldReapplySavedMixRules } from "./AutoMix.js";
 import { usagePhase, withModelUsage } from "./ModelUsage.js";
@@ -66,6 +67,16 @@ function creativeFields(input:CreativeBrief):CreativeBrief{
     libraryPathCount:input.libraryPathCount ?? value.libraryPaths?.length ?? 1,
     excludedLibraryCount:input.excludedLibraryCount ?? input.excludedLibraryPaths?.length ?? 0
   };
+}
+
+export function assertRequiredAudio(run:Pick<SfxRun,'analysisReport'|'events'|'placements'|'audioOutputMode'>){
+  const review=run.analysisReport?.descriptionReview;
+  const audible=new Set(run.placements.filter(p=>p.enabled&&p.duration>0&&(run.audioOutputMode==='sfx'?p.category!=='music':run.audioOutputMode==='music'?p.category==='music':true)).map(p=>p.eventId));
+  const active=run.events.filter(e=>audible.has(e.id)&&!e.muted);
+  const missing=review?.requirements.filter(r=>r.status!=='located'||!r.eventIds.length||r.eventIds.some(id=>!active.some(e=>e.id===id)))||[];
+  if(missing.length)throw new SfxError(`描述中要求的声音没有实际启用：${missing.map(r=>r.text).join('；')}。请补充画面说明或更换素材库后重新分析。`);
+  if(review?.constraints.exclusive && active.some(e=>!review.requirements.some(r=>r.eventIds.includes(e.id))))throw new SfxError('存在未获用户允许的额外声音，已停止生成，请重新分析。');
+  if(!active.length)throw new SfxError('没有可发声的贴片，已停止生成。请核对画面、要求或素材库。');
 }
 
 type PreviewRenderer = { renderPreview(run: SfxRun, outputDir: string, options?: { preserveSavedMix?: boolean; preserveSourceEdits?: boolean; videoSource?: string; preservePlacementIds?: ReadonlySet<string> }): Promise<{ video: string; audio: string; revision: number }> };
@@ -454,15 +465,7 @@ export class SfxService {
       // grows music events back into candidate planning.
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
       if(clock && !isModelDriven(run.workflow?.requestedModel)) quantizeScore(run.events,clock);
-      if (isModelDriven(run.workflow?.requestedModel)) {
-        for (let i = 0; i < run.events.length; i++) {
-          const event = run.events[i];
-          await taskCheckpoint(); taskSignal(controller.signal)!.throwIfAborted();
-          run.progress = `整理模型候选清单：${i + 1}/${run.events.length} · ${event.description}`;
-          planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
-          await new Promise<void>(resolve => setImmediate(resolve));
-        }
-      } else {
+      if (!isModelDriven(run.workflow?.requestedModel)) {
         await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
       }
       if (!isModelDriven(run.workflow?.requestedModel)) await prepareCandidates(run.events, index, message => { run.progress = message; }, taskSignal(controller.signal)!);
@@ -511,6 +514,7 @@ export class SfxService {
       }
       await hydratePlacements(run,{preserveEdits:!!measured || isModelDriven(run.workflow?.requestedModel)});
       const descriptionGaps=run.analysisReport?.descriptionReview?.requirements.filter(r=>r.status!=='located'||!r.eventIds.length||r.eventIds.some(id=>!run.events.some(e=>e.id===id&&!e.muted)||!run.placements.some(p=>p.eventId===id&&p.enabled)));
+      if(isModelDriven(run.workflow?.requestedModel))assertRequiredAudio(run);
       if(descriptionGaps?.length)run.warnings.push(`描述要求尚未完整配声：${descriptionGaps.map(r=>r.text).join('；')}。请补充画面说明或更换素材库后重新分析。`);
       if (parsed.autoRender && run.placements.length) {
         run.progress = "已识别动作和声音层，正在生成带音效视频";
@@ -759,6 +763,31 @@ export class SfxService {
     const result = await this.saveProjectVersion(child, "restore");
     return { runId: child.id, projectId, git: result.git };
   }
+  private async lookupByModel(run:SfxRun,events:SfxRun['events'],index:ReturnType<SfxService['runIndex']>,signal?:AbortSignal) {
+    const lookup=modelSearch(index);
+    for(const [i,event] of events.entries()){
+      await taskCheckpoint();signal?.throwIfAborted();
+      run.progress=`按模型检索词查库 ${i+1}/${events.length} · ${event.query}`;
+      lookup(event,24);
+      await new Promise<void>(r=>setImmediate(r));
+    }
+  }
+  private async inspectManifest(run:SfxRun,events:SfxRun['events'],signal?:AbortSignal){
+    if (!isAstra(run.workflow?.requestedModel)) return;
+    const ids=new Set(events.flatMap(e=>(e.layers||[]).flatMap(l=>l.candidates.map(c=>c.assetId))));
+    const list=run.assets.filter(a=>ids.has(a.id));
+    for(let i=0;i<list.length;i+=4){
+      await taskCheckpoint();signal?.throwIfAborted();
+      run.progress=`测量模型候选的起音、频谱和电平 ${i+1}/${list.length}`;
+      const results=await Promise.allSettled(list.slice(i,i+4).map(a=>measureShortlist(a,this.store.directory(run.id),signal)));
+      for(const r of results)if(r.status==='rejected'){signal?.throwIfAborted();if(!list[i+results.indexOf(r)].warning)throw r.reason;}
+    }
+    const valid=new Set(list.filter(a=>a.usable && a.duration && a.acoustics).map(a=>a.id));
+    for(const e of events){
+      for(const l of e.layers||[]) {l.candidates=l.candidates.filter(c=>valid.has(c.assetId));l.alternatives=[...l.candidates];}
+      e.candidates=(e.layers||[]).flatMap(l=>l.candidates).slice(0,8);
+    }
+  }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
     const localOnly=projectProcessingPolicy(run).localAudio;
     if (localOnly && isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`当前项目禁止向外部模型发送音频素材；所选 ${run.workflow?.requestedModel} 无法执行模型试听选材，请改用允许外发的项目或人工模式。`);
@@ -773,8 +802,9 @@ export class SfxService {
       ? run.events.filter(event => !event.locked)
       : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
-    if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else for (const event of reviewed) planModelCandidateManifest(event, this.runIndex(run), SFX_WORKFLOW.independent.searchLimit);
+    if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else await this.lookupByModel(run,reviewed,this.runIndex(run),signal);
     const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
+    await this.inspectManifest(run,reviewed,signal);
     const selectionOptions={brief:creativeFields(run),measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     const effectiveBrief = creativeFields(run);
     run.selectionReport = await usagePhase("audio-selection", () => {
@@ -811,8 +841,9 @@ export class SfxService {
     run.aiSelection = true;
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
-    if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else for (const event of events) planModelCandidateManifest(event, index, SFX_WORKFLOW.independent.searchLimit);
+    if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else await this.lookupByModel(run,events,index,signal);
     const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id),reserve):undefined;
+    await this.inspectManifest(run,events,signal);
     const selectionOptions={brief:creativeFields(brief ? {...run,...brief} : run),measurements:measured?.valid,
       outputDir: this.store.directory(run.id),
       cacheDir: path.join(this.root, "audio-selection-cache"),
@@ -914,6 +945,7 @@ export class SfxService {
           if(remeasured){
             run.placements=[...run.placements.filter(p=>!keepIds.has(p.eventId)),...structuredClone(keep)];
           }
+          if (isModelDriven(run.workflow?.requestedModel))assertRequiredAudio(run);
           if (input.autoRender && run.placements.length) { run.progress = `${localOnly?'本地':'AI'}选材完成，正在自动混音并生成新的视频预览`; run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:true})); }
           run.status = "ready"; run.progress = localOnly?"本地选材已完成，素材未外发，请试听复核":"AI 选材及预览已完成，请试听复核";
           await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "reselect");
@@ -1059,7 +1091,7 @@ export class SfxService {
           addedEvents.splice(0,addedEvents.length,...normalizeContactEvents(addedEvents,source.duration));
           child.events = [...source.events, ...addedEvents].sort((a, b) => a.start - b.start);
           const index = this.runIndex(child);
-          if (isModelDriven(child.workflow?.requestedModel)) for (const event of addedEvents) planModelCandidateManifest(event,index,SFX_WORKFLOW.independent.searchLimit); else await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
+          if (!isModelDriven(child.workflow?.requestedModel)) await planAllEventCandidatesResponsive(addedEvents,index,taskSignal(controller.signal)!,message=>{child.progress=message;});
           if (!isModelDriven(child.workflow?.requestedModel)) await prepareCandidates(addedEvents, index, message => { child.progress = message; }, taskSignal(controller.signal)!);
           const measured=await this.selectAudioForEvents(child, addedEvents, taskSignal(controller.signal)!, supplementBrief);
           const uncovered = addedEvents.filter(event => !(event.layers || []).some(layer => layer.candidates.length) && event.candidates.length === 0);

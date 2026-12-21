@@ -10,102 +10,55 @@ import {taskCheckpoint} from './TaskControl.js';
 import {isTargetReactionEvent} from './ContactOutcome.js';
 import { isIncidentalDebris } from './SoundFocus.js';
 
-/** Populate semantic candidates for every event while keeping ambience as its own layer. */
-/**
- * Build only a mechanically bounded manifest for Astra. The model receives
- * lexical hints, but this function never picks a winner or drops a sound role.
- */
-export function planModelCandidateManifest(event: SoundEvent, index: AudioLibraryIndex, limit = SFX_WORKFLOW.independent.searchLimit) {
-  if (event.descriptionAllowed === false) { event.layers = []; event.candidates = []; return event; }
-  // Model-driven runs receive one neutral layer per model event. Layer meaning,
-  // coverage and whether the layer is needed remain model decisions.
-  if (!event.layers?.length) {
-    event.layers = [{
-      id: `model-${event.id}`,
-      role: event.category === "music" ? "music" : "foley",
-      query: event.query || event.description,
-      offset: 0,
-      candidates: []
-    }];
-  }
-
-  // This stage is deliberately mechanical. It applies only hard exclusions and
-  // the selected output boundary, then builds a stable coverage manifest. It
-  // does not search by action words, expand synonyms, score filenames, rank
-  // priority directories, or decide which recording fits the picture. Positive
-  // keywords and priority paths are passed to the model as preferences; matching
-  // files are included to make those preferences visible without selecting them.
-  const music = (asset: AudioLibraryIndex["assets"][number]) => asset.musicOnly === true || isMusicAsset(asset);
-  const allowed = eligibleAssets(index.assets, index)
-    .filter(asset => asset.usable)
-    .filter(asset => event.category === "music"
-      ? music(asset)
-      : index.audioOutputMode === "sfx" ? !music(asset) : true);
-  const normalize = (value: string) => value.normalize("NFKC").toLowerCase();
-  const literalPathMatch = (asset: AudioLibraryIndex["assets"][number], raw: string) => {
-    const wanted = normalize(raw).replace(/[\\/]+$/, "");
-    if (!wanted) return false;
-    const full = normalize(asset.path);
-    const relative = normalize(asset.relativePath);
-    const base = normalize(raw.split(/[\\/]/).at(-1) || raw);
-    return full === wanted || full.startsWith(wanted + "\\") || full.startsWith(wanted + "/") || relative.startsWith(base + "\\") || relative.startsWith(base + "/") || relative.includes("/" + base + "/");
+/** Literal retrieval only. The director supplies the search terms; the index
+ * cannot create synonyms, infer actions, assign relevance or choose a winner. */
+export function modelSearch(index:AudioLibraryIndex) {
+  const normalize=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/\\/g,'/');
+  const paths=(index.libraryPreferences||[]).map(p=>({...p,key:normalize(p.path).replace(/\/+$/,'')+'/'}));
+  const catalog=eligibleAssets(index.assets,index).filter(a=>a.usable).map(a=>{
+    const key=normalize(a.relativePath), full=normalize(a.path);
+    const priority=paths.filter(p=>full.startsWith(p.key));
+    return {a,key,music:!!a.musicOnly||isMusicAsset(a),priority};
+  });
+  return (event:SoundEvent,limit:number=SFX_WORKFLOW.independent.searchLimit)=>{
+    if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
+    if(!event.layers?.length)event.layers=[{id:`model-${event.id}`,role:event.category==='music'?'music':event.category==='ambience'?'ambience':event.category==='impact'?'impact':event.category==='whoosh'?'whoosh':'foley',query:event.query||event.description,offset:0,candidates:[]}];
+    const keywords=keywordPreferencesFor(event,index.keywordPreferences||[]).map(p=>({...p,key:normalize(p.keyword)}));
+    for(const layer of event.layers){
+      const terms=[...new Set(normalize(layer.query||event.query).match(/[\p{L}\p{N}]+/gu)||[])].slice(0,12);
+      const rows=Array.from({length:terms.length+1},()=>({all:[] as typeof catalog,preferred:[] as typeof catalog,keywords:[] as typeof catalog}));
+      for(const row of catalog){
+        if((event.category==='music')!==row.music||!row.a.usable)continue;
+        const bucket=rows[terms.reduce((n,t)=>n+Number(row.key.includes(t)),0)];
+        bucket.all.push(row);
+        if(row.priority.length)bucket.preferred.push(row);
+        if(keywords.some(k=>row.key.includes(k.key)))bucket.keywords.push(row);
+      }
+      const seen=new Set<string>(); const picks:typeof layer.candidates=[];
+      const take=(group:typeof catalog,capacity:number)=>{
+        let added=0;
+        const add=(item:typeof catalog[number])=>{
+          if(seen.has(item.a.id)||picks.length>=limit||added>=capacity)return;
+          seen.add(item.a.id);added++;
+          const matches=terms.filter(t=>item.key.includes(t)),prefs=[...item.priority.map(p=>`优先目录（权重${p.weight}）`),...keywords.filter(k=>item.key.includes(k.key)).map(k=>`关键词 ${k.keyword}（权重${k.weight}）`)];
+          picks.push({assetId:item.a.id,score:0,reason:`模型检索 ${matches.join(' ')}；${prefs.join('、')}；备选，等待模型判断`});
+        };
+        if(!group.length)return;
+        for(let i=0;i<Math.min(capacity,group.length);i++)add(group[Math.floor(i*group.length/Math.min(capacity,group.length))]);
+        for(const row of group){if(added>=capacity||picks.length>=limit)break;add(row);}
+      };
+      const quota=Math.max(1,Math.floor(limit/4));
+      const positive=rows.slice(1).reverse();
+      for(const r of positive){take(r.keywords,quota);take(r.preferred,quota);take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
+      for(const r of positive)take(r.all,limit-picks.length);
+      if(picks.length<limit){take(rows[0].keywords,quota);take(rows[0].preferred,quota);take(rows[0].all,limit-picks.length);}
+      layer.candidates=picks;layer.alternatives=undefined;
+    }
+    event.candidates=event.layers.flatMap(l=>l.candidates).slice(0,limit);return event;
   };
-  const literalKeywordMatch = (asset: AudioLibraryIndex["assets"][number], raw: string) => {
-    const keyword = normalize(raw).trim();
-    return keyword.length > 0 && normalize(`${asset.fileName} ${asset.relativePath}`).includes(keyword);
-  };
-  const pathPreferences = (index.libraryPreferences || []).filter(item => item.weight > 1);
-  const keywordPreferences = (index.keywordPreferences || []).filter(item => item.purpose !== "reference" && item.weight > 1);
-  const pathMatches = (asset: AudioLibraryIndex["assets"][number]) =>
-    pathPreferences.filter(item => literalPathMatch(asset, item.path)).sort((a, b) => b.weight - a.weight || a.path.localeCompare(b.path));
-  const keywordMatches = (asset: AudioLibraryIndex["assets"][number]) =>
-    keywordPreferences.filter(item => literalKeywordMatch(asset, item.keyword)).sort((a, b) => b.weight - a.weight || a.keyword.localeCompare(b.keyword));
-  const ordered = [...allowed].sort((a, b) => a.id.localeCompare(b.id) || a.relativePath.localeCompare(b.relativePath));
-  // Explicit user preferences must be visible to the selected model even when
-  // the library is much larger than the bounded manifest. This is mechanical
-  // candidate injection only; the model still makes the final choice.
-  const preferred = [...allowed]
-    .map(asset => ({ asset, paths: pathMatches(asset), keywords: keywordMatches(asset) }))
-    .filter(item => item.paths.length || item.keywords.length)
-    .sort((a, b) => {
-      const aWeight = Math.max(a.paths[0]?.weight || 0, a.keywords[0]?.weight || 0);
-      const bWeight = Math.max(b.paths[0]?.weight || 0, b.keywords[0]?.weight || 0);
-      return bWeight - aWeight || a.asset.id.localeCompare(b.asset.id);
-    });
-  const selected: AudioLibraryIndex["assets"] = [];
-  const seen = new Set<string>();
-  const add = (asset: AudioLibraryIndex["assets"][number]) => {
-    if (selected.length >= Math.max(1, limit) || seen.has(asset.id)) return;
-    seen.add(asset.id); selected.push(asset);
-  };
-  // The tool only builds a mechanically bounded manifest. Positive paths and
-  // keywords are sent to the selected model; they never locally rank or select
-  // a winner. Fill the rest by deterministic uniform coverage.
-  for (const item of preferred) add(item.asset);
-  if (selected.length < Math.max(1, limit) && ordered.length) {
-    const remaining = Math.max(1, limit) - selected.length;
-    const stride = Math.max(1, Math.ceil(ordered.length / remaining));
-    for (let i = 0; i < ordered.length && selected.length < Math.max(1, limit); i += stride) add(ordered[i]);
-    for (const asset of ordered) add(asset);
-  }
-  const candidates = selected.slice(0, Math.max(1, limit));
-  for (const layer of event.layers || []) {
-    layer.candidates = candidates.map((asset, position) => ({
-      assetId: asset.id,
-      score: 0,
-      reason: (() => {
-        const paths = pathMatches(asset), keywords = keywordMatches(asset);
-        const preference = [
-          ...paths.map(item => `优先目录 ${item.path}（权重${item.weight}）`),
-          ...keywords.map(item => `关键词 ${item.keyword}（权重${item.weight}）`)
-        ];
-        return `模型候选 ${position + 1}；仅通过输出模式、排除项和可用性硬约束${preference.length ? `；${preference.join("、")}已注入候选` : ""}；名称与声学特征交由所选模型判断`;
-      })()
-    }));
-  }
-  event.candidates = (event.layers || []).flatMap(layer => layer.candidates).slice(0, limit);
-  return event;
 }
+export function planModelCandidateManifest(event:SoundEvent,index:AudioLibraryIndex,limit:number=SFX_WORKFLOW.independent.searchLimit){return modelSearch(index)(event,limit);}
+
 
 export function planEventCandidates(event: SoundEvent, index: AudioLibraryIndex) {
   if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
