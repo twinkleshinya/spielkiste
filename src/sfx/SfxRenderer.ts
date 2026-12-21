@@ -134,7 +134,12 @@ export class SfxRenderer {
         if (!item) { if (!options.preserveSavedMix && !options.preservePlacementIds?.has(p.id) && p.enabled && !p.locked) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案缺少贴片 ${p.id}，已停止渲染。`); continue; }
         if(options.preserveSavedMix||p.locked||options.preservePlacementIds?.has(p.id))continue;
         p.enabled = item.enabled; p.gainDb = item.gainDb;
-        if (!preserveModelSource) { p.fadeIn = item.fadeIn; p.fadeOut = item.fadeOut; }
+        // Fades are a fixed tool execution rule. The model may return them as
+        // evidence, but cannot change the project's click-free fade policy.
+        if (!preserveModelSource) {
+          const asset = run.assets.find(a => a.id === p.assetId);
+          Object.assign(p, edgeFades(p.duration, !p.loop && asset?.duration !== undefined && p.sourceOffset + p.duration < asset.duration - .001));
+        }
       }
       if (!options.preserveSavedMix && !options.preservePlacementIds && byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
       run.mixReport = {workflow:`${run.workflow?.requestedModel || "model"}-model-mix-v1`,extendedTails:0,adjustedClips:0,peakConcurrency:0,duckWindows:plan.ducks.length,targetLufs:plan.targetLufs ?? SFX_WORKFLOW.mix.targetLufs,truePeakDb:plan.truePeakDb ?? SFX_WORKFLOW.mix.truePeakDb};
