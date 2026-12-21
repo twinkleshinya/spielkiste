@@ -25,6 +25,7 @@ export const SFX_WORKFLOW = {
   director: {mode:"model-owned-sparse-key-points",mergeWindowSeconds:.16,detailCeilingDb:-18,supportCeilingDb:-13,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true,contactMaterialAnchor:true,criticalSilenceBeforeContactMs:90,criticalSilenceAfterContactMs:120,lowFrequencyCorePriority:true,dropUnmotivatedDebris:true},
   editing: {fadeInSeconds:.005,fadeOutSeconds:.08,vocalReleaseSeconds:.35,movementReleaseSeconds:.18,maxModelExtensionSeconds:.5,maxModelReleaseSeconds:.4},
   mix: {addedReverb:false,preservePitch:true,preserveSpeed:true,originalGainDb:-60,originalMuted:true,targetLufs:-20,truePeakDb:-1.5,loudnessRange:11,
+    executionAuthority:"model-semantic-tool-technical-v1",criticalContact:{silenceBeforeMs:90,silenceAfterMs:120,lowFrequencyCore:true},
     density:{foregroundConcurrencyReview:5,consecutiveBossGapSeconds:.9,bossSecondaryLayers:1,incidentalDebrisGapSeconds:.9},
     debris:{targetRmsDb:-42,peakCeilingDb:-22,maxBoostDb:0,fallbackGainDb:-30,minPrimaryGapDb:14},
     perspective:{minConfidence:.65,distanceDb:{near:0,mid:-4,far:-10},importanceScale:{key:.8,support:1,detail:1.2}},
@@ -35,12 +36,12 @@ export const SFX_WORKFLOW = {
 } as const;
 
 export const WORKFLOW_STAGES = [
-  {id:"timing",name:"画面点位",detail:"由当前选择的模型完成全片编排、查漏与接触复核，逐击核对发力物体及受击后落地，合并同一动作中重复的拟音，先确认关键预警、蓄力、释放、真实命中、受击和发声，再补有明确依据的细节"},
-  {id:"retrieval",name:"模型候选素材准备",detail:"工具只按指定目录、输出模式和排除项准备候选；名称、关键词、动作阶段与声学证据全部交给当前模型最终判断"},
-  {id:"diversity",name:"有差异的备选",detail:"合并编号变体和声学相近录音，不凑满数量"},
+  {id:"timing",name:"画面点位",detail:"由当前选择的模型独立完成全片编排、查漏与接触复核；工具只做格式、时间范围和输出模式校验"},
+  {id:"retrieval",name:"模型候选素材准备",detail:"工具只按指定目录、输出模式和排除项提供候选清单与匿名声学特征；名称、关键词、动作阶段与声学证据由当前模型判断"},
+  {id:"diversity",name:"有差异的备选",detail:"工具只去除完全重复或声学近似的候选，不决定声音用途或优胜者"},
   {id:"selection",name:"模型最终选材",detail:"当前选择的模型根据全片画面、声音要求、风格、优先目录、关键词、候选试听和匿名声学特征决定素材；模型失败不使用本地规则替代"},
-  {id:"source",name:"源音频段落复核",detail:"角色发声保留主体与短释放，接触素材只保留一次撞击与尾音，不变速变调"},
-  {id:"mix",name:"自动混音",detail:"按画面距离衰减，攻击/命中优先，普通衣甲、收势与碎屑避让主击，保留主体拟音与必要留白，按实际裁剪段测量响度，当前选择的模型根据初混匿名电平复核全片强弱，成片复测相邻主击，无新增混响"},
+  {id:"source",name:"源音频段落复核",detail:"由当前模型决定主体、重音和自然释放；工具只检查源区间并执行固定淡入淡出，不变速不变调"},
+  {id:"mix",name:"模型混音与工具执行",detail:"模型决定相对层次、主次、让位、接触主体和细碎声取舍；工具执行固定淡入淡出、距离电平、总线响度/真峰与成片复测，无新增混响"},
   {id:"delivery",name:"生成与检查",detail:"带音效视频、可编辑清单、实际配置、处理依据与检查报告"}
 ] as const;
 
