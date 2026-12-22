@@ -68,7 +68,6 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
   const preserved = preservePlacementIds || new Set<string>();
   const executable = run.placements.filter(p => !p.locked && !preserved.has(p.id));
   if (!isModelDriven(run.workflow?.requestedModel) || !executable.length) return undefined;
-  const payload = executable.map((p, index) => anonymousPlacement(run, p, index));
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
   const model = run.workflow?.requestedModel || ASTRA_MODEL;
   const userBrief = {
@@ -88,17 +87,47 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
     libraryPathCount: run.libraryPaths?.length || 1,
     excludedLibraryCount: run.excludedLibraryPaths?.length || 0
   };
-  const raw = await requestModelPlan(`${planPrompt}
-用户输入和偏好（优先级最高，必须遵从）：${JSON.stringify(userBrief)}
-视频总时长：${run.duration} 秒。音频输出模式：${run.audioOutputMode || 'all'}。
-贴片与候选素材特征：${JSON.stringify(payload)}`, model, effort, signal || taskSignal(), 'model-mix');
-  const parsed = executionPlan.parse(raw);
-  const expected = new Set(payload.map(item => item.id));
-  const returned = new Set(parsed.placements.map(item => item.placementId));
-  if (returned.size !== expected.size || [...expected].some(id => !returned.has(id))) {
-    throw new Error(`${model} 未返回每个未锁定贴片的完整混音方案`);
+  const batchSize = executable.length > 12 ? 10 : executable.length;
+  const sceneTimeline = run.events.map(event => ({
+    id: event.id, start: event.start, end: event.end, type: event.type,
+    description: event.description, actor: event.actor || '', phase: event.phase || '',
+    category: event.category, importance: event.importance || 'detail',
+    distance: event.distance?.range || 'unknown', contactOutcome: event.contactOutcome || null
+  }));
+  const plans: z.infer<typeof executionPlan>[] = [];
+  for (let offset = 0; offset < executable.length; offset += batchSize) {
+    signal?.throwIfAborted();
+    const batch = executable.slice(offset, offset + batchSize);
+    const payload = batch.map((p, index) => anonymousPlacement(run, p, offset + index));
+    const batchPrompt = planPrompt +
+      '\\n用户输入和偏好（优先级最高，必须遵从）：' + JSON.stringify(userBrief) +
+      '\\n视频总时长：' + run.duration + ' 秒。音频输出模式：' + (run.audioOutputMode || 'all') +
+      '\\n全片事件时间线（用于保持动作顺序、接触关系和声音层次）：' + JSON.stringify(sceneTimeline) +
+      '\\n当前只处理第 ' + (Math.floor(offset / batchSize) + 1) + ' 批贴片，共 ' + Math.ceil(executable.length / batchSize) + ' 批。只返回本批次列出的 placementId，不要返回其他贴片，也不要增加新的贴片。' +
+      '\\n本批次贴片与候选素材特征：' + JSON.stringify(payload);
+    const raw = await requestModelPlan(batchPrompt, model, effort, signal || taskSignal(), 'model-mix');
+    const parsed = executionPlan.parse(raw);
+    const expected = new Set(payload.map(item => item.id));
+    const returned = new Set(parsed.placements.map(item => item.placementId));
+    if (returned.size !== expected.size || [...expected].some(id => !returned.has(id))) {
+      throw new Error(`${model} 未返回当前混音批次的完整方案（${offset + 1}–${offset + batch.length}/${executable.length}）`);
+    }
+    plans.push(parsed);
   }
-  return { ...parsed, model, status: 'complete' };
+  const placements = plans.flatMap(plan => plan.placements);
+  if (placements.length !== executable.length || placements.length !== new Set(placements.map(item => item.placementId)).size) {
+    throw new Error(`${model} 分批混音方案合并后贴片数量不一致`);
+  }
+  const ducks = [...new Map(plans.flatMap(plan => plan.ducks).map(duck => [JSON.stringify(duck), duck])).values()];
+  return {
+    placements,
+    ducks,
+    targetLufs: plans.find(plan => plan.targetLufs !== undefined)?.targetLufs,
+    truePeakDb: plans.find(plan => plan.truePeakDb !== undefined)?.truePeakDb,
+    reason: plans.map(plan => plan.reason).filter(Boolean).join('；').slice(0, 4000),
+    model,
+    status: 'complete'
+  };
 }
 
 export const requestAstraMixPlan = requestModelMixPlan;
