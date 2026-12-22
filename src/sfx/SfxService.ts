@@ -1140,7 +1140,29 @@ export class SfxService {
       return { runId: child.id };
     } finally { this.locks.delete(id); }
   }
-  async automix(id: string, body: unknown) {
+  /** Retry only the saved Astra mix stage without rescanning or reselecting. */
+  async retryModelMix(id: string, body: unknown) {
+    if (this.pending.has(id) || this.locks.has(id)) throw new SfxError("任务处理中", 409);
+    const input = z.object({ revision: z.number().int().nonnegative() }).parse(body);
+    const source = await this.readRun(id);
+    if (source.revision !== input.revision) throw new SfxError("任务已更新，请重新打开后重试", 409);
+    if (!isModelDriven(source.workflow?.requestedModel)) throw new SfxError("当前项目不是模型主导流程", 409);
+    if (!source.events.length || !source.placements.length || !source.selectionReport) throw new SfxError("尚无可复用的点位和选材结果", 409);
+    const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · 重试混音`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths: source.libraryPaths, libraryPreferences: source.libraryPreferences, keywordPreferences: source.keywordPreferences, excludedLibraryPaths: source.excludedLibraryPaths, excludedKeywords: source.excludedKeywords, workflowPreset: source.workflow?.presetId || "reference-v6", musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: true, autoMix: true, originalGainDb: source.originalGainDb, selectionScope: source.selectionScope || "selective" });
+    Object.assign(run, structuredClone({ ...creativeFields(source), duration: source.duration, originalGainDb: source.originalGainDb, originalMuted: source.originalMuted === true, assets: source.assets, events: source.events, placements: source.placements, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport, selectionScope: source.selectionScope, sourceReview: source.sourceReview, modelMixPlan: undefined }));
+    run.workflow = structuredClone(source.workflow!); run.workflow.operation = "automix"; run.workflow.timing = "reused"; run.workflow.selection = "reused"; run.workflow.source = "reused"; run.parentRunId = source.id;
+    run.warnings = ["复用原视频点位、候选与模型选材；仅重试 Astra 全片源区间和混音方案。", ...source.warnings];
+    await this.store.save(run);
+    this.launch(run, async () => {
+      run.progress = `${run.workflow?.requestedModel} 正在制定全片源区间与混音方案`;
+      run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
+      if (!run.modelMixPlan) throw new SfxError(`${run.workflow?.requestedModel} 未返回混音方案`);
+      applyAstraExecutionPlan(run, run.modelMixPlan);
+      run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id), { astraReview: false }));
+      await exportTimeline(run, this.store.directory(run.id)); run.status = "ready"; run.progress = "Astra 混音重试完成，请试听复核"; await this.saveProjectVersion(run, "automix");
+    }, "retry-model-mix");
+    return { runId: run.id };
+  }  async automix(id: string, body: unknown) {
     if (this.pending.has(id) || this.locks.has(id)) throw new SfxError("任务处理中", 409);
     this.locks.add(id);
     try {
@@ -1621,6 +1643,8 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
+
 
 
 
