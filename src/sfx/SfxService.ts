@@ -487,7 +487,8 @@ export class SfxService {
       // requirements are checked later by assertRequiredAudio().
       if (isModelDriven(run.workflow?.requestedModel) && run.selectionReport?.rejectedLayers) {
         run.warnings.push(`${run.workflow?.requestedModel} 主动拒绝 ${run.selectionReport.rejectedLayers} 个不合适的候选层；这些层按模型设计保持静音，不使用本地规则替代。`);
-      }`r`n      const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
+      }
+      const uncovered = run.events.filter(event => !["ambience", "music"].includes(event.category) && !(event.layers || []).some(layer => layer.candidates.length));
       if (uncovered.length) run.warnings.push(`有 ${uncovered.length} 个动作暂未找到同类素材，已保留事件供复核：${uncovered.slice(0, 8).map(e => e.description).join("；")}`);
       const musicEvents = run.events.filter(e => e.category === "music");
       if (musicEvents.some(e => !e.candidates.length)) run.warnings.push("背景音乐点位已列出，但未找到可用音乐素材；请选择音乐目录或在音乐点位搜索替换。");
