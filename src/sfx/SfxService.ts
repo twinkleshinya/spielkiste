@@ -1160,9 +1160,10 @@ export class SfxService {
       applyAstraExecutionPlan(run, run.modelMixPlan);
       run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id), { astraReview: false }));
       await exportTimeline(run, this.store.directory(run.id)); run.status = "ready"; run.progress = "Astra 混音重试完成，请试听复核"; await this.saveProjectVersion(run, "automix");
-    }, "retry-model-mix");
+    }, "automix");
     return { runId: run.id };
-  }  async automix(id: string, body: unknown) {
+  }
+  async automix(id: string, body: unknown) {
     if (this.pending.has(id) || this.locks.has(id)) throw new SfxError("任务处理中", 409);
     this.locks.add(id);
     try {
@@ -1643,6 +1644,8 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
+
 
 
 
