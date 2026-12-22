@@ -99,12 +99,19 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
     signal?.throwIfAborted();
     const batch = executable.slice(offset, offset + batchSize);
     const payload = batch.map((p, index) => anonymousPlacement(run, p, offset + index));
-    const batchPrompt = planPrompt +
-      '\\n用户输入和偏好（优先级最高，必须遵从）：' + JSON.stringify(userBrief) +
-      '\\n视频总时长：' + run.duration + ' 秒。音频输出模式：' + (run.audioOutputMode || 'all') +
-      '\\n全片事件时间线（用于保持动作顺序、接触关系和声音层次）：' + JSON.stringify(sceneTimeline) +
-      '\\n当前只处理第 ' + (Math.floor(offset / batchSize) + 1) + ' 批贴片，共 ' + Math.ceil(executable.length / batchSize) + ' 批。只返回本批次列出的 placementId，不要返回其他贴片，也不要增加新的贴片。' +
-      '\\n本批次贴片与候选素材特征：' + JSON.stringify(payload);
+    const batchPrompt = [
+      '你是本片唯一的声音设计与混音决策模型。当前模型：' + model + '；思考强度：' + effort + '。',
+      '工具不替你判断动作、替换素材、补点位、推断响度或裁剪；你必须自己根据全片事件关系决定本批贴片的 start、sourceOffset、duration、loop、enabled、gainDb、highPassHz。',
+      '优先保证可见接触、攻击、命中、受击、预警、蓄力、释放、主要落地和明确发声；没有独立画面价值的脚步、碎石、衣甲、链条、重复尾声要禁用或压低。',
+      '不增加混响、变速、变调；关键接触前后保留短暂抽静和扎实低频主体。仅环境/音乐允许 loop，所有区间必须在视频和素材范围内；每个 placementId 只返回一次，不得增加或遗漏。',
+      '用户要求与输出模式优先级最高：' + JSON.stringify(userBrief),
+      '视频总时长：' + run.duration + ' 秒；输出模式：' + (run.audioOutputMode || 'all') + '。',
+      '全片事件时间线：' + JSON.stringify(sceneTimeline),
+      '当前只处理第 ' + (Math.floor(offset / batchSize) + 1) + ' 批，共 ' + Math.ceil(executable.length / batchSize) + ' 批；只返回本批次贴片。',
+      '本批贴片与素材声学特征：' + JSON.stringify(payload),
+      '只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"批次依据"}'
+    ].join('\n');
+
     const raw = await requestModelPlan(batchPrompt, model, effort, signal || taskSignal(), 'model-mix');
     const parsed = executionPlan.parse(raw);
     const expected = new Set(payload.map(item => item.id));
