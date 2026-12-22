@@ -36,7 +36,10 @@ export function createPlacements(events: SoundEvent[], assets: AudioAsset[], vid
 
     if (modelDriven) {
       const start = round(Math.max(0, Math.min(videoDuration - .001, sync)));
-      const duration = round(Math.max(.01, Math.min(videoDuration - start, event.end - event.start)));
+      // Keep the neutral shell valid before the model supplies its source edit.
+      // A long visual event can be paired with a short candidate; the shell must
+      // never violate the persisted asset boundary while waiting for Astra.
+      const duration = round(Math.max(.01, Math.min(videoDuration - start, event.end - event.start, asset.duration ?? Infinity)));
       if (duration <= 0) return [];
       const music = event.category === "music";
       const role = ["ambience", "music", "foley", "impact", "whoosh", "texture", "tail"].includes(layer.role)
