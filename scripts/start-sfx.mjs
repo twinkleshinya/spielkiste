@@ -102,6 +102,7 @@ try {
   }
 
   process.env.PORT = port;
+  if (process.env.SPIELKISTE_SFX_ROOT) console.log(`Spielkiste 数据目录：${process.env.SPIELKISTE_SFX_ROOT}`);
   const { serverReady } = await import("../dist/src/ui/server.js");
   await serverReady;
   if (process.env.SPIELKISTE_DISABLE_TOOL_WATCHER !== "1") startToolWatcher(process.cwd());
@@ -114,3 +115,5 @@ try {
   console.error(`启动失败：${error.message}`);
   process.exitCode = 1;
 }
+
+

@@ -11,7 +11,7 @@ import { normalizeUiPath } from "./UiPath.js";
 
 const PORT = Number(process.env.PORT ?? 4317);
 const PUBLIC_DIR = appResource("src", "ui", "public");
-const sfxService = new SfxService();
+const sfxService = new SfxService(path.resolve(process.env.SPIELKISTE_SFX_ROOT || ".output/sfx"));
 
 const folderPickers = new Map<
   string,
@@ -203,3 +203,4 @@ async function getFolderPicker(id: string) {
   const {helper,resultPath,...snapshot}=picker;
   return snapshot;
 }
+
