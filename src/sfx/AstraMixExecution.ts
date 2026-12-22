@@ -87,7 +87,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
     libraryPathCount: run.libraryPaths?.length || 1,
     excludedLibraryCount: run.excludedLibraryPaths?.length || 0
   };
-  const batchSize = executable.length > 12 ? 10 : executable.length;
+  const batchSize = executable.length > 6 ? 6 : executable.length;
   const sceneTimeline = run.events.map(event => ({
     id: event.id, start: event.start, end: event.end, type: event.type,
     description: event.description, actor: event.actor || '', phase: event.phase || '',
@@ -193,5 +193,6 @@ export function modelDuckFilter(placementId: string, placementStart: number, pla
   });
   return ramps.length ? `volume='${ramps.reduce((a,b) => `min(${a},${b})`)}':eval=frame` : '';
 }
+
 
 
