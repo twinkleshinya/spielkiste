@@ -92,7 +92,7 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     {id:"render",status:run.render&&run.render.revision===run.revision?"pass":"review",detail:run.render&&run.render.revision===run.revision?"已有与保存清单一致的预览":"预览缺失或需重新生成"},
     {id:"original-audio",status:run.originalMuted||run.originalGainDb<=-60?"pass":"review",detail:run.originalMuted?"原视频音轨数字静音，仅使用素材库音频":`原视频音轨 ${run.originalGainDb} dB${run.originalGainDb<=-60?"（历史版本近似静音）":"，可能叠加原有效果"}`}
   ];
-  const stageStatus=(id:string)=>id==="timing"?timingOk?timingIssues.length?"partial":run.workflow?.timing==="reused"||!run.workflow&&run.parentRunId?"reused":"complete":"missing"
+  const stageStatus=(id:string)=>id==="timing"?timingOk?timingIssues.length?"partial":run.workflow?.timing==="reused"||!run.workflow&&run.parentRunId?"reused":"complete":run.analysisReport?(timingIssues.length?"partial":"review"):"missing"
     :id==="selection"?run.selectionReport?run.workflow?.selection==="reused"||!run.workflow&&run.parentRunId?"reused":run.selectionReport.status:"missing"
     :id==="source"?run.sourceReview?run.workflow?.source==="reused"?"reused":run.sourceReview.status:(!vocal.length?"skipped":"missing")
     :id==="mix"?mix?"complete":"missing":id==="delivery"?needsArchive?(delivery?.status==="passed"?"complete":delivery?.status==="failed"?"partial":"pending"):run.render&&run.render.revision===run.revision?"complete":"pending":id==="diversity"?layers?unmeasured||duplicates?"partial":"complete":"missing":layers?"complete":"missing";
