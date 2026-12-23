@@ -48,3 +48,4 @@ def wav(f,strict=True):
     x,sr=sf.read(f,always_2d=True)
     check(sr==RATE,'采样率错误 '+str(f))
     return x,stereo(x,strict)
+
