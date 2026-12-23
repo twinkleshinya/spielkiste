@@ -41,6 +41,12 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   const report:SelectionReport={model,processing:'gateway',status:'skipped',analyzedAssets:0,cachedAssets:0,selectedLayers:0,rejectedLayers:0,fallbackLayers:0,pendingAuditionLayers:0,warnings:[],decisions:[],audio:[]};
   const assets=new Map(index.assets.map(a=>[a.id,a]));
   const brief = (options.brief || index) as SelectionOptions["brief"] & Partial<AudioLibraryIndex>;
+  const motifs=new Map<string,number>();
+  const motifFor=(event:SoundEvent)=>{
+    if(!event.direction?.motif)return undefined;
+    if(!motifs.has(event.direction.motif))motifs.set(event.direction.motif,motifs.size+1);
+    return 'motif-'+motifs.get(event.direction.motif);
+  };
   const tasks=events.filter(e=>!e.locked).flatMap(event=>(event.layers||[]).flatMap(layer=>{
     delete layer.astraMix;
     const decision: SelectionReport['decisions'][number]={taskId:`${event.id}:${layer.id}`,eventIds:[event.id],assetId:null,reason:`等待 ${model} 对候选素材作最终判断`,basis:'fallback'};
@@ -60,11 +66,11 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       const keywords=keywordPreferencesFor(event,brief.keywordPreferences).filter(k=>a.relativePath.toLowerCase().includes(k.keyword.toLowerCase())).map(k=>k.keyword);
       return [i,a.relativePath.split(/[\\/]/).slice(-2).join('/').slice(-240),a.duration===undefined?null:Math.floor(a.duration*1000),m?.attackTime===undefined?null:Math.round(m.attackTime*1000),m?.energyEnd===undefined?null:Math.round(m.energyEnd*1000),m?.rms90Db===undefined?null:Math.round(m.rms90Db),a.peakDb===undefined?null:Math.round(a.peakDb),m?.centroid??null,...matchedPaths,...keywords];
     });
-    return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:layer.query,motif:event.direction?.motif,required:event.descriptionRequirementIds||[],category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
+    return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:layer.query,motif:motifFor(event),required:event.descriptionRequirementIds||[],category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));
   if(!tasks.length){report.status='complete';report.elapsedMs=Date.now()-started;return report;}
   report.status='partial';report.ruleRetainedLayers=0;report.selectedLayers=0;
-  const design=options.fullScore?.map(e=>[e.start,e.actor,e.description,e.direction?.kind,e.direction?.db,e.direction?.motif,e.layers?.map(l=>l.astraMix&&assets.get(l.astraMix.assetId)?.fileName)]) ?? tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
+  const design=options.fullScore?.map(e=>[e.start,e.actor,e.description,e.direction?.kind,e.direction?.db,motifFor(e),e.layers?.map(l=>l.astraMix&&assets.get(l.astraMix.assetId)?.fileName)]) ?? tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
   const anonymousPreferences = {
     libraryPreferenceWeights: (brief.libraryPreferences || []).map((p, index) => ({path: `priority-${index + 1}`, directory: path.basename(p.path), weight: p.weight})),
     keywordPreferences: (brief.keywordPreferences || []).map(p => ({keyword: p.keyword, weight: p.weight, scope: p.scope})),
@@ -100,7 +106,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     for(let local=0;local<batch.length;local++){
       const item=batch[local],pick=byTask.get(local),candidate=pick&&pick.pick!==null&&layerCandidate(item.layer,pick.pick,assets);
       if(!pick||!candidate){if(pick?.retryQuery)options.newQueries?.set(item.layer.id,pick.retryQuery);item.decision.assetId=null;item.decision.reason=pick?.reason||model+' 判断候选不符合该层声音意图';item.decision.basis='model-rejected';item.layer.alternatives=structuredClone(item.layer.candidates);item.layer.candidates=[];report.rejectedLayers++;continue;}
-      chosen.push([item.event.start,item.event.description,assets.get(candidate.assetId)!.fileName,item.event.direction?.motif]);
+      chosen.push([item.event.start,item.event.description,assets.get(candidate.assetId)!.fileName,motifFor(item.event)]);
       const trimDb=pick.trimDb;
       item.layer.astraMix={assetId:candidate.assetId,trimDb};
       const selected={...candidate,reason:`${model} 依据全片声音设计选择：${pick.reason||item.event.description}；模型额外衰减 ${trimDb} dB`};
