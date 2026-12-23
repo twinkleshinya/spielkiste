@@ -66,9 +66,14 @@ export function planSourceEdit(event: EventIntent, role: string | undefined, ass
     else if(kind==='strike'||kind==='receive')length=Math.min(length,lead+(kind==='receive'?1.6:2));
   }
   const duration = Math.max(0, roundDown(Math.min(length, videoDuration - start, canLoop ? Infinity : available)));
-  const envelope=kind&&({warning:[.007,.085],prepare:[.032,.16],rush:[.05,.32],swing:[.014,.16],strike:[.005,.20],receive:[.005,.21],land:[.007,.27],recover:[.02,.17]} as Record<string,number[]>)[kind];
-  const fades = edgeFades(duration, duration + .001 < available,
-    envelope?Math.min(envelope[0],Math.max(.005,event.start-start)):0,
-    envelope?Math.min(envelope[1],duration*.24,Math.max(.005,duration-(event.start-start)-.055)):0);
+  const fades=directedFades(kind,duration,Math.max(0,event.start-start),duration+.001<available);
   return { sourceOffset, duration, ...fades, reason, loop: Boolean(canLoop && sourceOffset + duration > (asset.duration ?? Infinity)) };
+}
+
+/** Common edge treatment for saved independent scores and model-designed edits. */
+export function directedFades(kind:string|undefined,duration:number,lead:number,cropped=true){
+  const envelope=kind&&({warning:[.007,.085],prepare:[.032,.16],rush:[.05,.32],swing:[.014,.16],strike:[.005,.20],receive:[.005,.21],land:[.007,.27],recover:[.02,.17]} as Record<string,number[]>)[kind];
+  return edgeFades(duration,cropped,
+    envelope?Math.min(envelope[0],Math.max(.005,lead)):0,
+    envelope?Math.min(envelope[1],duration*.24,Math.max(.005,duration-lead-.055)):0);
 }

@@ -88,7 +88,7 @@ export const ModelMixPlacementSchema = z.object({
   reason: z.string().min(1).max(2000)
 });
 export const ModelMixDuckSchema = z.object({
-  sourcePlacementId: z.string().min(1), targetPlacementIds: z.array(z.string().min(1)).max(1000),
+  syncSeconds:z.number().finite().nonnegative().optional(), sourcePlacementId: z.string().min(1), targetPlacementIds: z.array(z.string().min(1)).max(1000),
   floor: z.number().finite().min(0).max(1),
   attackSeconds: z.number().finite().nonnegative().max(2),
   holdSeconds: z.number().finite().nonnegative().max(5),
