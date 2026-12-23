@@ -181,7 +181,7 @@ export function buildScore(run:SfxRun,v:Clock,active:SoundPlacement[]){
     const hit=e.contactOutcome==='hit'&&e.targetActor&&e.targetActor!==actor;
     return {frame,at:+at.toFixed(6),delta:pos+lead-ms(at),pos,src,lead,sync:src+lead,length,end:(pos+length)/1000,
       fade:ms(p.fadeIn),tail:ms(p.fadeOut),role,actor,kind,group,db:e.direction?.db??Math.min(0,p.gainDb),range:e.distance?.range||'unknown',
-      sound:text(e.description||e.type,200),query:text(layer?.query||e.query||e.type,160),proof:text(e.evidence||e.description||e.type,400),
+      sound:text(e.description||e.type,200),query:text(layer?.query||e.query||e.type,160),proof:text(e.evidence||e.description||e.type,400),loop:Boolean(p.loop),
       ...(kind==='strike'?{outcome:hit?'hit':e.contactOutcome==='miss'?'miss':'uncertain',...(hit?{target:text(e.targetActor!)}:{})}:{}),
       ...(kind==='receive'&&attack?{attackFrame:frameAt(v,attack.start)}:{}),...(e.direction?.motif?{motif:text(e.direction.motif,40)}:{}),
       assetId:p.assetId,file:options[i].choices[0].relativePath,library:options[i].choices[0].library,...(accent?{sha256:accent.sha256}:{})};
@@ -253,4 +253,5 @@ export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promi
   await fs.rm(dir,{force:true,recursive:true}).catch(()=>{});
   return {status:'passed',runId:run.id,revision:run.revision,key,cues:q.cues,tracks:q.tracks,native:q.native.status==='passed',converted:q.convertedFiles,nullRmsDb:q.nullRmsDb,stereoPolicy:policy(run)};
 }
+
 

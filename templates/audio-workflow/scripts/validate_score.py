@@ -44,7 +44,13 @@ def cut(c, x, video, strict):
     default={'ambience':duration,'impact':800,'whoosh':700,'tail':700}.get(c['role'],580)
     default=c.get('span', default)
     length=c.get('length',min(room,round(c['end']*1000)-pos if 'end' in c else default+lead))
-    check(lead<length<=room and pos+length>round(c['at']*1000),'素材或片尾余量不够')
+    # Continuous ambience/music may loop in REAPER. Validate one source cycle only; the final score length may span the video.
+    if c.get('role') in ('ambience','music') and c.get('loop'):
+        source_room=len(x)//48-src
+        check(lead<source_room,'素材或片尾余量不够')
+        length=min(length,duration-pos)
+    else:
+        check(lead<length<=room and pos+length>round(c['at']*1000),'素材或片尾余量不够')
     if 'end' in c and 'length' in c:check(abs(round(c['end']*1000)-pos-length)<=1,'end 与 pos + length 不一致')
     # Only the automatic candidate pass sets singleHit. Never revise edited
     # ranges on delivery, even if the source contains a series of impacts.
@@ -109,3 +115,4 @@ def prepare(w):
     print(f"已核对 {len(s['cues'])} 个片段和 {len(assets)} 个文件")
 
 if __name__=='__main__':prepare(Path(sys.argv[1]))
+
