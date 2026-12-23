@@ -189,10 +189,10 @@ export class SfxRenderer {
       tracks.push(base);
       for (let i = 0; i < active.length; i += 16) {
         const batch = active.slice(i, i + 16); const args: string[] = ["-hide_banner", "-loglevel", "error", "-y"];
-        for (const p of batch) args.push(...(p.loop ? ["-stream_loop", "-1"] : []), "-ss", String(p.sourceOffset), "-t", String(p.duration), "-i", run.assets.find(a => a.id === p.assetId)!.path);
+        for (const p of batch) args.push(...(p.loop ? ["-stream_loop", "-1", "-t", String(p.duration+p.sourceOffset+.05)] : ["-ss", String(p.sourceOffset), "-t", String(p.duration)]), "-i", run.assets.find(a => a.id === p.assetId)!.path);
         const filters = batch.map((p, j) => {
           const {duck,highPass,fades}=clipProcessing(run,p,active,planned);
-          return `[${j}:a:0]${[`aresample=${rate}`,highPass, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
+          return `[${j}:a:0]${[`aresample=${rate}`,p.loop?`atrim=start_sample=${Math.round(p.sourceOffset*output.sampleRate)}:end_sample=${Math.round((p.sourceOffset+p.duration)*output.sampleRate)}`:"",highPass, "aformat=channel_layouts=stereo", "asetpts=PTS-STARTPTS", `volume=${p.gainDb}dB`, duck, ...fades, `adelay=${Math.round(p.start * 1000)}:all=1`].filter(Boolean).join(",")}[a${j}]`;
         });
         // Mixed short inputs can lose continuous timestamps; bound padding and trimming by samples.
         filters.push(`${batch.map((_, j) => `[a${j}]`).join("")}amix=inputs=${batch.length}:normalize=0:duration=longest,apad=whole_len=${sampleCount},atrim=end_sample=${sampleCount},asetpts=N/SR/TB[mix]`);

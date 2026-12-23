@@ -20,7 +20,12 @@ def reconstruct(dest, manifest):
             return np.frombuffer(b,dtype='<f4').reshape(-1,2).astype('float64')
         start=row['src']*48; pos=row['pos']*48; n=row['length']*48; end=start+n
         loop=['-stream_loop','-1'] if row.get('loop') else []
-        cut=apply([*loop,'-ss',row['src']/1000,'-t',row['length']/1000],[f"volume={row['gainDb']}dB",row['duck']])/gain
+        args=['-ss',row['src']/1000,'-t',row['length']/1000]
+        if loop:
+            args=[*loop,'-t',end/RATE+.05]
+            common.insert(1,f'atrim=start_sample={start}:end_sample={end}')
+        cut=apply(args,[f"volume={row['gainDb']}dB",row['duck']])/gain
+        if loop: common.pop(1)
         full=apply([],[]) if hp else sf.read(src,always_2d=True)[0]
         if loop and end>len(full):
             # Keep the original unmodified. Print the exact repeat sequence
