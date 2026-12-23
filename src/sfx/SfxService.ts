@@ -176,6 +176,10 @@ export class SfxService {
       if(run.status!=='ready'||run.revision!==input.revision||!usesScore(run)||run.render?.revision!==run.revision)throw new SfxError('请先更新当前版本预览',409);
       run.render.delivery=await deliverWorkflow(this.root,run,input.native);
       await this.store.save(run);
+      try {
+        const usage=JSON.parse(await fs.readFile(path.join(this.store.directory(run.id),'usage-report.json'),'utf8'));
+        await writeJson(path.join(this.store.directory(run.id),'workflow-report.json'),buildWorkflowReport(run,usage));
+      } catch { /* delivery remains valid even if report rewrite is unavailable */ }
       return run.render.delivery;
     }finally{this.locks.delete(id);}
   }
@@ -1648,6 +1652,7 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
 
 
 
