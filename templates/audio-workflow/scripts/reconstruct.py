@@ -26,7 +26,7 @@ def reconstruct(dest, manifest):
             # Keep the original unmodified. Print the exact repeat sequence
             # into the processed handle so time-varying ducking is not looped.
             full=np.tile(full,((end+len(full)-1)//len(full),1))[:end]
-        check(len(cut)==n and end<=len(full) and pos+n<=len(preview),'处理长度不符 '+row['id'])
+        check(len(cut)==n and end<=len(full) and pos+n<=len(preview),f"处理长度不符 {row['id']}：读取{len(cut)} 期望{n} 源{len(full)} 入点{start} 时间线{pos} 总混{len(preview)} 循环{bool(loop)}")
         # Ease the difference between continuous and cut filter states outside the audible window.
         for edge,ix,step in [(start,0,-1),(end-1,-1,1)]:
             count=min(720,(len(full)-edge-1 if step==1 else edge))
