@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto';
 import { z } from 'zod';
 import path from 'node:path';
 import { type Scene } from './models.js';
@@ -30,14 +31,18 @@ export function parseWholeFilm(raw:unknown,duration:number,withBrief:boolean){
   if(constraints?.conflicts.length)throw new Error(`描述要求冲突，请补充说明：${constraints.conflicts.join('；')}`);
   const ids=new Set(constraints?.requirements.filter(r=>r.requiresSound).map(r=>r.id));
   if(constraints&&new Set(constraints.requirements.map(r=>r.id)).size!==constraints.requirements.length)throw new TimingAnswerError('重复的要求编号');
-  const parts=cues.flatMap(({voices,...anchor})=>[anchor,...voices.map(v=>({
-    actor:anchor.actor,range:anchor.range,proof:anchor.proof,requirementIds:anchor.requirementIds,
-    ...v
-  }))]);
+  const parts=cues.flatMap(({voices,...anchor})=>{
+    const id=typeof anchor.id==='string'?anchor.id:randomUUID();
+    return [{...anchor,id,sourceAttackEventId:undefined},...voices.map(v=>({
+      actor:anchor.actor,range:anchor.range,proof:anchor.proof,requirementIds:anchor.requirementIds,
+      ...v,sourceAttackEventId:anchor.kind==='strike' && anchor.outcome==='hit' && v.kind==='receive' && (v.actor??anchor.actor)===anchor.target ? id : undefined
+    }))];
+  });
   const events=parts.map(c=>{
     if(c.requirementIds.some(id=>!ids.has(id))||constraints?.exclusive&&!c.requirementIds.length)throw new TimingAnswerError('点位超出用户指定范围');
     const [e]=directedEvents({cues:[c.kind==='ambience'?{...c,kind:'other'}:c]},0,duration,duration,1/30);
     if(c.kind==='ambience'){e.category='ambience';e.type='ambience';}
+    if(c.sourceAttackEventId)e.sourceAttackEventId=c.sourceAttackEventId;
     if(constraints){e.descriptionAllowed=true;e.descriptionRequirementIds=c.requirementIds;}
     return e;
   }).sort((a,b)=>a.start-b.start);

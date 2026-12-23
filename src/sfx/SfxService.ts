@@ -254,6 +254,9 @@ export class SfxService {
     if(action==='resume'){
       if(run.status==='cancelled')throw new SfxError('该任务已终止，请从原版本重新发起。',409);
       if(!['failed','paused'].includes(run.status))throw new SfxError('当前任务无需继续',409);
+      if(run.workflow?.options.audioWorkflow==='1.0.0' && run.selectionReport?.model===run.workflow.requestedModel && run.selectionReport?.fallbackLayers===0 && run.placements.length && !run.modelMixPlan && !run.render && run.workflow.selection==='fresh'){
+        return this.retryModelMix(id,{revision:run.revision});
+      }
       const source=run.parentRunId?await this.readRun(run.parentRunId):run;
       const operation=run.taskControl?.operation||run.workflow?.options.operation||run.workflow?.operation;
       // Failed/restarted tasks re-enter their original operation from its preserved source.
@@ -1209,7 +1212,8 @@ export class SfxService {
       run.modelMixPlan = await requestModelMixPlan(run, taskSignal());
       if (!run.modelMixPlan) throw new SfxError(`${run.workflow?.requestedModel} 未返回混音方案`);
       applyAstraExecutionPlan(run, run.modelMixPlan);
-      run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id), { astraReview: false }));
+      assertRequiredAudio(run);
+      run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id), { astraReview: true }));
       await exportTimeline(run, this.store.directory(run.id)); run.status = "ready"; run.progress = "Astra 混音重试完成，请试听复核"; await this.saveProjectVersion(run, "automix");
     }, "automix");
     return { runId: run.id };
@@ -1225,7 +1229,8 @@ export class SfxService {
       const run = await this.store.createRun({ projectId: source.projectId, name: `${source.name} · 自动混音`.slice(0, 120), videoPath: source.videoPath, libraryPath: source.libraryPath, libraryPaths:source.libraryPaths, libraryPreferences:source.libraryPreferences,keywordPreferences:source.keywordPreferences,excludedLibraryPaths:source.excludedLibraryPaths,excludedKeywords:source.excludedKeywords,workflowPreset:"custom",musicLibraryPath: source.musicLibraryPath, audioOutputMode: source.audioOutputMode || "all", musicEnabled: source.musicEnabled !== false, aiSelection: source.aiSelection,originalGainDb:source.originalGainDb,autoMix: true });
       Object.assign(run, structuredClone({ ...creativeFields(source),duration: source.duration, originalGainDb: source.originalGainDb,originalMuted:source.originalMuted===true,assets: source.assets, events: source.events, placements: source.placements, modelMixPlan: source.modelMixPlan, scenes: source.scenes, analysisMode: source.analysisMode, analysisReport: source.analysisReport, selectionReport: source.selectionReport,selectionScope: source.selectionScope,sourceReview:source.sourceReview }));
       run.workflow=structuredClone(source.workflow||workflowSnapshot("custom",{analysisMode:source.analysisMode,selectionScope:source.selectionScope||"full",musicEnabled:source.musicEnabled!==false,aiSelection:source.aiSelection===true,autoMix:true,originalGainDb:source.originalGainDb}));
-      run.modelMixPlan = structuredClone(source.modelMixPlan);      // Repair legacy continuous shells before the retry reaches strict timeline validation.
+      run.modelMixPlan = structuredClone(source.modelMixPlan);
+      // Repair legacy continuous shells before the retry reaches strict timeline validation.
       // Only ambience/music may loop; one-shot action clips stay bounded to their source.
       for (const placement of run.placements) {
         const asset = run.assets.find(item => item.id === placement.assetId);
@@ -1282,7 +1287,7 @@ export class SfxService {
           applyAstraExecutionPlan(run, run.modelMixPlan, undefined, { preserveSource: !input.reviewSource });
         }
         await writeJson(path.join(this.store.directory(run.id), "name-stage-review.json"), { sourceRunId: id, policy: "advisory", repairs: [], advisories });
-        if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:false,videoSource:source.render?.video}));
+        if (input.autoRender) run.render = await usagePhase("render-and-mix", () => new SfxRenderer().renderPreview(run, this.store.directory(run.id),{astraReview:input.astraReview,videoSource:source.render?.video}));
         else if (!isModelDriven(run.workflow?.requestedModel)) { const mixed = planAutoMix(run,{preserveSourceEdits:!input.reviewSource}); run.placements = mixed.placements; run.mixReport = mixed.report; }
         run.status = "ready"; run.progress = "自动混音版本已生成，原版本已保留";
         await exportTimeline(run, this.store.directory(run.id)); await this.saveProjectVersion(run, "automix");
