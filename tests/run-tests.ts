@@ -447,3 +447,4 @@ console.log('Astra frame sync, strict and converted stereo, editable and verifie
 
 
 
+await (await import('./sfx-independent-voices.test.js')).testIndependentVoices();
