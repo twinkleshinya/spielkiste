@@ -29,6 +29,15 @@ export async function testIndependentVoices(){
     let supplied='';
     await selectAstra([event],{...index,assets:measured},{outputDir:temp,cacheDir:temp,strictStereoVerified:true},'max',async input=>{supplied=input;return {picks:[{task:0,pick:0}]};});
     assert.match(supplied,/原生 48000 Hz 双声道/);assert.match(supplied,/沿面接触后身体向后弹出/);
+    const options={outputDir:path.join(temp,'resume'),cacheDir:temp,strictStereoVerified:true,resumeDir:temp};
+    let asked=0;
+    const decide=async()=>{asked++;return {picks:[{task:0,pick:0}]};};
+    const saved=await selectAstra([event],{...index,assets:measured},options,'max',decide);
+    assert.equal(saved.selectedLayers,1);assert.equal(asked,0,'explicit resume reuses the validated result of identical candidates');
+    const changed=structuredClone(measured);changed[0].acoustics.fingerprint='different';
+    await selectAstra([event],{...index,assets:changed},options,'max',decide);
+    await selectAstra([event],{...index,assets:measured},{...options,resumeDir:undefined},'max',decide);
+    assert.equal(asked,2,'changed recordings and fresh analyses must never reuse old decisions');
     const names=[...Array.from({length:120},(_,n)=>'heavy_chain_block_'+n+'.wav'),'chain_rattle.wav','heavy_release.wav'];
     const query:SfxRun['events'][number]={...event,query:'heavy chain',layers:[]};modelSearch({...index,assets:names.map(id=>({...index.assets[0],id,fileName:id,relativePath:id}))})(query);
     for(const term of names.slice(-2))assert.ok(query.candidates.slice(0,24).find(c=>c.assetId===term),'numbered variations cannot displace distinct recordings');
