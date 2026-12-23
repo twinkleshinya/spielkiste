@@ -16,7 +16,7 @@ export const SFX_WORKFLOW = {
   // the same overlapping windows; request and media-tool cancellation remain
   // available through the task controls.
   timing: {astraWholeSeconds:20,astraWholeFrames:24,astraOverviewFrames:18,astraWindowSeconds:12,astraOverlapSeconds:.38,astraAuditFrames:24,fps:5,frameWidth:1024,windowSeconds:6,hopSeconds:5.6,reviewFps:12,reviewSeconds:3,reviewHopSeconds:2.8,contactFps:30},
-  independent:{searchLimit:96,measuredFamilies:12,choices:8,warningSeconds:.403,warningBoostDb:30,maxCorrectionDb:4,mixReviewLimitDb:9},
+  independent:{manifestSize:24,searchLimit:96,measuredFamilies:12,choices:8,warningSeconds:.403,warningBoostDb:30,maxCorrectionDb:4,mixReviewLimitDb:9},
   candidates: {searchLimit:40,measuredFamilies:8,alternatives:5,durationSimilarity:.8,bandSimilarity:.985,envelopeSimilarity:.965,centroidDifference:220},
   libraryPreference:{baseWeight:1,defaultWeight:3,minWeight:1,maxWeight:10,maxPaths:12,bonusPerStep:.04,maxBonus:4,overlap:"max",relevanceFirst:true},
   keywordPreference:{defaultWeight:3,minWeight:1,maxWeight:10,maxKeywords:12,match:"literal-name-tokens",overlap:"max",sharedPreferenceBudget:true,relevanceFirst:true},
