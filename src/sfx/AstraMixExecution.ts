@@ -47,7 +47,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
   const model = run.workflow?.requestedModel || ASTRA_MODEL;
   const events=new Map(run.events.map(e=>[e.id,e])),assets=new Map(run.assets.map(a=>[a.id,a]));
-  const reference=z.array(z.tuple([z.string(),z.string(),z.string(),z.number(),z.number(),z.number()])).safeParse(run.workflow?.options.referenceEdits);
+  const reference=z.array(z.tuple([z.string(),z.string(),z.string(),z.number(),z.number(),z.number()])).safeParse(run.workflow?.options?.referenceEdits);
   const sources=executable.map((p,i)=>{
     const e=events.get(p.eventId),a=assets.get(p.assetId);
     if(!e||!a?.duration)throw new Error('缺少混音所需的事件或素材时长：'+p.id);
