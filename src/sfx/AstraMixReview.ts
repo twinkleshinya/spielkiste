@@ -1,3 +1,4 @@
+import {referenceDynamics} from './ReferenceDynamics.js';
 import {creativeContext} from './CreativeBrief.js';
 import {z} from 'zod';
 import {requestPlan} from './AstraSelector.js';
@@ -42,7 +43,7 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
     const end=Math.min(i+batchSize,rows.length);
     run.progress=`${run.workflow?.requestedModel || "所选模型"} 根据初混电平复核全片动作强弱 ${i+1}–${end}/${rows.length}`;
     const detail=modelMix?'末尾附意图、景别、预警标识及当前增益。素材已按裁剪、高通、避让和淡化实测，保留运动承接，平衡相邻接触强弱。'+creativeContext(run):'';
-    const input=prompt+detail+'只处理编号'+i+'至'+(end-1)+'。'+JSON.stringify(modelMix?data:data.slice(Math.max(0,i-8),end+8));
+    const input=prompt+detail+referenceDynamics(run)+'只处理编号'+i+'至'+(end-1)+'。'+JSON.stringify(modelMix?data:data.slice(Math.max(0,i-8),end+8));
     try{
       const {moves}=answer.parse(await ask(input,run.workflow?.reasoningEffort||'high',taskSignal(),'astra-mix'));
       if(moves.length!==end-i||new Set(moves.map(([n])=>n)).size!==moves.length||moves.some(([n])=>n<i||n>=end))continue;

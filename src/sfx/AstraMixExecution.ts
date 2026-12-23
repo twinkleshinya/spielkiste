@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {prepareRecovery,TimingAnswerError} from './AdaptiveAnalysis.js';
 import { creativeContext } from './CreativeBrief.js';
 import {MODEL_SOUND_DESIGN_CONTRACT,TOOL_EXECUTION_CONTRACT} from './ModelSoundDesign.js';
+import {referenceDynamics} from './ReferenceDynamics.js';
 import {directedFades} from './ClipEdit.js';
 import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
 import type { AiReasoningEffort } from './SfxAiConfig.js';
@@ -65,7 +66,7 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
   const fixed=run.placements.filter(p=>p.locked||preserved.has(p.id)).map(p=>[millis(p.start),millis(p.duration),events.get(p.eventId)?.description,p.gainDb]);
   for(let offset=0;offset<sources.length;offset+=batchSize){
     const end=Math.min(offset+batchSize,sources.length);
-    const prompt=planPrompt+creativeContext(run)+'\n片长ms '+duration+'；锁定参考[起点,长度,意图,dB]：'+JSON.stringify(fixed)+'\n全片：'+JSON.stringify(full)+'\n仅为编号 '+offset+' 至 '+(end-1)+' 返回 edits 和由其触发的 ducks。';
+    const prompt=planPrompt+creativeContext(run)+referenceDynamics(run)+'\n片长ms '+duration+'；锁定参考[起点,长度,意图,dB]：'+JSON.stringify(fixed)+'\n全片：'+JSON.stringify(full)+'\n仅为编号 '+offset+' 至 '+(end-1)+' 返回 edits 和由其触发的 ducks。';
     let feedback='';
     const accepted=new Map<number,ModelMixPlan['placements'][number]>();
     let savedWindows:ModelMixPlan['ducks']|undefined;

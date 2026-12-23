@@ -4,6 +4,7 @@ import {eligibleAssets} from './AssetExclusions.js';
 import {isMusicAsset} from './AudioLibraryIndexer.js';
 import {creativeContext,projectProcessingPolicy} from './CreativeBrief.js';
 import {MODEL_SOUND_DESIGN_CONTRACT} from './ModelSoundDesign.js';
+import {mixEnvelope} from './AstraMixReview.js';
 import {requestModelPlan} from './AstraSelector.js';
 import {prepareRecovery,TimingAnswerError} from './AdaptiveAnalysis.js';
 import {meterManifest,usesScore} from './AudioWorkflow.js';
@@ -47,6 +48,15 @@ export async function applyProjectReference(run:SfxRun,reference:SfxRun,dir:stri
   }));
   const info=(a:AudioAsset)=>[a.fileName,a.duration,a.acoustics?.attackTime,a.acoustics?.rms90Db,a.acoustics?.centroid];
   const same=Boolean(run.workflow?.options.videoSha256&&run.workflow.options.videoSha256===reference.workflow?.options.videoSha256);
+  // Absolute-time dynamics are meaningful only for identical video bytes and
+  // an up-to-date, effects-only preview with no contributing original track.
+  delete run.workflow!.options.referenceEnvelope;
+  if(same&&reference.audioOutputMode==='sfx'&&reference.originalMuted&&reference.render?.audio&&reference.duration<=60){
+    try{
+      const curve=await mixEnvelope(reference.render.audio);
+      if(curve.length>=Math.floor(run.duration*20)&&curve.every(Number.isFinite))run.workflow!.options.referenceEnvelope=curve.map(v=>Math.round(v));
+    }catch(error){signal?.throwIfAborted();run.warnings.push('参考版总混无法测量，仅对照已有素材和剪辑。');}
+  }
   const referenceRows=available.map(({asset,e,p},i)=>[i,e.start,e.description,p.sourceOffset,p.duration,p.gainDb,...info(asset)]);
   if(!tasks.length)throw new SfxError('所选项目没有可供复核的声部');
   const changed:Array<[number,number,number,string]>=[];
