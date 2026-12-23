@@ -866,7 +866,7 @@ export class SfxService {
       : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;})); else await this.lookupByModel(run,reviewed,this.runIndex(run),signal);
     await this.inspectManifest(run,reviewed,signal);
-    const selectionOptions={newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
+    const selectionOptions={strictStereoVerified:isAstra(run.workflow?.requestedModel)&&usesScore(run)&&run.workflow?.options.stereoPolicy!=='convert',newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     const effectiveBrief = creativeFields(run);
     run.selectionReport = await usagePhase("audio-selection", () => {
       if (localOnly) {
@@ -903,7 +903,7 @@ export class SfxService {
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; })); else await this.lookupByModel(run,events,index,signal);
     await this.inspectManifest(run,events,signal);
-    const selectionOptions={newQueries:new Map<string,string>(),brief:creativeFields(brief ? {...run,...brief} : run),
+    const selectionOptions={strictStereoVerified:isAstra(run.workflow?.requestedModel)&&usesScore(run)&&run.workflow?.options.stereoPolicy!=='convert',newQueries:new Map<string,string>(),brief:creativeFields(brief ? {...run,...brief} : run),
       outputDir: this.store.directory(run.id),
       cacheDir: path.join(this.root, "audio-selection-cache"),
       signal,
