@@ -2,9 +2,10 @@ import { isAstra, isModelDriven, ASTRA_MODEL } from './WorkflowPolicy.js';
 import { requestModelPlan } from './AstraSelector.js';
 import { taskSignal } from './TaskControl.js';
 import { z } from 'zod';
+import {prepareRecovery,TimingAnswerError} from './AdaptiveAnalysis.js';
 import { creativeContext } from './CreativeBrief.js';
 import {MODEL_SOUND_DESIGN_CONTRACT,TOOL_EXECUTION_CONTRACT} from './ModelSoundDesign.js';
-import {edgeFades} from './ClipEdit.js';
+import {directedFades} from './ClipEdit.js';
 import { ModelMixPlanSchema, round, type ModelMixPlan, type SfxRun } from './models.js';
 import type { AiReasoningEffort } from './SfxAiConfig.js';
 
@@ -26,43 +27,18 @@ const executionPlan = ModelMixPlanSchema.extend({
   if (ids.size !== value.placements.length) ctx.addIssue({ code: 'custom', message: '混音方案包含重复贴片编号' });
 });
 
-function anonymousPlacement(run: SfxRun, p: SfxRun['placements'][number], index: number) {
-  const event = run.events.find(e => e.id === p.eventId);
-  const asset = run.assets.find(a => a.id === p.assetId);
-  if (!event || !asset) throw new Error(`贴片 ${p.id} 缺少事件或素材`);
-  return {
-    id: p.id, index,
-    // Local shell timing is intentionally omitted; Astra must choose it.
-    category: p.category, role: p.role || event.category, enabled: p.enabled,
-    event: {
-      start: event.start, end: event.end, type: event.type, description: event.description,
-      actor: event.actor || '', phase: event.phase || '', category: event.category,
-      importance: event.importance || 'detail', direction: event.direction?.kind || 'other',
-      designDb: event.direction?.db ?? null, focus: event.direction?.focus || null,
-      distance: event.distance?.range || 'unknown', distanceDb: p.perspective?.distanceGainDb ?? 0,
-      contactOutcome: event.contactOutcome || null, targetActor: event.targetActor || null
-    },
-    asset: {
-      duration: asset.duration ?? null, onset: asset.onset ?? null, peakDb: asset.peakDb ?? null,
-      rmsDb: asset.rmsDb ?? null, attackTime: asset.acoustics?.attackTime ?? null,
-      energyEnd: asset.acoustics?.energyEnd ?? null, rms90Db: asset.acoustics?.rms90Db ?? null,
-      centroid: asset.acoustics?.centroid ?? null, bands: asset.acoustics?.bands ?? null,
-      envelope: asset.acoustics?.envelope ?? null
-    }
-  };
-}
-
-const planPrompt = `${MODEL_SOUND_DESIGN_CONTRACT}
+const millis=(t:number)=>Math.round(t*1000);
+const compactPlan=z.object({
+  // The model chooses the audible sync inside the file and its lead-in. The
+  // host translates these coordinates into exact, frame-aligned edit ranges.
+  edits:z.array(z.tuple([z.number().int(),z.number().int().nonnegative(),z.number().int().nonnegative(),z.number().int().min(10),z.number().min(-60).max(12),z.number().min(0).max(20000),z.boolean(),z.boolean(),z.string().min(1).max(200)])),
+  ducks:z.array(z.tuple([z.number().int(),z.array(z.number().int()).min(1),z.number().min(0).max(1),z.number().int().min(0).max(2000),z.number().int().min(0).max(5000),z.number().int().min(0).max(5000)])),
+  reason:z.string().max(1200)
+});
+const planPrompt=`${MODEL_SOUND_DESIGN_CONTRACT}
 ${TOOL_EXECUTION_CONTRACT}
-你是本片唯一的声音设计与混音决策者。工具不会替你判断、补层、改点位、改素材或推断响度。
-请根据整片动作关系和每个贴片的匿名声学特征，返回可直接执行的完整混音方案：
-1. 每个未锁定贴片必须返回且只能返回一次；placementId 必须原样复制。
-2. 你决定 start、sourceOffset、duration、是否 loop、gainDb 和 highPassHz。start 是贴片真正开始播放的绝对秒数，不要用工具默认值；fadeIn/fadeOut 只作为建议字段返回，最终由工具按固定 5ms/80ms 边缘规则执行。
-3. sourceOffset/duration 必须来自该素材时长和声学特征；不要把整段长文件当作尾音，也不要截断主体声体。所有区间必须落在视频和素材范围内。
-4. 你决定所有让位关系 ducks。sourcePlacementId 是前景声，targetPlacementIds 是需要让位的贴片；没有依据就返回空数组。
-5. 主击/命中/受击/吼叫/蓄力/预警按画面重要性和距离分层；可见接触和物理碎裂要有扎实主体，临界点前后保留短暂抽静与低频核心；普通脚步、衣甲、碎屑、链条轻响和尾音只能在画面有独立价值时保留并压低，否则删除或禁用。不要增加混响、变速或变调。
-6. targetLufs 和 truePeakDb 只给总线技术目标，不改变相对层级。重音对齐关系为 start+attackTime-sourceOffset=画面同步点，尽量在一帧内。按实测rms90Db和峰值估算各贴片响度，避免弱声被吞。约束中指定的声音必须 enabled=true，禁用内容不得混入。每段只用一次明确起音，保留自然尾部。所有时间用秒，至多3位小数，gainDb为-60到12；fadeIn/fadeOut不要用来改变固定工具淡化规范。ducks只允许使用形如 {"sourcePlacementId":"前景id","targetPlacementIds":["背景id"],"floor":0.6,"attackSeconds":0.04,"holdSeconds":0.08,"releaseSeconds":0.2,"reason":"理由"} 的条目。
-只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"全片混音依据"}。`;
+统一混音。对照全片每个声部的文件名与实测数据，先判断主次、距离、每一击的相对表现和承接，避免各批单独归一化。保持运动、惯性、发力和受击清晰，控制末端滑行、衣甲和脚步，只禁用重复噪点和明显错配。不能禁用用户明确要求的声部。高通按音色保留重击低频，0为关闭。不另加混响、变调或变速。相同预警保持相同音色、源区间、短起音与释放。增益是加在原素材上的分贝，不是目标响度！结合90ms最大RMS、峰值、设计相对dB、选材微调和远近自行决定，主击短时RMS可参考-15dBFS，确保清晰过渡和各次接触有层次。距离与微调只算一次。需要避让时按接触点给出短窗，不要压掉整个运动和自然尾音。
+时间一律整数毫秒。输入每行[编号,画面同步点T,预期结束,意图,角色,动作,距离,设计dB,选材微调dB,提示标识,必需,文件名,文件长度D,起音,首次强起音,能量尾端,90ms最大RMS,峰值,16格相对包络,采样窗口长度]。结合起音、首次强起音和包络选素材内部真正要对画的重音 S，保留合适前沿 L（0≤L≤min(T,S)），贴片从画面 T-L 和素材 S-L 开始。长度 N 含前沿和释放；N>L，N≤片长-T+L；非循环时 N≤D-S+L。保留自然尾音，不要带出下一独立动作。仅音乐或环境且文件确实适合循环才可循环。所有编号必须且只能处理一次。每项 edits 格式 [编号,S,L,N,增益dB(-60至12),高通Hz,是否启用boolean,是否循环boolean,简短依据]，ducks 格式 [前景编号,[避让编号],保留比例0到1,提前ms,保持ms,释放ms]。只返回 JSON {"edits":[],"ducks":[],"reason":"全片动态关系"}。`;
 
 export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, preservePlacementIds?: ReadonlySet<string>): Promise<ModelMixPlan | undefined> {
   const preserved = preservePlacementIds || new Set<string>();
@@ -70,71 +46,51 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
   if (!isModelDriven(run.workflow?.requestedModel) || !executable.length) return undefined;
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
   const model = run.workflow?.requestedModel || ASTRA_MODEL;
-  const userBrief = {
-    videoDescription: run.videoDescription,
-    soundRequirements: run.soundRequirements,
-    style: run.style,
-    referenceWorks: run.referenceWorks,
-    creativeBrief: creativeContext(run),
-    descriptionConstraints: run.descriptionConstraints,
-    audioOutputMode: run.audioOutputMode,
-    libraryRootNames: run.libraryRootNames || run.libraryPaths?.map(value => value.split(/[\\/]/).at(-1)).filter(Boolean),
-    libraryPreferences: (run.libraryPreferences || []).map((item, index) => ({ path: `priority-${index + 1}`, directory: item.path.split(/[\\/]/).at(-1), weight: item.weight })),
-    keywordPreferences: run.keywordPreferences || [],
-    excludedKeywords: run.excludedKeywords || [],
-    excludedLibraryPathNames: (run.excludedLibraryPaths || []).map(value => value.split(/[\\/]/).at(-1)),
-    libraryCount: run.assets.length,
-    libraryPathCount: run.libraryPaths?.length || 1,
-    excludedLibraryCount: run.excludedLibraryPaths?.length || 0
-  };
-  const batchSize = executable.length > 6 ? 6 : executable.length;
-  const sceneTimeline = run.events.map(event => ({
-    id: event.id, start: event.start, end: event.end, type: event.type,
-    description: event.description, actor: event.actor || '', phase: event.phase || '',
-    category: event.category, importance: event.importance || 'detail',
-    distance: event.distance?.range || 'unknown', contactOutcome: event.contactOutcome || null
-  }));
-  const plans: z.infer<typeof executionPlan>[] = [];
-  for (let offset = 0; offset < executable.length; offset += batchSize) {
-    signal?.throwIfAborted();
-    const batch = executable.slice(offset, offset + batchSize);
-    const payload = batch.map((p, index) => anonymousPlacement(run, p, offset + index));
-    const batchPrompt = [
-      '你是本片唯一的声音设计与混音决策模型。当前模型：' + model + '；思考强度：' + effort + '。',
-      '工具不替你判断动作、替换素材、补点位、推断响度或裁剪；你必须自己根据全片事件关系决定本批贴片的 start、sourceOffset、duration、loop、enabled、gainDb、highPassHz。',
-      '优先保证可见接触、攻击、命中、受击、预警、蓄力、释放、主要落地和明确发声；没有独立画面价值的脚步、碎石、衣甲、链条、重复尾声要禁用或压低。',
-      '不增加混响、变速、变调；关键接触前后保留短暂抽静和扎实低频主体。仅环境/音乐允许 loop，所有区间必须在视频和素材范围内；每个 placementId 只返回一次，不得增加或遗漏。',
-      '用户要求与输出模式优先级最高：' + JSON.stringify(userBrief),
-      '视频总时长：' + run.duration + ' 秒；输出模式：' + (run.audioOutputMode || 'all') + '。',
-      '全片事件时间线：' + JSON.stringify(sceneTimeline),
-      '当前只处理第 ' + (Math.floor(offset / batchSize) + 1) + ' 批，共 ' + Math.ceil(executable.length / batchSize) + ' 批；只返回本批次贴片。',
-      '本批贴片与素材声学特征：' + JSON.stringify(payload),
-      '只返回 JSON：{"placements":[{"placementId":"原编号","start":0,"sourceOffset":0,"duration":0.2,"loop":false,"enabled":true,"gainDb":-6,"fadeIn":0.005,"fadeOut":0.08,"highPassHz":40,"reason":"依据"}],"ducks":[],"targetLufs":-20,"truePeakDb":-1.5,"reason":"批次依据"}'
-    ].join('\n');
-
-    const raw = await requestModelPlan(batchPrompt, model, effort, signal || taskSignal(), 'model-mix');
-    const parsed = executionPlan.parse(raw);
-    const expected = new Set(payload.map(item => item.id));
-    const returned = new Set(parsed.placements.map(item => item.placementId));
-    if (returned.size !== expected.size || [...expected].some(id => !returned.has(id))) {
-      throw new Error(`${model} 未返回当前混音批次的完整方案（${offset + 1}–${offset + batch.length}/${executable.length}）`);
+  const events=new Map(run.events.map(e=>[e.id,e])),assets=new Map(run.assets.map(a=>[a.id,a]));
+  const sources=executable.map((p,i)=>{
+    const e=events.get(p.eventId),a=assets.get(p.assetId);
+    if(!e||!a?.duration)throw new Error('缺少混音所需的事件或素材时长：'+p.id);
+    const layer=e.layers?.find(l=>l.id===p.layerId),m=a.acoustics;
+    const at=millis(e.start+(layer?.offset||0)),max=Math.floor(a.duration*1000+1e-6);
+    const row=[i,at,millis(e.end),e.description,e.actor,e.direction?.kind||e.type,e.distance?.range,e.direction?.db,layer?.astraMix?.trimDb,e.direction?.motif,!!e.descriptionRequirementIds?.length,a.fileName,max,millis(a.onset||0),m?.attackTime==null?null:millis(m.attackTime),m?millis(m.energyEnd):null,m?.rms90Db??a.rmsDb,a.peakDb,m?.envelope.map(v=>Math.round(v*100)),m?millis(m.sampledDuration):null];
+    return {p,e,at,max,row};
+  });
+  const track=(id:number)=>{if(!sources[id])throw new TimingAnswerError('编号不存在 '+id);return sources[id];};
+  const full=sources.map(s=>s.row),batchSize=120;
+  const placements:ModelMixPlan['placements']=[],ducks:ModelMixPlan['ducks']=[],reasons:string[]=[];
+  const duration=millis(run.duration);
+  const fixed=run.placements.filter(p=>p.locked||preserved.has(p.id)).map(p=>[millis(p.start),millis(p.duration),events.get(p.eventId)?.description,p.gainDb]);
+  for(let offset=0;offset<sources.length;offset+=batchSize){
+    const end=Math.min(offset+batchSize,sources.length);
+    const prompt=planPrompt+creativeContext(run)+'\n片长ms '+duration+'；锁定参考[起点,长度,意图,dB]：'+JSON.stringify(fixed)+'\n全片：'+JSON.stringify(full)+'\n仅为编号 '+offset+' 至 '+(end-1)+' 返回 edits 和由其触发的 ducks。';
+    let feedback='';
+    for(let attempt=0;;attempt++){
+      signal?.throwIfAborted();
+      try{
+        const result=compactPlan.parse(await requestModelPlan(prompt+feedback, model,effort,signal||taskSignal(),'model-mix'));
+        const ids=result.edits.map(([id])=>id);
+        if(ids.length!==end-offset || new Set(ids).size!==ids.length || ids.some(id=>id<offset||id>=end))throw new TimingAnswerError('编号不完整或重复');
+        const next=result.edits.map(([id,sync,lead,n,gainDb,highPassHz,enabled,loop,reason])=>{
+          const {p,e,at,max}=track(id);
+          if(lead>sync || lead>at || lead>=n || n>duration-at+lead || sync>=max || (!loop&&n>max-sync+lead))throw new TimingAnswerError('源区间或片尾越界，编号 '+id+'，T='+at+' D='+max+' S='+sync+' L='+lead+' N='+n);
+          if(loop&&!['ambience','music'].includes(p.category))throw new TimingAnswerError('动作不能循环 '+id);
+          if(!enabled&&e.descriptionRequirementIds?.length)throw new TimingAnswerError('不可禁用要求编号 '+id);
+          return {placementId:p.id,start:(at-lead)/1000,sourceOffset:(sync-lead)/1000,duration:n/1000,loop,enabled,gainDb,highPassHz,reason,...directedFades(e.direction?.kind,n/1000,lead/1000)};
+        });
+        const windows=result.ducks.map(([id,targets,floor,attack,hold,release])=>{
+          if(id<offset||id>=end||targets.includes(id))throw new TimingAnswerError('避让编号无效 '+id);
+          return {sourcePlacementId:track(id).p.id,syncSeconds:track(id).at/1000,targetPlacementIds:targets.map(n=>track(n).p.id),floor,attackSeconds:attack/1000,holdSeconds:hold/1000,releaseSeconds:release/1000,reason:'按全片模型指定的同步点短时让位'};
+        });
+        placements.push(...next);ducks.push(...windows);reasons.push(result.reason);break;
+      }catch(error){
+        feedback='\n请修正并重新输出完整批次：'+(error instanceof TimingAnswerError?error.message:'核对格式、布尔值、毫秒整数及编号');
+        await prepareRecovery(error,attempt,'重新核对混音及源区间',text=>{run.progress=text;},signal);
+      }
     }
-    plans.push(parsed);
   }
-  const placements = plans.flatMap(plan => plan.placements);
-  if (placements.length !== executable.length || placements.length !== new Set(placements.map(item => item.placementId)).size) {
-    throw new Error(`${model} 分批混音方案合并后贴片数量不一致`);
-  }
-  const ducks = [...new Map(plans.flatMap(plan => plan.ducks).map(duck => [JSON.stringify(duck), duck])).values()];
-  return {
-    placements,
-    ducks,
-    targetLufs: plans.find(plan => plan.targetLufs !== undefined)?.targetLufs,
-    truePeakDb: plans.find(plan => plan.truePeakDb !== undefined)?.truePeakDb,
-    reason: plans.map(plan => plan.reason).filter(Boolean).join('；').slice(0, 4000),
-    model,
-    status: 'complete'
-  };
+  const retained=run.modelMixPlan?.placements.filter(p=>preserved.has(p.placementId))||[];
+  const earlier=run.modelMixPlan?.ducks.filter(d=>preserved.has(d.sourcePlacementId))||[];
+  return {...executionPlan.parse({placements:[...retained,...placements],ducks:[...earlier,...ducks],reason:reasons.join('；').slice(0,4000)}),model,status:'complete'};
 }
 
 export const requestAstraMixPlan = requestModelMixPlan;
@@ -160,14 +116,16 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preserv
     if (start === undefined || sourceOffset === undefined || duration === undefined) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 混音方案缺少源区间：${p.id}`);
     if (start + duration > run.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 贴片超出视频时长：${p.id}`);
     if (!loop && asset.duration !== undefined && sourceOffset + duration > asset.duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 源区间超出素材时长：${p.id}`);
-    if (item.fadeIn + item.fadeOut > duration + 0.001) throw new Error(`${run.workflow?.requestedModel || '所选模型'} 淡入淡出超过贴片时长：${p.id}`);
+    if (loop && !['ambience','music'].includes(p.category))throw new Error('动作贴片不能循环：'+p.id);
+    const e=events.get(p.eventId);
+    const lead=Math.max(0,(e?.start??start)+(e?.layers?.find(l=>l.id===p.layerId)?.offset||0)-start);
     Object.assign(p, {
       // The model owns semantic timing, source range, level and enable state.
       // Edge fades remain a fixed Spielkiste execution rule so every render has
       // the same click-free boundary treatment regardless of model output.
       ...(options.preserveSource ? {} : {
         start: round(start), sourceOffset: round(sourceOffset), duration: round(duration), loop,
-        ...edgeFades(duration, !loop && asset.duration !== undefined && sourceOffset + duration < asset.duration - .001)
+        ...directedFades(e?.direction?.kind,duration,lead, !loop && asset.duration !== undefined && sourceOffset + duration < asset.duration - .001)
       }),
       enabled: item.enabled,
       gainDb: round(item.gainDb)
@@ -176,9 +134,9 @@ export function applyAstraExecutionPlan(run: SfxRun, plan: ModelMixPlan, preserv
   return run;
 }
 
-export function modelDuckFilter(placementId: string, placementStart: number, placementDuration: number, plan: ModelMixPlan) {
+export function modelDuckFilter(placementId: string, placementStart: number, placementDuration: number, plan: ModelMixPlan,active?:SfxRun['placements']) {
   const windows = plan.ducks.flatMap(duck => duck.targetPlacementIds.includes(placementId) ? [{
-    start: duck.sourcePlacementId,
+    start: duck.sourcePlacementId, sync:duck.syncSeconds,
     floor: duck.floor,
     attack: duck.attackSeconds,
     hold: duck.holdSeconds,
@@ -188,11 +146,12 @@ export function modelDuckFilter(placementId: string, placementStart: number, pla
   const source = new Map(plan.placements.map(p => [p.placementId, p]));
   const ramps = windows.flatMap(item => {
     const sourcePlacement = source.get(item.start);
-    if (!sourcePlacement) return [];
-    const full = sourcePlacement.start;
+    const actual=active?.find(p=>p.id===item.start);
+    if (!sourcePlacement || (active ? !actual?.enabled : !sourcePlacement.enabled)) return [];
+    const full = item.sync===undefined ? (actual?.start??sourcePlacement.start) : item.sync+(actual&&sourcePlacement.start!==undefined?actual.start-sourcePlacement.start:0);
     if (full === undefined) return [];
     const start = Math.max(0, full - item.attack);
-    const hold = Math.min(full + Math.max(0, sourcePlacement.duration ?? 0) + item.hold, placementStart + placementDuration + 10);
+    const hold = Math.min(full + (item.sync===undefined?Math.max(0, actual?.duration??sourcePlacement.duration??0):0) + item.hold, placementStart + placementDuration + 10);
     const end = hold + item.release;
     if (start >= placementStart + placementDuration || end <= placementStart) return [];
     const [a, f, h, e] = [start, full, hold, end].map(v => round(v - placementStart));

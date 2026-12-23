@@ -11,7 +11,7 @@ import { runFfmpeg } from "./FfmpegBinaries.js";
 import { hydratePlacements } from "./HydratePlacements.js";
 import { duckFilter, isCharacterVocal, isForeground, planAutoMix, shouldReapplySavedMixRules } from "./AutoMix.js";
 import { writeJson } from "./SfxRunStore.js";
-import { edgeFades } from "./ClipEdit.js";
+import { edgeFades,directedFades } from "./ClipEdit.js";
 import { SFX_WORKFLOW } from "./WorkflowPolicy.js";
 import { modelDuckFilter } from './AstraMixExecution.js';
 
@@ -50,7 +50,7 @@ export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:
       const fades = [p.fadeIn > 0 ? `afade=t=in:st=0:d=${p.fadeIn}` : '', p.fadeOut > 0 ? `afade=t=out:st=${Math.max(0,p.duration-p.fadeOut)}:d=${p.fadeOut}` : ''].filter(Boolean);
       return { duck: '', highPass: '', fades };
     }
-    const duck = modelDuckFilter(p.id, p.start, p.duration, run.modelMixPlan!);
+    const duck = modelDuckFilter(p.id, p.start, p.duration, run.modelMixPlan!,active);
     const highPass = item.highPassHz > 0 ? `highpass=f=${item.highPassHz}` : '';
     const fades = [p.fadeIn > 0 ? `afade=t=in:st=0:d=${p.fadeIn}` : '', p.fadeOut > 0 ? `afade=t=out:st=${Math.max(0,p.duration-p.fadeOut)}:d=${p.fadeOut}` : ''].filter(Boolean);
     return { duck, highPass, fades };
@@ -140,7 +140,9 @@ export class SfxRenderer {
         // evidence, but cannot change the project's click-free fade policy.
         if (!preserveModelSource) {
           const asset = run.assets.find(a => a.id === p.assetId);
-          Object.assign(p, edgeFades(p.duration, !p.loop && asset?.duration !== undefined && p.sourceOffset + p.duration < asset.duration - .001));
+          const e=run.events.find(e=>e.id===p.eventId);
+          const lead=Math.max(0,(e?.start??p.start)+(e?.layers?.find(l=>l.id===p.layerId)?.offset||0)-p.start);
+          Object.assign(p, directedFades(e?.direction?.kind,p.duration,lead, !p.loop && asset?.duration !== undefined && p.sourceOffset + p.duration < asset.duration - .001));
         }
       }
       if (!options.preserveSavedMix && !options.preservePlacementIds && byId.size !== run.placements.filter(p => !p.locked).length) throw new Error(`${run.workflow?.requestedModel || "所选模型"} 混音方案与贴片数量不一致，已停止渲染。`);
@@ -165,6 +167,13 @@ export class SfxRenderer {
     await fs.mkdir(outputDir, { recursive: true });
     const mutedEvents = new Set(run.events.filter(e=>e.muted).map(e=>e.id));
     const active = placementsForOutputMode(run, run.placements).filter(p => !mutedEvents.has(p.eventId));
+    if(astraAuthority && run.mixReport){
+      const edges=active.flatMap(p=>[[p.start,1],[p.start+p.duration,-1]]).sort(([a,da],[b,db])=>a-b||da-db);
+      let overlap=0,peak=0;
+      for(const [,delta] of edges){overlap+=delta;peak=Math.max(peak,overlap);}
+      run.mixReport.peakConcurrency=peak;
+      run.mixReport.duckWindows=run.modelMixPlan?.ducks.filter(d=>active.some(p=>p.id===d.sourcePlacementId)&&d.targetPlacementIds.some(id=>active.some(p=>p.id===id))).length||0;
+    }
     const output=SFX_WORKFLOW.output,rate=String(output.sampleRate),channels=String(output.channels);
     const sampleCount = Math.round(run.duration * output.sampleRate);
     const temp = path.join(outputDir, `.render-${randomUUID()}`);
