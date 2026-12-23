@@ -504,7 +504,7 @@ export class SfxService {
       // Scene/manual analysis is review-only. Automatic gateway runs always
       // execute model-owned selection; legacy review runs do not instantiate a
       // gateway audio selector just because aiSelection defaults to true.
-      if ((parsed.analysisMode === "auto" && parsed.aiSelection) || isModelDriven(run.workflow?.requestedModel)) await this.selectAudio(run,taskSignal(controller.signal)!);
+      if ((parsed.analysisMode === "auto" && parsed.aiSelection) || isModelDriven(run.workflow?.requestedModel)) await this.selectAudio(run,taskSignal(controller.signal)!,resumeDir);
       // A model may deliberately reject an optional layer when none of the
       // bounded candidates fits the full-scene design. That is a valid model
       // decision and must not block the rest of the preview. Only a missing
@@ -841,7 +841,7 @@ export class SfxService {
     await writeJson(path.join(dir,'selection-first-pass.json'),report);
     await this.lookupByModel(run,more,index,options.signal);
     await this.inspectManifest(run,more,options.signal);
-    const second=await this.selectorFactory(run.workflow!.requestedModel,run.workflow!.reasoningEffort,options.brief).select(more,index,{...options,newQueries:undefined,fullScore:events,outputDir:path.join(dir,'search-retry')});
+    const second=await this.selectorFactory(run.workflow!.requestedModel,run.workflow!.reasoningEffort,options.brief).select(more,index,{...options,newQueries:undefined,fullScore:events,resumeDir:options.resumeDir?path.join(options.resumeDir,'search-retry'):undefined,outputDir:path.join(dir,'search-retry')});
     const decisions=new Map(second.decisions.map(d=>[d.taskId,d]));
     report.decisions=report.decisions.map(d=>decisions.get(d.taskId)??d);
     report.selectedLayers+=second.selectedLayers;
@@ -854,7 +854,7 @@ export class SfxService {
     for(const e of events)e.candidates=(e.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     await writeJson(path.join(dir,'selection-report.json'),report);
   }
-  private async selectAudio(run: SfxRun, signal?: AbortSignal) {
+  private async selectAudio(run: SfxRun, signal?: AbortSignal,resumeDir?:string) {
     const localOnly=projectProcessingPolicy(run).localAudio;
     if (localOnly && isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`当前项目禁止向外部模型发送音频素材；所选 ${run.workflow?.requestedModel} 无法执行模型试听选材，请改用允许外发的项目或人工模式。`);
     if(!localOnly)assertProjectExternalProcessingAllowed(run,'audio');
@@ -865,7 +865,7 @@ export class SfxService {
     const modelDriven = isModelDriven(run.workflow?.requestedModel);
     if (usesScore(run) && run.analysisReport?.workflow==='whole-film-voices-v2' && run.workflow?.timing==='fresh' && run.events.length>1 && run.events.length<=200 && !run.descriptionConstraints?.exclusive){
       run.progress=run.workflow.requestedModel+' 正在根据素材库真实命名复核全片声部';
-      await directSearch(run,run.events.filter(e=>!e.locked),this.runIndex(run),this.store.directory(run.id),signal);
+      await directSearch(run,run.events.filter(e=>!e.locked),this.runIndex(run),this.store.directory(run.id),signal,undefined,resumeDir);
     }
     const scope = modelDriven || requiresProjectAudioReview(run) ? "full" : run.selectionScope || "full";
     const reviewed = modelDriven
@@ -873,7 +873,7 @@ export class SfxService {
       : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;})); else await this.lookupByModel(run,reviewed,this.runIndex(run),signal);
     await this.inspectManifest(run,reviewed,signal);
-    const selectionOptions={strictStereoVerified:isAstra(run.workflow?.requestedModel)&&usesScore(run)&&run.workflow?.options.stereoPolicy!=='convert',newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
+    const selectionOptions={resumeDir,strictStereoVerified:isAstra(run.workflow?.requestedModel)&&usesScore(run)&&run.workflow?.options.stereoPolicy!=='convert',newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     const effectiveBrief = creativeFields(run);
     run.selectionReport = await usagePhase("audio-selection", () => {
       if (localOnly) {

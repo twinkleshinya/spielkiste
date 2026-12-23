@@ -1,3 +1,5 @@
+import {promises as fs} from 'node:fs';
+import {createHash} from 'node:crypto';
 import {modelAnswerText,parseModelObject,ModelAnswerError} from "./ModelAnswer.js";
 import {z} from "zod";
 import {withOutboundData} from "./DataBoundary.js";
@@ -89,6 +91,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
 全片设计如下：`;
   const chosen:Array<[number,string,string,string|undefined]>=[];
   let repairs=0;
+  const tried=new Set<string>();
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
     const batch=tasks.slice(offset,offset+32);
@@ -96,8 +99,21 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     const payload=batch.map(({features},task)=>({task,...features}));
     let parsed:z.infer<typeof answer>;
     try{
-      parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n前批已选[秒,意图,文件名,提示标识]：'+JSON.stringify(chosen)+'\n本批候选：'+JSON.stringify(payload)+(repairs?'\n重新核对：必须逐条完整返回 task 0 到 '+(batch.length-1)+'，仅可选各自有效的编号或明确 null。':''),effort,options.signal));
+      const instruction=promptHead+JSON.stringify(design)+'\n前批已选[秒,意图,文件名,提示标识]：'+JSON.stringify(chosen)+'\n本批候选：'+JSON.stringify(payload);
+      // Only the same explicit resume may use these answers. Bind the exact
+      // ordered candidate identities as well as the entire model-visible prompt.
+      const inputs=batch.map(t=>t.layer.candidates.map(c=>{const a=assets.get(c.assetId);return [c.assetId,a?.size,a?.mtimeMs,a?.acoustics?.fingerprint];}));
+      const digest=createHash('sha256').update(JSON.stringify([model,effort,instruction,inputs])).digest('hex');
+      const checkpoint=path.join('selection-checkpoints',digest+'.json');
+      let saved:unknown;
+      if(options.resumeDir&&!tried.has(digest)){
+        tried.add(digest);
+        try{saved=answer.parse(JSON.parse(await fs.readFile(path.join(options.resumeDir,checkpoint),'utf8')));}catch{/* incomplete or changed inputs require a fresh decision */}
+      }
+      parsed=answer.parse(saved??await ask(instruction+(repairs?'\n重新核对：必须逐条完整返回 task 0 到 '+(batch.length-1)+'，仅可选各自有效的编号或明确 null。':''),effort,options.signal));
       if(parsed.picks.length!==batch.length || new Set(parsed.picks.map(p=>p.task)).size!==batch.length || parsed.picks.some(p=>!batch[p.task] || (p.pick!==null&&!layerCandidate(batch[p.task].layer,p.pick,assets))))throw new ModelAnswerError('选材编号缺失、重复或超出范围');
+      if(saved)options.progress?.('继续任务：使用已核对的选材 '+(offset+1)+'–'+(offset+batch.length));
+      await writeJson(path.join(options.outputDir,checkpoint),parsed);
     }
     catch(error){
       if(recovery(error)){await prepareRecovery(error,repairs++,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
