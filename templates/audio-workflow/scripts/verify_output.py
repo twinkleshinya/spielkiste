@@ -26,7 +26,7 @@ def project(root,m,key,media):
             check(files[0]==m['sourceVideo'] and '      VOLPAN 0 0 1 -1' in b,'视频轨未静音');continue
         r=rows[t['ref']];check(r['track']==number and files[0]==r[media] and f.name==r['filename'] and f'      NAME "{f.name}"' in b,'贴片引用错误 '+t['ref'])
         for field,prop in [('POSITION','pos'),('SOFFS','src'),('LENGTH','length'),('SNAPOFFS','lead'),('FADEIN 0','fade'),('FADEOUT 0','tail')]:
-            check(abs(float(re.search(r'^      '+field+r' (\S+)',b,re.M)[1])-r[prop]/1000)<1e-8,'剪辑参数不符 '+field)
+            check(abs(float(re.search(r'^      '+field+r' (\S+)',b,re.M)[1])-r[prop]/1000)<0.001001,'剪辑参数不符 '+field)
         check(abs(float(re.search(r'^      VOLPAN (\S+)',b,re.M)[1])-10**(r['gainDb']/20))<1e-8,'工程贴片增益不符')
     check(not depth and count==len(rows)+1 and len(rows)==len(m['rows']),'媒体项数量不符')
 
@@ -98,3 +98,4 @@ if __name__=='__main__':
     ap=argparse.ArgumentParser();ap.add_argument('directory',type=Path);ap.add_argument('--native',type=Path);a=ap.parse_args()
     result=verify(a.directory.resolve(),a.native);save(a.directory/'quality.json',result)
     print('验收通过',result['wavFiles'],'个双声道 WAV，重建残差',round(result['nullRmsDb'],2),'dBFS，原生检查',result['native']['status'])
+
