@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {applyAccents,archiveFile,buildScore,deliverWorkflow,measureScore,usesScore,quantizeScore} from '../src/sfx/AudioWorkflow.js';
+import {applyAccents,archiveFile,buildScore,deliverWorkflow,meterManifest,measureScore,usesScore,quantizeScore} from '../src/sfx/AudioWorkflow.js';
 import {SfxRunStore} from '../src/sfx/SfxRunStore.js';
 import {SfxRenderer} from '../src/sfx/SfxRenderer.js';
 import {runFfmpeg} from '../src/sfx/FfmpegBinaries.js';
@@ -29,6 +29,10 @@ export async function testAstraEngineering(){
       const {size,mtimeMs}=await fs.stat(file);
       run.assets.push({id,path:file,relativePath:fileName,fileName,size,mtimeMs,channels,sampleRate:rate,duration:.78,tags:['impact'],usable:true});
     }
+    const measured=await meterManifest(run,run.assets,folder);
+    assert.deepEqual([...measured.invalid],['mono','dual']);
+    assert.equal(run.assets[2].acoustics?.attackTime,.18,'the measured attack excludes the leading silence');
+    assert.equal((await meterManifest(run,[run.assets[2]],folder)).cached,1);
     const candidates=run.assets.map(a=>({assetId:a.id,score:1,reason:'impact'}));
     const e=EventSchema.parse({id:'land',actor:'boss',type:'land',description:'落地',query:'body impact',start:.497,end:.76,
       confidence:1,source:'vision',category:'impact',direction:{kind:'land',db:-4},requiresHumanReview:true,candidates,
@@ -82,11 +86,18 @@ export async function testAstraEngineering(){
     // Continuous ambience is a valid REAPER loop; one-shot action loops remain rejected.
     const ambienceEvent={...e,id:'wind',type:'ambience',category:'ambience' as const,direction:undefined,description:'环境风',query:'wind'};
     run.events=[ambienceEvent];
+    const originalPlacement=run.placements[0];
     run.placements=[{...run.placements[0],id:'wind-placement',eventId:'wind',role:'ambience',category:'ambience',loop:true}];
     const ambienceScore=buildScore(run,{frames:45,fps:30,duration:1.5,videoSha256:''},run.placements);
     assert.equal(ambienceScore.score.cues[0].role,'ambience');
+    run.placements[0].duration=1.2;
+    run.placements[0].start=.1;
+    delete run.placements[0].accent;
+    run.render=await new SfxRenderer().renderPreview(run,folder,{preserveSavedMix:true});
+    const looped=await deliverWorkflow(root,run);
+    assert.ok(looped.nullRmsDb! < -100,'a looping bed must reconstruct the preview past the first cycle');
     run.events=[e];
-    run.placements=[{...run.placements[0],id:'action-placement',eventId:'land',role:'impact',category:'impact',loop:true}];
+    run.placements=[{...originalPlacement,id:'action-placement',eventId:'land',role:'impact',category:'impact',loop:true}];
     assert.throws(()=>buildScore(run,{frames:45,fps:30,duration:1.5,videoSha256:''},run.placements),/动作音效不能循环/);
     run.placements[0].loop=false;
     await fs.appendFile(run.assets[2].path,'changed');

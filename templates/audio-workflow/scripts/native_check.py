@@ -84,7 +84,7 @@ for key,media in [('raw','raw'),('mix','processed')]:
         check(Path(item[-1]).resolve()==local(T,path) and sha(T/path)==sha(local(dest,path)),'引用错误 '+path)
         if not r:
             check(float(item[7])==0,'原声未静音');continue
-        check(float(item[1])==2 and float(item[2])==RATE and float(item[3])+1/RATE>=float(item[5])+float(item[6]),'媒体信息不正确 '+path)
+        check(float(item[1])==2 and float(item[2])==RATE and ((media=='raw' and r.get('loop')) or float(item[3])+1/RATE>=float(item[5])+float(item[6])),'媒体信息不正确 '+path)
         expected=[r['pos']/1000,r['length']/1000,r['src']/1000,10**(r['gainDb']/20),1,0,r['fade']/1000,r['tail']/1000,0,0,r['lead']/1000]
         check(np.allclose(list(map(float,item[4:15])),expected,rtol=0,atol=1e-8),'REAPER 贴片参数错误 '+r['id'])
     print(key,'REAPER 读取通过',len(tracks),'轨',len(items),'项',len(marks),'标记',flush=True)

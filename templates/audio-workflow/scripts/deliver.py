@@ -118,6 +118,7 @@ def write_projects(dest,m,head,refs):
                 if t['kind']=='placement':
                     r=rows[t['ref']];loc=r[media];width=39
                     b=re.sub(r'^      NAME ".*?"$',lambda _:f'''      NAME "{r['filename']}"''',b,flags=re.M)
+                    if media=='processed':b=b.replace('      LOOP 1\n','      LOOP 0\n')
                     b=b.replace('FADEIN 1 ','FADEIN 0 ').replace('FADEOUT 1 ','FADEOUT 0 ')
                     b=b.replace('SNAPOFFS 0',f"SNAPOFFS {r['lead']/1000:.6f}")
                     tint='EAC460' if r['kind']=='warning' else {'boss':'CB7342','player':'5095CC','environment':'429985'}.get(r['actor'],'B582B9')

@@ -26,6 +26,8 @@ def project(root,m,key,media):
         if t['kind']=='video':
             check(files[0]==m['sourceVideo'] and '      VOLPAN 0 0 1 -1' in b,'视频轨未静音');continue
         r=rows[t['ref']];check(r['track']==number and files[0]==r[media] and f.name==r['filename'] and f'      NAME "{f.name}"' in b,'贴片引用错误 '+t['ref'])
+        expected_loop=int(media=='raw' and bool(r.get('loop')))
+        check(f'      LOOP {expected_loop}\n' in b,'工程循环策略错误 '+t['ref'])
         for field,prop in [('POSITION','pos'),('SOFFS','src'),('LENGTH','length'),('SNAPOFFS','lead'),('FADEIN 0','fade'),('FADEOUT 0','tail')]:
             check(abs(float(re.search(r'^      '+field+r' (\S+)',b,re.M)[1])-r[prop]/1000)<0.001001,'剪辑参数不符 '+field)
         check(abs(float(re.search(r'^      VOLPAN (\S+)',b,re.M)[1])-10**(r['gainDb']/20))<1e-8,'工程贴片增益不符')
@@ -58,9 +60,9 @@ def verify(root,native=None):
         raw=local(root,r['raw']);proc=local(root,r['processed']);pid=r['id']
         check(sha(raw)==r['preparedSha256'] and (r['converted'] or r['preparedSha256']==r['sha256']),'原料哈希错误 '+pid)
         check(not strict or (not r['converted'] and r['originalChannels']==2 and r['originalSampleRate']==RATE),'严格模式禁止转换')
-        x,_=wav(raw,strict); y,_=wav(proc,strict);check(len(x)==len(y) and sf.info(proc).subtype=='FLOAT','处理后剪辑余量错误 '+pid)
+        x,_=wav(raw,strict); y,_=wav(proc,strict);check(len(y)==(max(len(x),(r['src']+r['length'])*48) if r.get('loop') else len(x)) and sf.info(proc).subtype=='FLOAT','处理后剪辑余量错误 '+pid)
         rawset.add(raw);processed.add(proc);start=r['src']*48;n=r['length']*48;pos=r['pos']*48
-        check(start>=0 and pos>=0 and start+n<=len(x) and pos+n<=len(master),'贴片越界 '+pid)
+        check(start>=0 and pos>=0 and start<len(x) and start+n<=len(y) and pos+n<=len(master),'贴片越界 '+pid)
         check(r['src']+r['lead']==r['sync'] and r['pos']+r['lead']==int(r['frame']*1000/v['fps']+.5)+r['delta'],'同步点错误 '+pid)
         # Validate strict stereo identity on the full source file; a very short crop may have near-identical channel content while remaining a valid stereo asset.
         source_info=stereo(x,strict); cut=y[start:start+n]; stereo(cut,False)

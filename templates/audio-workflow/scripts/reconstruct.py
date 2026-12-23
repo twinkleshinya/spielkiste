@@ -19,8 +19,13 @@ def reconstruct(dest, manifest):
                    '-ar',RATE,'-ac',2,'-c:a','pcm_f32le','-f','f32le','pipe:1'])
             return np.frombuffer(b,dtype='<f4').reshape(-1,2).astype('float64')
         start=row['src']*48; pos=row['pos']*48; n=row['length']*48; end=start+n
-        cut=apply(['-ss',row['src']/1000,'-t',row['length']/1000],[f"volume={row['gainDb']}dB",row['duck']])/gain
+        loop=['-stream_loop','-1'] if row.get('loop') else []
+        cut=apply([*loop,'-ss',row['src']/1000,'-t',row['length']/1000],[f"volume={row['gainDb']}dB",row['duck']])/gain
         full=apply([],[]) if hp else sf.read(src,always_2d=True)[0]
+        if loop and end>len(full):
+            # Keep the original unmodified. Print the exact repeat sequence
+            # into the processed handle so time-varying ducking is not looped.
+            full=np.tile(full,((end+len(full)-1)//len(full),1))[:end]
         check(len(cut)==n and end<=len(full) and pos+n<=len(preview),'处理长度不符 '+row['id'])
         # Ease the difference between continuous and cut filter states outside the audible window.
         for edge,ix,step in [(start,0,-1),(end-1,-1,1)]:
