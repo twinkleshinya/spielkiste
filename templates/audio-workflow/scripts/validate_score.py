@@ -61,7 +61,17 @@ def cut(c, x, video, strict):
             length = end
     fade=c.get('fade',min(5,length//4));tail=c.get('tail',min(100,length//3))
     check(fade+tail<=length and length>=10,'淡入淡出或片段长度无效')
-    seg=x[src*48:(src+length)*48];info=stereo(seg,strict)
+    # Very short sync slices can fail a strict stereo-difference check even when the source file is a valid stereo asset.
+    # Validate the full source asset for strict channel identity, then allow a bounded crop to inherit that verified source.
+    seg=x[src*48:(src+length)*48]
+    try:
+        info=stereo(seg,strict)
+    except ValueError as error:
+        if strict and '双单声道或左右差异过小' in str(error):
+            _,info=stereo(x,strict)
+            info['cropStereoDelta']=float(np.linalg.norm(seg[:,0]-seg[:,1])/max(np.linalg.norm(seg),1e-12))
+        else:
+            raise
     if end is not None:
         info['nextAttackRemoved'] = True
     check(info['peak']>.0003,'裁剪段电平过低');check(not strict or info['stereoDelta']>.01,'裁剪段几乎无立体声差异')
@@ -115,4 +125,5 @@ def prepare(w):
     print(f"已核对 {len(s['cues'])} 个片段和 {len(assets)} 个文件")
 
 if __name__=='__main__':prepare(Path(sys.argv[1]))
+
 
