@@ -87,6 +87,7 @@ def write_projects(dest,m,head,refs):
     fps=m['video']['fps']; rows={r['id']:r for r in m['rows']}
     folder=next(b for t,b in refs.values() if t['kind']=='folder')
     check('  MASTER_VOLUME 1\n' in head and '  SAMPLERATE 48000\n' in head,'请核对宿主模板头')
+    head=re.sub(r'^  (?:RENDER_TAILMS|RENDER_TAILFLAG|MASTER_PANLAW)\b.*\n','',head,flags=re.M)
     head=head.replace('  SAMPLERATE 48000\n','  SAMPLERATE 48000 1 0\n').replace('  MASTER_VOLUME 1\n',f"  MASTER_VOLUME {m['reconstruction']['master']:.16f} 0 -1 -1 1\n")
     head+=f'''  RIPPLE 0
   TIMEMODE 5 5 -1 {fps:.12g} 0 0 -1

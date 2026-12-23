@@ -6,6 +6,7 @@ from audio_io import *
 
 def project(root,m,key,media):
     text=local(root,m[key]).read_text('utf-8-sig')
+    check(not re.search(r'^\s*(?:RENDER_TAILMS|RENDER_TAILFLAG|MASTER_PANLAW)\b',text,re.M),'工程头存在不兼容设置')
     head,*tracks=text.split('  <TRACK ')
     check(all(p in head for p in ['  MASTER_NCH 2 2','  SAMPLERATE 48000 1 0','  RENDER_FMT 0 2 48000',m['format']]),'工程格式不符')
     check(abs(float(re.search(r'MASTER_VOLUME (\S+)',head)[1])-m['reconstruction']['master'])<1e-10,'主控增益不符')

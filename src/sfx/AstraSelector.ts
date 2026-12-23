@@ -23,7 +23,7 @@ export async function requestModelPlan(prompt:string,model:string,effort:AiReaso
   const headers:Record<string,string>={"content-type":"application/json"};
   if(config.bearer&&config.bearer!=="PROXY_MANAGED")headers.authorization=`Bearer ${config.bearer}`;
   const responses=config.wireApi==='responses';
-  const payload={model,temperature:.1,...(responses?{stream:true,input:[{role:"user",content:prompt}],reasoning:{effort}}:{messages:[{role:"user",content:prompt}],reasoning_effort:effort})};
+  const payload={model,temperature:.1,...(responses?{stream:true,input:[{role:"user",content:prompt}],reasoning:{effort}}:{...(model===ASTRA_MODEL && process.env.SFX_ASTRA_STREAM!=="0"?{stream:true}:{}),messages:[{role:"user",content:prompt}],reasoning_effort:effort})};
   const {response,body}=await withOutboundData((phase==='anonymous-selection'||phase==='model-mix')?'library-metadata':'anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:"POST",headers,signal,body:JSON.stringify(payload)},phase,model,true));
   if(!response.ok)throw modelGatewayError(phase==='model-mix'?`${model} 混音`:`${model} 选材`,body,response.status, response.headers);
   return parseModelObject(modelAnswerText(body));

@@ -10,11 +10,9 @@ T=w/('native-'+uuid.uuid4().hex[:6]); T.mkdir(); cfg=T/'reaper.ini'
 check(']=]' not in str(T),'无法嵌入校验目录')
 for d in ('Audio','Video'):shutil.copytree(dest/d,T/d)
 (T/'EmptyVST').mkdir()
-# Same isolated plugin-index preload as Spielkiste ReaperNative. Never import user preferences.
-if os.getenv('APPDATA'):
-    index=Path(os.environ['APPDATA'])/'REAPER'/'reaper-vstplugins64.ini'
-    if index.is_file():shutil.copyfile(index,T/index.name)
-cfg.write_text('[reaper]\nloadlastproj=0\nprojecttabs=0\nsplash=0\nsplash2=0\nlangpack=\nvst_scan=0\nvstpath64='+str(T/'EmptyVST')+'\ndisabledxscan=1\nuserewire=0\nautosaveint=0\n[audioconfig]\nmode=4\n',encoding='utf8')
+# Native readback uses its own empty plug-in inventory, never a user's index.
+(T/'reaper-vstplugins64.ini').write_text('[vstcache]\n',encoding='utf8')
+cfg.write_text('[reaper]\nloadlastproj=0\nprojecttabs=0\nsplash=0\nsplash2=0\nlangpack=\nvst_scan=2\nvstpath64='+str(T/'EmptyVST')+'\ndisabledxscan=1\nuserewire=0\nautosaveint=0\n[audioconfig]\nmode=4\n',encoding='utf8')
 for key,field in [('mix','project'),('raw','rawProject')]:
     text=local(dest,m[field]).read_text('utf8'); check('  RENDER_STEMS 0' in text and '  RENDER_FILE ' not in text,'工程渲染路径异常')
     (T/(key+'.rpp')).write_text(text.replace('  RENDER_STEMS 0',f'  RENDER_FILE "{(T/key).as_posix()}.wav"\n  RENDER_STEMS 0'),encoding='utf8')
