@@ -5,7 +5,7 @@ import {creativeContext,projectProcessingPolicy} from './CreativeBrief.js';
 import {directoryContains} from './LibraryPreferences.js';
 import {MODEL_SOUND_DESIGN_CONTRACT} from './ModelSoundDesign.js';
 import {requestModelPlan} from './AstraSelector.js';
-import {prepareRecovery} from './AdaptiveAnalysis.js';
+import {prepareRecovery,TimingAnswerError} from './AdaptiveAnalysis.js';
 import {writeJson} from './SfxRunStore.js';
 import path from 'node:path';
 import type {AudioLibraryIndex,SoundEvent,SfxRun} from './models.js';
@@ -26,6 +26,23 @@ function vocabulary(index:AudioLibraryIndex){
   return {priorityNames:[...priority],tokens:[...words].sort((a,b)=>b[1]-a[1]).slice(0,750).map(([w])=>w)};
 }
 const slate=z.object({queries:z.array(z.tuple([z.number().int(),z.string().trim().min(1).max(160)])),omit:z.array(z.tuple([z.number().int(),z.string().trim().min(1).max(120)]))});
+// Revisit contradictions across stages, not a local rule for adding a bed or a hit.
+export async function verifyOmissions(run:SfxRun,events:SoundEvent[],omissions:[number,string][],signal?:AbortSignal,ask=requestModelPlan){
+  if(!omissions.length)return [];
+  const disputed=omissions.map(([id,reason])=>{
+    const e=events[id];return [id,e.category,e.start,e.end,e.actor,e.description,e.evidence,e.query,reason];
+  });
+  const context=run.events.map(e=>[e.start,e.description]);
+  const brief=MODEL_SOUND_DESIGN_CONTRACT+creativeContext(run)+'\n独立核对前两步不一致的裁决。每个下列声部有逐帧画面依据，但已被检索步骤提议省略。逐条判断该省略是否符合用户范围、现场空间、动作连贯性和声部区分。尤其检查是否把无配乐误解为不能要环境，或误删有动作证据的独立发力、结构、受击或共鸣。仍可克制，不强加不需要的声音。只返回 JSON {"queries":[[需恢复的原编号,"英文检索词"]],"omit":[[确认省去的原编号,"短理由"]]}，每个待复核编号恰好一次，不列其他编号。\n现有全片：'+JSON.stringify(context)+'\n待复核[原编号,类别,同步秒,结束秒,演员,意图,画面依据,检索,省略原因]：'+JSON.stringify(disputed);
+  for(let attempt=0;;attempt++){
+    try{
+      const answer=slate.parse(await ask(brief,run.workflow!.requestedModel,run.workflow!.reasoningEffort||'high',signal,'anonymous-selection'));
+      const ids=new Set([...answer.queries,...answer.omit].map(([i])=>i));
+      if(answer.queries.length+answer.omit.length!==omissions.length||omissions.some(([id])=>!ids.has(id)))throw new TimingAnswerError('缺少裁决编号');
+      return answer.queries;
+    }catch(error){await prepareRecovery(error,attempt,'重新核对省略的声部',m=>{run.progress=m;},signal);}
+  }
+}
 export async function directSearch(run:SfxRun,events:SoundEvent[],index:AudioLibraryIndex,dir:string,signal?:AbortSignal,ask=requestModelPlan){
   const policy=projectProcessingPolicy(index);
   if(!policy.audioAllowed||!policy.internalDataAllowed)throw new Error('项目策略禁止提交素材名称');
@@ -41,7 +58,14 @@ export async function directSearch(run:SfxRun,events:SoundEvent[],index:AudioLib
         if(attempt<2)continue;
         throw new Error('模型未完整核对声音编排和用户要求');
       }
-      await writeJson(path.join(dir,'search-direction.json'),{score,...result});
+      const proposed=result.omit;
+      if(proposed.length){
+        run.progress=run.workflow!.requestedModel+' 正在核对省略的声部是否会打断动作或遗漏空间声';
+        const restored=await verifyOmissions(run,events,proposed,signal,ask);
+        result.queries.push(...restored);
+        result.omit=proposed.filter(([id])=>!restored.some(([i])=>id===i));
+      }
+      await writeJson(path.join(dir,'search-direction.json'),{score,proposed,...result});
       for(const [i,query] of result.queries)events[i].query=query;
       const omitted=new Set(result.omit.map(([i])=>events[i].id));
       run.events=run.events.filter(e=>!omitted.has(e.id));
