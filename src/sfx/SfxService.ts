@@ -845,7 +845,12 @@ export class SfxService {
       : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;},reserve)); else await this.lookupByModel(run,reviewed,this.runIndex(run),signal);
-    const measured=usesScore(run)?await measureScore(run,reviewed,this.store.directory(run.id),reserve):undefined;
+    // Score measurement is a delivery-time technical check. It must not filter
+    // the model manifest before Astra chooses, otherwise the tool sees fewer
+    // candidates than the independent run. Legacy/local flows may still use it.
+    const measured=!isModelDriven(run.workflow?.requestedModel) && usesScore(run)
+      ? await measureScore(run,reviewed,this.store.directory(run.id),reserve)
+      : undefined;
     await this.inspectManifest(run,reviewed,signal);
     const selectionOptions={brief:creativeFields(run),measurements:measured?.valid,outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     const effectiveBrief = creativeFields(run);
@@ -884,7 +889,9 @@ export class SfxService {
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     const reserve:Reserve|undefined=usesScore(run)?new Map():undefined;
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; },reserve)); else await this.lookupByModel(run,events,index,signal);
-    const measured=usesScore(run)?await measureScore(run,events,this.store.directory(run.id),reserve):undefined;
+    const measured=!isModelDriven(run.workflow?.requestedModel) && usesScore(run)
+      ? await measureScore(run,events,this.store.directory(run.id),reserve)
+      : undefined;
     await this.inspectManifest(run,events,signal);
     const selectionOptions={brief:creativeFields(brief ? {...run,...brief} : run),measurements:measured?.valid,
       outputDir: this.store.directory(run.id),
