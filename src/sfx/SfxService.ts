@@ -1,3 +1,4 @@
+import {directSearch} from './ModelSearchDirection.js';
 import {measureShortlist} from "./CandidatePreparation.js";
 import {selectAstra,selectModel} from './AstraSelector.js';
 import {requestAstraMixPlan,requestModelMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
@@ -827,6 +828,10 @@ export class SfxService {
     // The selected model must decide every unlocked layer; selective review is
     // reserved for the legacy/local compatibility path.
     const modelDriven = isModelDriven(run.workflow?.requestedModel);
+    if (usesScore(run) && run.analysisReport?.workflow==='whole-film-voices-v2' && run.workflow?.timing==='fresh' && run.events.length>1 && run.events.length<=200 && !run.descriptionConstraints?.exclusive){
+      run.progress=run.workflow.requestedModel+' 正在根据素材库真实命名复核全片声部';
+      await directSearch(run,run.events.filter(e=>!e.locked),this.runIndex(run),this.store.directory(run.id),signal);
+    }
     const scope = modelDriven || requiresProjectAudioReview(run) ? "full" : run.selectionScope || "full";
     const reviewed = modelDriven
       ? run.events.filter(event => !event.locked)

@@ -25,6 +25,7 @@ export function modelSearch(index:AudioLibraryIndex) {
     if(!event.layers?.length)event.layers=[{id:`model-${event.id}`,role:event.category==='music'?'music':event.category==='ambience'?'ambience':event.category==='impact'?'impact':event.category==='whoosh'?'whoosh':'foley',query:event.query||event.description,offset:0,candidates:[]}];
     const keywords=keywordPreferencesFor(event,index.keywordPreferences||[]).map(p=>({...p,key:normalize(p.keyword)}));
     for(const layer of event.layers){
+      const existing=new Map(layer.candidates.map(c=>[c.assetId,c]));
       const terms=[...new Set(normalize(layer.query||event.query).match(/[\p{L}\p{N}]+/gu)||[])].slice(0,12);
       const rows=Array.from({length:terms.length+1},()=>({all:[] as typeof catalog,preferred:[] as typeof catalog,keywords:[] as typeof catalog}));
       for(const row of catalog){
@@ -56,7 +57,11 @@ export function modelSearch(index:AudioLibraryIndex) {
       for(const r of positive){take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
       for(const r of positive)take(r.all,limit-picks.length);
       // An empty literal result requires another model query, not unrelated random files.
-      layer.candidates=picks;layer.alternatives=undefined;
+      if(existing.size){
+        const allowed=new Set(catalog.filter(r=>r.a.usable&&r.music===(event.category==='music')).map(r=>r.a.id));
+        layer.candidates=[...new Map([...existing.values(),...picks].filter(c=>allowed.has(c.assetId)).map(c=>[c.assetId,c])).values()].slice(0,limit);
+      }else layer.candidates=picks;
+      layer.alternatives=undefined;
     }
     event.candidates=event.layers.flatMap(l=>l.candidates).slice(0,limit);return event;
   };

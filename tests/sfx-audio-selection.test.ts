@@ -200,7 +200,7 @@ export async function testGeminiAudioReselectRun() {
     // The test owns selection and lock preservation. Source review must also
     // use a fixture instead of reaching the user's configured model gateway.
     (service as any).audioProvider = () => ({model:'test-source-editor',editSources:async()=>({edits:[]})});
-    const source = await service.store.createRun({ videoPath: "v.mp4", libraryPath: "library" });
+    const source = await service.store.createRun({ videoPath: "v.mp4", libraryPath: "library", analysisMode:"scene", workflowPreset:"custom" });
     source.duration = 10; source.status = "ready"; source.assets = [asset("a"), asset("b")];
     for (const a of source.assets) {
       a.path = path.join(root, a.fileName);
