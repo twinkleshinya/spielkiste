@@ -100,6 +100,7 @@ export async function testAstraEngineering(){
     });
     assert.equal(current.events[0].layers![0].astraMix?.assetId,'stereo');assert.equal(current.events[0].start,start);
     assert.equal(current.selectionReport.rejectedLayers,0);
+    assert.ok(Array.isArray(current.workflow!.options.referenceEnvelope),JSON.stringify([ref.audioOutputMode,ref.originalMuted,ref.render?.audio,ref.duration,current.warnings]));
     assert.equal((current.workflow!.options.referenceEnvelope as number[]).length,30,'same-source effect preview gives a 50ms mix reference');
     ref.workflow!.options.videoSha256='b'.repeat(64);
     await applyProjectReference(current,ref,folder,undefined,async prompt=>{assert.match(prompt,/画面不同/);return {changes:[],reason:'画面不同'};});
