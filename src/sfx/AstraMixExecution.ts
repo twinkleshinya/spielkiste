@@ -38,7 +38,7 @@ const compactPlan=z.object({
 const planPrompt=`${MODEL_SOUND_DESIGN_CONTRACT}
 ${TOOL_EXECUTION_CONTRACT}
 上游已经完成画面与声道核验。当前只负责在已选源内裁剪、对齐与混音；没有原始音频，不因没有试听或因素材较长而忽略已确认的动作。统一混音。对照全片每个声部的文件名与实测数据，先判断主次、距离、每一击的相对表现和承接，避免各批单独归一化。保持运动、惯性、发力和受击清晰，控制末端滑行、衣甲和脚步，只禁用重复噪点和明显错配。不能禁用用户明确要求的声部。高通按音色保留重击低频，0为关闭。不另加混响、变调或变速。相同预警保持相同音色、源区间、短起音与释放。增益是加在原素材上的分贝，不是目标响度！结合90ms最大RMS、峰值、设计相对dB、选材微调和远近自行决定，主击短时RMS可参考-15dBFS，确保清晰过渡和各次接触有层次。距离与微调只算一次。需要避让时按接触点给出短窗，不要压掉整个运动和自然尾音。
-时间一律整数毫秒。输入每行[编号,画面同步点T,预期结束,意图,角色,动作,距离,设计dB,选材微调dB,提示标识,必需,文件名,文件长度D,起音,首次强起音,能量尾端,90ms最大RMS,峰值,16格相对包络,采样窗口长度]。结合起音、首次强起音和包络选素材内部真正要对画的重音 S，保留合适前沿 L（0≤L≤min(T,S)），贴片从画面 T-L 和素材 S-L 开始。长度 N 含前沿和释放；N>L，N≤片长-T+L；非循环时 N≤D-S+L。保留自然尾音，不要带出下一独立动作。仅音乐或环境且文件确实适合循环才可循环。所有编号必须且只能处理一次。每项 edits 格式 [编号,S,L,N,增益dB(-60至12),高通Hz,是否启用boolean,是否循环boolean,简短依据]，ducks 格式 [前景编号,[避让编号],保留比例0到1,提前ms,保持ms,释放ms]。只返回 JSON {"edits":[],"ducks":[],"reason":"全片动态关系"}。`;
+时间一律整数毫秒。输入每行[编号,画面同步点T,预期结束,意图,角色,动作,距离,设计dB,选材微调dB,提示标识,必需,文件名,文件长度D,起音,首次强起音,能量尾端,90ms最大RMS,峰值,16格相对包络,采样窗口长度,可选参考剪辑[源起秒,时长秒,旧素材增益dB]]。如有参考，沿用适合该动作的声体与层级，参考剪辑时间单位仅此字段为秒，先换算毫秒，按当前画面重音独立确定起止。结合起音、首次强起音和包络选素材内部真正要对画的重音 S，保留合适前沿 L（0≤L≤min(T,S)），贴片从画面 T-L 和素材 S-L 开始。长度 N 含前沿和释放；N>L，N≤片长-T+L；非循环时 N≤D-S+L。保留自然尾音，不要带出下一独立动作。仅音乐或环境且文件确实适合循环才可循环。所有编号必须且只能处理一次。每项 edits 格式 [编号,S,L,N,增益dB(-60至12),高通Hz,是否启用boolean,是否循环boolean,简短依据]，ducks 格式 [前景编号,[避让编号],保留比例0到1,提前ms,保持ms,释放ms]。只返回 JSON {"edits":[],"ducks":[],"reason":"全片动态关系"}。`;
 
 export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, preservePlacementIds?: ReadonlySet<string>, ask=requestModelPlan): Promise<ModelMixPlan | undefined> {
   const preserved = preservePlacementIds || new Set<string>();
@@ -47,12 +47,15 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
   const effort = (run.workflow?.reasoningEffort || 'high') as AiReasoningEffort;
   const model = run.workflow?.requestedModel || ASTRA_MODEL;
   const events=new Map(run.events.map(e=>[e.id,e])),assets=new Map(run.assets.map(a=>[a.id,a]));
+  const reference=z.array(z.tuple([z.string(),z.string(),z.string(),z.number(),z.number(),z.number()])).safeParse(run.workflow?.options.referenceEdits);
   const sources=executable.map((p,i)=>{
     const e=events.get(p.eventId),a=assets.get(p.assetId);
     if(!e||!a?.duration)throw new Error('缺少混音所需的事件或素材时长：'+p.id);
     const layer=e.layers?.find(l=>l.id===p.layerId),m=a.acoustics;
     const at=millis(e.start+(layer?.offset||0)),max=Math.floor(a.duration*1000+1e-6);
     const row=[i,at,millis(e.end),e.description,e.actor,e.direction?.kind||e.type,e.distance?.range,e.direction?.db,layer?.astraMix?.trimDb,e.direction?.motif,!!e.descriptionRequirementIds?.length,a.fileName,max,millis(a.onset||0),m?.attackTime==null?null:millis(m.attackTime),m?millis(m.energyEnd):null,m?.rms90Db??a.rmsDb,a.peakDb,m?.envelope.map(v=>Math.round(v*100)),m?millis(m.sampledDuration):null];
+    const hint=reference.success&&reference.data.find(([event,layer,asset])=>event===p.eventId&&layer===p.layerId&&asset===p.assetId);
+    if(hint)row.push(hint.slice(3) as number[]);
     return {p,e,at,max,row};
   });
   const track=(id:number)=>{if(!sources[id])throw new TimingAnswerError('编号不存在 '+id);return sources[id];};

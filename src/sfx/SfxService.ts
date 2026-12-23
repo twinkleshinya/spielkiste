@@ -1,3 +1,4 @@
+import {applyProjectReference} from './ProjectSoundReference.js';
 import {directSearch} from './ModelSearchDirection.js';
 import {measureShortlist} from "./CandidatePreparation.js";
 import {selectAstra,selectModel} from './AstraSelector.js';
@@ -349,7 +350,7 @@ export class SfxService {
     // library preferences and output mode. Reusing a preserved preview here
     // would bypass the selected model's new analysis. Preservation is therefore
     // reserved for legacy/manual runs; explicit model requests always re-run.
-    if(parsed.reusePreserved && !parsed.expectedAi?.model && !(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(parsed.expectedAi?.model||ASTRA_MODEL))) {
+    if(!parsed.referenceProjectRunId && parsed.reusePreserved && !parsed.expectedAi?.model && !(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(parsed.expectedAi?.model||ASTRA_MODEL))) {
       const preserved=new PreservedSounds(path.join(this.root,"preserved"));
       const record=await preserved.find({...parsed,videoPath:video,libraryPath:library,musicLibraryPath:musicLibrary,audioOutputMode:parsed.audioOutputMode || "all"});
       if(record) {
@@ -374,6 +375,12 @@ export class SfxService {
     // A stale-window guard belongs to this submission, not future retries or exported projects.
     delete parsed.expectedAi;
     const direction=await this.checkStyleDirection(parsed,requestedModel);
+    if(parsed.referenceProjectRunId){
+      if(!isAstra(requestedModel?.model)||parsed.audioOutputMode!=='sfx'||parsed.workflowPreset!=='reference-v6')throw new SfxError('参考已有项目仅适用于 Astra 仅音效工程');
+      const reference=await this.store.readRun(parsed.referenceProjectRunId);
+      if(reference.status!=='ready'||reference.render?.revision!==reference.revision)throw new SfxError('请选择已生成并更新预览的参考版本');
+      if(projectProcessingPolicy(reference).privateProject||projectProcessingPolicy(direction).privateProject)throw new SfxError('受保护的项目不能用于跨项目声音参考');
+    }
     const run = await this.store.createRun({ ...parsed, videoPath: video, libraryPath: library, libraryPaths: libraries });
     Object.assign(run,{styleProfile:direction.styleProfile,referenceStyles:direction.referenceStyles,styleCompatibility:direction.styleCompatibility});
     // Persist every user-facing constraint before any model stage starts. This
@@ -394,7 +401,7 @@ export class SfxService {
     if (requestedModel && run.workflow) {
       run.workflow.requestedModel = requestedModel.model;
       if(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(requestedModel.model)){
-        Object.assign(run.workflow.options,{audioWorkflow:'1.0.0',stereoPolicy:parsed.stereoPolicy,verifyNativeReaper:parsed.verifyNativeReaper});
+        Object.assign(run.workflow.options,{audioWorkflow:'1.0.0',stereoPolicy:parsed.stereoPolicy,verifyNativeReaper:parsed.verifyNativeReaper,referenceProjectRunId:parsed.referenceProjectRunId});
       }
       // Keep the persisted run snapshot in lockstep with the current policy
       // before any delivery-stage check reads it. Older snapshots were created
@@ -546,7 +553,7 @@ export class SfxService {
     const source = await this.readRun(id);
     if (!["ready","failed"].includes(source.status)) throw new SfxError("请等待当前项目完成后再重新分析", 409);
     const input = z.object({
-      mode: z.enum(["visual", "brief"]),
+      mode: z.enum(["visual", "brief"]),referenceProjectRunId:z.string().uuid().optional(),
       expectedAi: ExpectedAiSchema,
       videoPath: z.string().trim().min(1).optional(),
       libraryPath: z.string().trim().min(1).optional(),
@@ -569,7 +576,7 @@ export class SfxService {
     const result = await this.create({
       projectId: source.projectId || this.projects.deriveProjectId(source),
       parentRunId: source.id,
-      reanalysisMode: input.mode,
+      reanalysisMode: input.mode,referenceProjectRunId:input.referenceProjectRunId,
       expectedAi: input.expectedAi,
       stereoPolicy:input.stereoPolicy??source.workflow?.options.stereoPolicy,verifyNativeReaper:input.verifyNativeReaper??source.workflow?.options.verifyNativeReaper,
       name: `${cleanName} · 重新分析`,
@@ -877,6 +884,10 @@ export class SfxService {
     });
     await this.repeatModelQuery(run,reviewed,this.runIndex(run),selectionOptions,run.selectionReport);
     if(!localOnly&&isModelDriven(run.workflow?.requestedModel)&&run.selectionReport.fallbackLayers)throw new SfxError(`${run.workflow?.requestedModel} 未完成全部候选选择，已停止执行；不会使用本地规则替代，请点击继续重试或调整素材库。`);
+    const referenceId=run.workflow?.options.referenceProjectRunId;
+    if(typeof referenceId==='string'&&run.workflow?.timing==='fresh'){
+      await applyProjectReference(run,await this.store.readRun(referenceId),this.store.directory(run.id),signal);
+    }
     run.selectionReport.scope = scope;
      if (!isModelDriven(run.workflow?.requestedModel)) {
     const assetMap=new Map(run.assets.map(a=>[a.id,a]));
