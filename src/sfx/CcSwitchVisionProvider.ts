@@ -37,6 +37,7 @@ export type CcSwitchConfig = { baseUrl: string; model: string; wireApi: "respons
 
 /** Reuses the local CC Switch/Codex OpenAI-compatible gateway without exposing credentials to the browser. */
 export class CcSwitchVisionProvider implements VideoUnderstandingProvider {
+  readonly supportsWholeFilmVoices=true;
   readonly kind = "ccswitch" as const;
   constructor(readonly model?: string, readonly reasoningEffort?: AiReasoningEffort,private readonly brief:CreativeBrief={}) {}
 

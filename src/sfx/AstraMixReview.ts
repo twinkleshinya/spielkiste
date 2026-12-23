@@ -18,7 +18,8 @@ export async function mixEnvelope(file:string){
   return values;
 }
 const limit=SFX_WORKFLOW.independent.mixReviewLimitDb;
-const answer=z.object({moves:z.array(z.tuple([z.number().int(),z.number().finite().min(-limit).max(limit)])).max(64)});
+const batchSize=120;
+const answer=z.object({moves:z.array(z.tuple([z.number().int(),z.number().finite().min(-limit).max(limit)])).max(batchSize)});
 const prompt=`你负责游戏音效的最终混音。按全片动作、相对强弱与实际初混电平，逐层给最终增益修正。没有原音，勿猜测音色。输入每行[编号,秒,时长,匿名角色,动作,材质,重要性,原设计相对最强点dB,已计入的距离dB,该层短时最大RMS,同期总线前半段与后半段最大RMS]。距离和选材微调已执行，勿重复扣减。总线包含本层，重叠时不能当作单层响度。以真正主击为锚，挥动、蓄力、预警、受击清楚但不掩盖命中。注意主击之后仍有独立动作，不能只剩重击。同一次命中按一个听觉重音处理，受击、材质和发力不争第二次重音。起身、翻滚、落地或 UI 只有在独立成为主体且明显被掩盖时才适度补偿。主击后让尾音自然收束，普通衣甲随动、重复拖擦和余响保持克制，留白无需补偿。无须调整就填0。仅返回JSON {"moves":[[编号,相对初混的有符号dB修正]]}，每个指定编号一次，限±${limit} dB。`;
 
 type Meter=Map<string,{rms90Db:number;peakDb:number}>;
@@ -37,8 +38,8 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
   if(!rows.length)return;
   const stats={reviewed:0,adjusted:0,pending:rows.length};
   const data=rows.map(({data},i)=>[i,...data]);
-  for(let i=0;i<rows.length;i+=64){
-    const end=Math.min(i+64,rows.length);
+  for(let i=0;i<rows.length;i+=batchSize){
+    const end=Math.min(i+batchSize,rows.length);
     run.progress=`${run.workflow?.requestedModel || "所选模型"} 根据初混电平复核全片动作强弱 ${i+1}–${end}/${rows.length}`;
     const detail=modelMix?'末尾附意图、景别、预警标识及当前增益。素材已按裁剪、高通、避让和淡化实测，保留运动承接，平衡相邻接触强弱。'+creativeContext(run):'';
     const input=prompt+detail+'只处理编号'+i+'至'+(end-1)+'。'+JSON.stringify(modelMix?data:data.slice(Math.max(0,i-8),end+8));

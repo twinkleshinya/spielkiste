@@ -7,7 +7,7 @@ import {appResource} from './RuntimePaths.js';
 import {ffmpegBinary,ffprobeBinary} from './FfmpegBinaries.js';
 import {writeJson} from './SfxRunStore.js';
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
-import {SfxError,type SfxRun,type SoundEvent,type SoundPlacement} from './models.js';
+import {AssetSchema,SfxError,type SfxRun,type SoundEvent,type SoundPlacement} from './models.js';
 import {isAstra,isModelDriven,SFX_WORKFLOW} from './WorkflowPolicy.js';
 import {measureDiverseShortlist} from './CandidatePreparation.js';
 import {planSourceEdit} from './ClipEdit.js';
@@ -48,6 +48,7 @@ async function worker(action:typeof suffixes[number],dir:string,video?:string){
   });
   await taskCheckpoint();
 }
+const meterReading=AssetSchema.pick({duration:true,channels:true,sampleRate:true,onset:true,peakDb:true,rmsDb:true,acoustics:true}).required();
 /** Meter the actual authorized sources; do not decide their roles, cuts or gains. */
 export async function meterManifest(run:SfxRun,items:SfxRun['assets'],dir:string,signal?:AbortSignal){
   const strict=policy(run)==='strict',work=path.join(dir,'manifest');
@@ -63,9 +64,10 @@ export async function meterManifest(run:SfxRun,items:SfxRun['assets'],dir:string
     for(const a of batch){
       const row=results[a.id];
       if(row?.error){invalid.add(a.id);continue;}
-      if(!Number.isFinite(row?.value?.acoustics?.rms90Db))throw new Error('本机声学测量结果不完整');
+      const reading=meterReading.safeParse(row?.value);
+      if(!reading.success||!Number.isFinite(reading.data.acoustics.rms90Db)||strict&&(reading.data.sampleRate!==48000||reading.data.channels!==2))throw new Error('本机声学测量结果不完整');
       if(row.cached)cached++;
-      Object.assign(a,row.value);
+      Object.assign(a,reading.data);
     }
   }
   return {cached,invalid};

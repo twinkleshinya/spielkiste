@@ -20,6 +20,7 @@ import { SOUND_FOCUS_PROMPT, consolidateIncidentalDebris, applyDirectorFocus } f
 import { MODEL_SOUND_DESIGN_CONTRACT } from './ModelSoundDesign.js';
 
 export interface FrameDirector {
+  readonly supportsWholeFilmVoices?: boolean;
   readonly model?:string;
   analyzeFrames(scenes: Scene[], prompt: string, signal?: AbortSignal): Promise<unknown>;
 }
@@ -213,7 +214,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, adaptive?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
-  if (adaptive && dense && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && frames.length<=600 && frames.every(f=>f.thumbnail && path.isAbsolute(f.thumbnail))) {
+  if (adaptive && dense && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && originalDirector.supportsWholeFilmVoices && frames.length<=SFX_WORKFLOW.timing.astraWholeSeconds*fps) {
     return analyzeWholeFilm(frames,duration,outputDir,originalDirector,options,adaptive);
   }
   // Astra remains the semantic authority for every output mode, including music-only runs.
