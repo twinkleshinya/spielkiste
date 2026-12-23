@@ -780,7 +780,10 @@ export class SfxService {
     for(const [i,event] of events.entries()){
       await taskCheckpoint();signal?.throwIfAborted();
       run.progress=`按模型检索词查库 ${i+1}/${events.length} · ${event.query}`;
-      lookup(event,24);
+      // Match the independent Astra manifest breadth. The model must see the
+      // same retrieval budget; local code may measure candidates but cannot
+      // narrow this list before model selection.
+      lookup(event,SFX_WORKFLOW.independent.searchLimit);
       await new Promise<void>(r=>setImmediate(r));
     }
   }
