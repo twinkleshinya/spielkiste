@@ -7,6 +7,7 @@ import {SfxRunStore} from '../src/sfx/SfxRunStore.js';
 import {SfxRenderer} from '../src/sfx/SfxRenderer.js';
 import {runFfmpeg} from '../src/sfx/FfmpegBinaries.js';
 import {createPlacements} from '../src/sfx/PlacementEngine.js';
+import {referencePalette,applyProjectReference} from '../src/sfx/ProjectSoundReference.js';
 import {EventSchema} from '../src/sfx/models.js';
 
 export async function testAstraEngineering(){
@@ -83,6 +84,21 @@ export async function testAstraEngineering(){
     };
     await render(strict);
     assert.equal(run.render?.delivery?.converted,0);
+    const ref=structuredClone(run),current=structuredClone(run);
+    current.workflow!.requestedModel='gpt-6.3-astra';
+    ref.placements[0].assetId=ref.assets[2].id='previous-id';
+    assert.equal(referencePalette(current,ref)[0].asset.id,'stereo','a reference resolves paths in the current library, not old ids');
+    assert.equal(referencePalette({...current,excludedKeywords:['impact_stereo']},ref).length,0);
+    assert.equal(referencePalette({...current,excludedLibraryPaths:[root]},ref).length,0);
+    assert.throws(()=>referencePalette(current,{...ref,revision:1}),/更新预览/);
+    current.selectionReport={model:'gpt-6.3-astra',processing:'gateway',analyzedAssets:0,cachedAssets:0,selectedLayers:0,rejectedLayers:1,fallbackLayers:0,status:'partial',audio:[],warnings:[],decisions:[{taskId:'land:body',eventIds:['land'],assetId:null,reason:'gap',basis:'model-rejected'}]};
+    const start=current.events[0].start;
+    await applyProjectReference(current,ref,folder,undefined,async input=>{
+      assert.ok(!input.includes(root)&&!input.includes('previous-id')&&input.includes('impact_stereo.wav'));
+      return {changes:[[0,0,-2,'材质一致']],reason:'按本次画面'};
+    });
+    assert.equal(current.events[0].layers![0].astraMix?.assetId,'stereo');assert.equal(current.events[0].start,start);
+    assert.equal(current.selectionReport.rejectedLayers,0);
     // Continuous ambience is a valid REAPER loop; one-shot action loops remain rejected.
     const ambienceEvent={...e,id:'wind',type:'ambience',category:'ambience' as const,direction:undefined,description:'环境风',query:'wind'};
     run.events=[ambienceEvent];
