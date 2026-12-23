@@ -68,13 +68,13 @@ def cut(c, x, video, strict):
         info=stereo(seg,strict)
     except ValueError as error:
         if strict and '双单声道或左右差异过小' in str(error):
-            _,info=stereo(x,strict)
+            info=stereo(x,strict)
             info['cropStereoDelta']=float(np.linalg.norm(seg[:,0]-seg[:,1])/max(np.linalg.norm(seg),1e-12))
         else:
             raise
     crop_delta=float(np.linalg.norm(seg[:,0]-seg[:,1])/max(np.linalg.norm(seg),1e-12))
     if strict and crop_delta<=.01:
-        _,source_info=stereo(x,strict)
+        source_info=stereo(x,strict)
         info['stereoDelta']=source_info['stereoDelta']
         info['cropStereoDelta']=crop_delta
     if end is not None:
@@ -130,6 +130,7 @@ def prepare(w):
     print(f"已核对 {len(s['cues'])} 个片段和 {len(assets)} 个文件")
 
 if __name__=='__main__':prepare(Path(sys.argv[1]))
+
 
 
 
