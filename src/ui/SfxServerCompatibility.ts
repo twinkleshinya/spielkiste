@@ -2,6 +2,7 @@ export const SFX_API_VERSION = "2026-12-01";
 
 export const SFX_REQUIRED_CAPABILITIES = [
   "astra-voice-score-and-project-reference-v1",
+  "model-parallel-name-search-v1",
   "astra-resume-and-reference-dynamics-v1",
   "astra-sound-focus-v1",
   "astra-audio-workflow-v1",

@@ -27,51 +27,65 @@ export function modelSearch(index:AudioLibraryIndex) {
     const keywords=keywordPreferencesFor(event,index.keywordPreferences||[]).map(p=>({...p,key:normalize(p.keyword)}));
     for(const layer of event.layers){
       const existing=new Map(layer.candidates.map(c=>[c.assetId,c]));
-      const terms=[...new Set(normalize(layer.query||event.query).match(/[\p{L}\p{N}]+/gu)||[])].slice(0,12);
-      const rows=Array.from({length:terms.length+1},()=>({all:[] as typeof catalog,preferred:[] as typeof catalog,keywords:[] as typeof catalog}));
-      for(const row of catalog){
-        if((event.category==='music')!==row.music||!row.a.usable)continue;
-        const count=terms.reduce((n,t)=>n+Number(row.key.includes(t)),0);
-        if(!count)continue;
-        const bucket=rows[count];
-        bucket.all.push(row);
-        if(row.priority.length)bucket.preferred.push(row);
-        if(keywords.some(k=>row.key.includes(k.key)))bucket.keywords.push(row);
-      }
-      const seen=new Set<string>(); const picks:typeof layer.candidates=[];
-      const families=new Set<string>();
-      const take=(group:typeof catalog,capacity:number,distinct=false)=>{
-        let added=0;
-        const add=(item:typeof catalog[number])=>{
-          if(seen.has(item.a.id)||(distinct&&families.has(item.family))||picks.length>=limit||added>=capacity)return;
-          seen.add(item.a.id);families.add(item.family);added++;
-          const matches=terms.filter(t=>item.key.includes(t)),prefs=[...item.priority.map(p=>`优先目录（权重${p.weight}）`),...keywords.filter(k=>item.key.includes(k.key)).map(k=>`关键词 ${k.keyword}（权重${k.weight}）`)];
-          picks.push({assetId:item.a.id,score:0,reason:`模型检索 ${matches.join(' ')}；${prefs.join('、')}；备选，等待模型判断`});
+      // Search the model's independent phrases separately. Counting all words
+      // together lets a ubiquitous material drown out specific functional names.
+      const phrases=[...new Set(normalize(layer.query||event.query).split('|').map(q=>q.trim()).filter(Boolean))].slice(0,2);
+      const pools=phrases.map(phrase=>{
+        const terms=[...new Set(phrase.match(/[\p{L}\p{N}]+/gu)||[])].slice(0,12);
+        const rows=Array.from({length:terms.length+1},()=>({all:[] as typeof catalog,preferred:[] as typeof catalog,keywords:[] as typeof catalog}));
+        for(const row of catalog){
+          if((event.category==='music')!==row.music||!row.a.usable)continue;
+          const count=terms.reduce((n,t)=>n+Number(row.key.includes(t)),0);
+          if(!count)continue;
+          const bucket=rows[count];
+          bucket.all.push(row);
+          if(row.priority.length)bucket.preferred.push(row);
+          if(keywords.some(k=>row.key.includes(k.key)))bucket.keywords.push(row);
+        }
+        const seen=new Set<string>(); const picks:typeof layer.candidates=[];
+        const families=new Set<string>();
+        const take=(group:typeof catalog,capacity:number,distinct=false)=>{
+          let added=0;
+          const add=(item:typeof catalog[number])=>{
+            if(seen.has(item.a.id)||(distinct&&families.has(item.family))||picks.length>=limit||added>=capacity)return;
+            seen.add(item.a.id);families.add(item.family);added++;
+            const matches=terms.filter(t=>item.key.includes(t)),prefs=[...item.priority.map(p=>`优先目录（权重${p.weight}）`),...keywords.filter(k=>item.key.includes(k.key)).map(k=>`关键词 ${k.keyword}（权重${k.weight}）`)];
+            picks.push({assetId:item.a.id,score:0,reason:`模型检索 ${matches.join(' ')}；${prefs.join('、')}；备选，等待模型判断`});
+          };
+          if(!group.length||capacity<=0||picks.length>=limit)return;
+          for(let i=0;i<Math.min(capacity,group.length);i++)add(group[Math.floor(i*group.length/Math.min(capacity,group.length))]);
+          for(const row of group){if(added>=capacity||picks.length>=limit)break;add(row);}
         };
-        if(!group.length||capacity<=0||picks.length>=limit)return;
-        for(let i=0;i<Math.min(capacity,group.length);i++)add(group[Math.floor(i*group.length/Math.min(capacity,group.length))]);
-        for(const row of group){if(added>=capacity||picks.length>=limit)break;add(row);}
-      };
-      const quota=Math.max(1,Math.floor(limit/4));
-      const positive=rows.slice(1).reverse();
-      // Give the model different filename families before the numbered takes of
-      // the same recording. Reserve literal matches for individual terms too:
-      // otherwise one frequent compound can occupy the entire measured window.
-      const window=Math.min(limit,SFX_WORKFLOW.independent.manifestSize);
-      const reserve=(key:'preferred'|'keywords',n:number)=>{
-        const until=picks.length+n;
-        for(const r of positive){take(r[key],until-picks.length,true);if(picks.length>=until)break;}
-      };
-      if(keywords.length)reserve('keywords',Math.ceil(window/4));
-      if(paths.length)reserve('preferred',Math.ceil(window/4));
-      for(const r of positive){take(r.all,Math.ceil(window*.65)-picks.length,true);if(picks.length>=window*.65)break;}
-      const perTerm=Math.max(1,Math.ceil((window-picks.length)/Math.max(1,terms.length)));
-      for(const term of terms)take(rows[1].all.filter(r=>r.key.includes(term)),perTerm,true);
-      for(const r of positive)take(r.all,Math.min(quota,limit-picks.length),true);
-      // Only after distinct names are exhausted, allow alternate takes.
-      for(const r of positive){take(r.keywords,quota);take(r.preferred,quota);if(picks.length>=Math.ceil(limit/2))break;}
-      for(const r of positive){take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
-      for(const r of positive)take(r.all,limit-picks.length);
+        const quota=Math.max(1,Math.floor(limit/4));
+        const positive=rows.slice(1).reverse();
+        // Give the model different filename families before the numbered takes of
+        // the same recording. Reserve literal matches for individual terms too:
+        // otherwise one frequent compound can occupy the entire measured window.
+        const window=Math.min(limit,SFX_WORKFLOW.independent.manifestSize);
+        const reserve=(key:'preferred'|'keywords',n:number)=>{
+          const until=picks.length+n;
+          for(const r of positive){take(r[key],until-picks.length,true);if(picks.length>=until)break;}
+        };
+        if(keywords.length)reserve('keywords',Math.ceil(window/4));
+        if(paths.length)reserve('preferred',Math.ceil(window/4));
+        for(const r of positive){take(r.all,Math.ceil(window*.65)-picks.length,true);if(picks.length>=window*.65)break;}
+        const perTerm=Math.max(1,Math.ceil((window-picks.length)/Math.max(1,terms.length)));
+        for(const term of terms)take(rows[1].all.filter(r=>r.key.includes(term)),perTerm,true);
+        for(const r of positive)take(r.all,Math.min(quota,limit-picks.length),true);
+        // Only after distinct names are exhausted, allow alternate takes.
+        for(const r of positive){take(r.keywords,quota);take(r.preferred,quota);if(picks.length>=Math.ceil(limit/2))break;}
+        for(const r of positive){take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
+        for(const r of positive)take(r.all,limit-picks.length);
+        return picks;
+      });
+      const merged=new Map<string,(typeof layer.candidates)[number]>();
+      for(let n=0;n<limit&&merged.size<limit;n++){
+        for(const pool of pools){
+          const hit=pool[n];
+          if(hit&&!merged.has(hit.assetId)&&merged.size<limit)merged.set(hit.assetId,hit);
+        }
+      }
+      const picks=[...merged.values()];
       // An empty literal result requires another model query, not unrelated random files.
       if(existing.size){
         const allowed=new Set(catalog.filter(r=>r.a.usable&&r.music===(event.category==='music')).map(r=>r.a.id));

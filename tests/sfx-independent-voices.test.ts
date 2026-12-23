@@ -41,6 +41,14 @@ export async function testIndependentVoices(){
     const names=[...Array.from({length:120},(_,n)=>'heavy_chain_block_'+n+'.wav'),'chain_rattle.wav','heavy_release.wav'];
     const query:SfxRun['events'][number]={...event,query:'heavy chain',layers:[]};modelSearch({...index,assets:names.map(id=>({...index.assets[0],id,fileName:id,relativePath:id}))})(query);
     for(const term of names.slice(-2))assert.ok(query.candidates.slice(0,24).find(c=>c.assetId===term),'numbered variations cannot displace distinct recordings');
+    const routed:SfxRun['events'][number]={...event,query:'signal flash | bright metal',layers:[],candidates:[]};
+    const dual=['signal_flash_short.wav','signal_flash_long.wav',...Array.from({length:90},(_,i)=>'bright_metal_plate'+i+'.wav'),'signal_flash_bright_metal.wav'];
+    const search=modelSearch({...index,assets:dual.map(id=>({...index.assets[0],id,fileName:id,relativePath:id}))});
+    search(routed,6);
+    const visible=routed.candidates.map(c=>c.assetId);
+    assert.equal(visible.length,6);assert.equal(new Set(visible).size,6);
+    assert.ok(visible.some(id=>id.startsWith('bright_metal'))&&visible.includes(dual[0])&&visible.includes(dual[1]),'specific functional names and material alternatives reach the same measured window');
+    assert.ok(routed.candidates.every(c=>c.score===0),'discovery never chooses a winner');
     const run={workflow:{requestedModel:'gpt-6.3-astra',reasoningEffort:'max'},duration:2,events,assets:measured,placements:[{id:'one',eventId:events[0].id,assetId:'a'},{id:'two',eventId:events[1].id,assetId:'b'}]} as unknown as SfxRun;
     let mixCalls=0;
     const mixed=await requestModelMixPlan(run,undefined,undefined,async prompt=>{
