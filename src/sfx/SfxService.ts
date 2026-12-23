@@ -2,7 +2,7 @@ import {measureShortlist} from "./CandidatePreparation.js";
 import {selectAstra,selectModel} from './AstraSelector.js';
 import {requestAstraMixPlan,requestModelMixPlan, applyAstraExecutionPlan} from './AstraMixExecution.js';
 import {isAstra,isModelDriven,isSupportedModel,ASTRA_MODEL} from './WorkflowPolicy.js';
-import {usesScore,inspectClock,measureScore,quantizeScore,applyAccents,deliverWorkflow,archiveFile,type Reserve} from './AudioWorkflow.js';
+import {usesScore,inspectClock,measureScore,applyAccents,deliverWorkflow,archiveFile,type Reserve} from './AudioWorkflow.js';
 import {referenceWorksFrom} from './CreativeBrief.js';
 import {StyleResearcher,sharedProjectStyleDirectory} from "./StyleResearch.js";
 import {assertProjectExternalProcessingAllowed,creativeContext,requiresProjectAudioReview,projectProcessingPolicy,type CreativeBrief} from "./CreativeBrief.js";
@@ -403,10 +403,11 @@ export class SfxService {
     }
     const controller = new AbortController();
     this.launch(run, async () => { try {
-      // Model-owned runs skip the legacy score preflight. It is a delivery-only
-      // technical gate; running it before Astra selection removes candidates by
-      // channel/length and makes the result sparser than independent Astra.
-      const clock=undefined;
+      // Read the actual video clock; the chosen model owns the cue timings.
+      const clock=usesScore(run)?await inspectClock(run,this.store.directory(run.id)):undefined;
+      const resumeDir=resumed?.workflow && resumed.workflow.requestedModel===run.workflow?.requestedModel &&
+        resumed.workflow.reasoningEffort===run.workflow?.reasoningEffort && (!clock || resumed.workflow.options.videoSha256===clock.videoSha256)
+        ? this.store.directory(resumed.id) : undefined;
       run.progress = "读取已保存的素材库索引"; await this.store.save(run);
       let lastProgress=0;
       const scan=async(directory:string)=>{
@@ -465,7 +466,7 @@ export class SfxService {
         : parsed.analysisMode === "ollama" ? new OllamaVisionProvider()
         : new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));
       if (parsed.analysisMode === "auto" && provider?.kind === "ccswitch") run.progress = "读取 CC Switch 本地配置，分析关键帧动作和声音事件";
-      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:undefined,resumeDir:undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
+      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:clock?.duration,resumeDir,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
       if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`AI 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
       taskSignal(controller.signal)!.throwIfAborted();
       run.duration = result.duration; run.scenes = result.scenes; run.events = result.events.length || result.report ? result.events : buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });
@@ -481,7 +482,6 @@ export class SfxService {
       // selected output boundary after that rebuild so a sfx-only request never
       // grows music events back into candidate planning.
       run.events = eventsForOutputMode({ audioOutputMode: parsed.audioOutputMode }, run.events);
-      if(clock && !isModelDriven(run.workflow?.requestedModel)) quantizeScore(run.events,clock);
       if (!isModelDriven(run.workflow?.requestedModel)) {
         await planAllEventCandidatesResponsive(run.events,index,taskSignal(controller.signal)!,message=>{run.progress=message;});
       }

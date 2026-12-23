@@ -42,11 +42,7 @@ export async function measureShortlist(asset: AudioAsset, outputDir: string, sig
   const copy=structuredClone(asset);
   try { await clips.sample(copy,false,outputDir,signal); } catch(error) {
     signal?.throwIfAborted();
-    // A failed local excerpt decode is a warning, not a semantic exclusion.
-    // Keep the asset eligible for the model manifest; final render/hydration
-    // will report an actually unreadable selected file.
-    asset.usable = true;
-    asset.warning = copy.warning || "候选片段暂时无法完成声学测量，保留给模型判断";
+    Object.assign(asset,copy,{usable:false,warning:copy.warning || "候选片段解码失败，本次选材已排除"});
     throw error;
   }
   Object.assign(asset,copy);
