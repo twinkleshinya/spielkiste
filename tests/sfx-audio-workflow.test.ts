@@ -79,11 +79,27 @@ export async function testAstraEngineering(){
     };
     await render(strict);
     assert.equal(run.render?.delivery?.converted,0);
+    // Continuous ambience is a valid REAPER loop; one-shot action loops remain rejected.
+    const ambienceEvent={...e,id:'wind',type:'ambience',category:'ambience' as const,direction:undefined,description:'环境风',query:'wind'};
+    run.events=[ambienceEvent];
+    run.placements=[{...run.placements[0],id:'wind-placement',eventId:'wind',role:'ambience',category:'ambience',loop:true}];
+    run.render={...run.render,delivery:undefined};
+    run.status='ready';
+    const ambienceDelivery=await deliverWorkflow(root,run);
+    assert.equal(ambienceDelivery.status,'passed');
+    assert.equal(run.render?.delivery,undefined);
+    run.events=[e];
+    run.placements=[{...run.placements[0],id:'action-placement',eventId:'land',role:'impact',category:'impact',loop:true}];
+    await assert.rejects(deliverWorkflow(root,run),/动作音效不能循环/);
     await fs.appendFile(run.assets[2].path,'changed');
     await assert.rejects(deliverWorkflow(root,run),/文件内容发生变化/);
     run.workflow!.options.stereoPolicy='convert';
     e.layers![0].candidates=candidates.slice(0,1);
     await render(await measureScore(run,[e],folder));
-    assert.equal(run.render?.delivery?.converted,1);
+    assert.equal((run.render?.delivery as {converted?:number}|undefined)?.converted,1);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
+
+
+
+

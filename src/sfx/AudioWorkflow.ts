@@ -163,8 +163,8 @@ export function buildScore(run:SfxRun,v:Clock,active:SoundPlacement[]){
     return {pinned:true,choices:[{id:a.id,file:a.path,library,relativePath,reason:p.locked?'已锁定贴片':'预览实际使用素材'}]};
   });
   const cues=active.map((p,i)=>{
-    if(p.loop)throw new Error('循环片段请先改为实际长度，再生成工作流工程');
     const e=events.get(p.eventId);
+    if(p.loop && !['ambience','music'].includes(e?.category||'') && !['ambience','music'].includes(p.role||'')) throw new Error('动作音效不能循环，请先改为实际长度，再生成工作流工程');
     if(!e)throw new Error('贴片缺少对应事件 '+p.id);
     const layer=e.layers?.find(l=>l.id===p.layerId);
     const pos=ms(p.start),src=ms(p.sourceOffset),length=ms(p.duration);
@@ -253,3 +253,4 @@ export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promi
   await fs.rm(dir,{force:true,recursive:true}).catch(()=>{});
   return {status:'passed',runId:run.id,revision:run.revision,key,cues:q.cues,tracks:q.tracks,native:q.native.status==='passed',converted:q.convertedFiles,nullRmsDb:q.nullRmsDb,stereoPolicy:policy(run)};
 }
+
