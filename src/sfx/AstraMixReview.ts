@@ -14,8 +14,8 @@ export async function mixEnvelope(file:string){
   const samples=SFX_WORKFLOW.output.sampleRate/20;
   const filter=`asetnsamples=n=${samples}:p=0,astats=metadata=1:reset=1:measure_perchannel=none:measure_overall=RMS_level,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-`;
   const {stdout}=await runFfmpeg(['-v','error','-i',file,'-vn','-af',filter,'-f','null','-']);
-  const values=Array.from(stdout.matchAll(/Overall\.RMS_level=([^\s]+)/g),m=>Math.max(-100,Number(m[1])));
-  if(!values.length)throw new Error('初混电平测量未返回数据');
+  const values=Array.from(stdout.matchAll(/Overall\.RMS_level=([^\s]+)/g),m=>/^-inf(?:inity)?$/i.test(m[1])?-100:Math.max(-100,Number(m[1])));
+  if(!values.length||!values.every(Number.isFinite))throw new Error('初混电平测量未返回数据');
   return values;
 }
 const limit=SFX_WORKFLOW.independent.mixReviewLimitDb;
