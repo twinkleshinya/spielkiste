@@ -19,7 +19,8 @@ export function modelSearch(index:AudioLibraryIndex) {
     const key=normalize(a.relativePath), full=normalize(a.path);
     const priority=paths.filter(p=>full.startsWith(p.key));
     const family=normalize(a.fileName).replace(/\s*\[[\da-f]{6,}(?:\.wem)?\]/g,'').replace(/\.[^.]+$/,'').replace(/(?:[_ .-]+(?:\d+|[a-z]))+$/,'');
-    return {a,key,family,music:!!a.musicOnly||isMusicAsset(a),priority};
+    const tokenLine=' '+normalize(a.fileName).replace(/[^\p{L}\p{N}]+/gu,' ')+' ';
+    return {a,key,family,tokenLine,music:!!a.musicOnly||isMusicAsset(a),priority};
   });
   return (event:SoundEvent,limit:number=SFX_WORKFLOW.independent.searchLimit)=>{
     if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
@@ -61,7 +62,11 @@ export function modelSearch(index:AudioLibraryIndex) {
         // Give the model different filename families before the numbered takes of
         // the same recording. Reserve literal matches for individual terms too:
         // otherwise one frequent compound can occupy the entire measured window.
-        const window=Math.min(limit,SFX_WORKFLOW.independent.manifestSize);
+        const window=Math.ceil(Math.min(limit,SFX_WORKFLOW.independent.manifestSize)/phrases.length);
+        // Exact tokens in the filename must get a chance alongside substrings
+        // (which are still useful for concatenated game asset identifiers).
+        const exact=rows[terms.length].all.filter(r=>terms.every(t=>r.tokenLine.includes(' '+t+' ')));
+        take(exact,Math.ceil(window/4),true);
         const reserve=(key:'preferred'|'keywords',n:number)=>{
           const until=picks.length+n;
           for(const r of positive){take(r[key],until-picks.length,true);if(picks.length>=until)break;}
