@@ -14,7 +14,7 @@ import {planSourceEdit} from './ClipEdit.js';
 import {ReaperExporter} from './ReaperExporter.js';
 import {reaperWaveFormat} from './ReaperNative.js';
 import {planAutoMix} from './AutoMix.js';
-import {clipProcessing,placementsForOutputMode} from './SfxRenderer.js';
+import {clipProcessing,placementsForOutputMode,hasSavedV5Mix} from './SfxRenderer.js';
 
 const resources=()=>appResource('templates','audio-workflow');
 export function audioContract(){return JSON.parse(readFileSync(path.join(resources(),'workflow.json'),'utf8'));}
@@ -224,7 +224,7 @@ export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promi
   const project={...run,placements,assets:resolved.assets.map(a=>({...assets.get(a.id)!,path:a.path,fileName:a.fileName}))};
   // Astra owns the complete source and mix plan. Re-planning here would let the
   // local legacy mixer rewrite the model decision during REAPER export.
-  const plan=!isModelDriven(run.workflow?.requestedModel) && run.autoMix
+  const plan=(!isModelDriven(run.workflow?.requestedModel) || hasSavedV5Mix(run)) && run.autoMix
     ? planAutoMix(run,{preserveSourceEdits:true,preserveLevels:true})
     : undefined;
   const filters=active.map((p,i)=>{

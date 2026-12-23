@@ -35,10 +35,13 @@ export function eventsForOutputMode<T extends { category: string }>(run: Pick<Sf
   return events;
 }
 
-/** Delivery must reproduce the same filters as the preview, including locked events. */
+/** Older directed scores saved their gains and v5 processing, before modelMixPlan existed. */
+export function hasSavedV5Mix(run:SfxRun){
+  return !run.modelMixPlan && run.autoMix && /^(?:sound-aware|project-recipe)-distance-priority-duck-v5$/.test(run.mixReport?.workflow || '');
+}
 /** Delivery must reproduce the same filters as the preview, including locked events. */
 export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:SfxRun['placements'],planned:ReturnType<typeof planAutoMix>|undefined){
-  if (isModelDriven(run.workflow?.requestedModel)) {
+  if (isModelDriven(run.workflow?.requestedModel) && !hasSavedV5Mix(run)) {
     const item = run.modelMixPlan?.placements.find(value => value.placementId === p.id);
     if (!item) {
       // Re-identification and other timing-only edits intentionally reuse the
@@ -71,9 +74,7 @@ export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:
     ? (accentDuck || primaryVocalDuck || duckFilter(p, planned.ducks, event?.locked || isForeground(event, p, asset)))
     : duckEvents.length ? `volume='${duckEvents.map(e => `if(between(t,${Math.max(0, e.start - p.start - .08)},${e.start - p.start + .38}),0.55,1)`).join("*")}':eval=frame`
     : "";
-  const modelHighPass = run.modelMixPlan?.placements.find(item => item.placementId===p.id)?.highPassHz;
-  const {highPass:fallbackHighPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
-  const highPass = isModelDriven(run.workflow?.requestedModel) ? (modelHighPass && modelHighPass>0 ? `highpass=f=${modelHighPass}` : "") : fallbackHighPass;
+  const {highPass,fades}=clipFilters(p,run.autoMix?kind:undefined);
   return {duck,highPass,fades};
 }
 
@@ -104,7 +105,8 @@ export class SfxRenderer {
   }
   private async renderPrepared(run:SfxRun,outputDir:string,options:NonNullable<Parameters<SfxRenderer['renderPreview']>[2]>) {
     const preserveSourceEdits=options.preserveSourceEdits ?? (run.workflow?.options.audioWorkflow==="1.0.0"||options.preserveSavedMix||run.workflow?.operation==="automix"&&run.workflow.source==="reused");
-    const astraAuthority = isModelDriven(run.workflow?.requestedModel);
+    const savedV5 = Boolean(options.preserveSavedMix && hasSavedV5Mix(run));
+    const astraAuthority = isModelDriven(run.workflow?.requestedModel) && !savedV5;
     await hydratePlacements(run,{preserveEdits:preserveSourceEdits || astraAuthority});
     // A saved automatic v4 mix predates attack-priority and breathing/detail
     // rules. Reapply only the mix planner for that legacy report; current
