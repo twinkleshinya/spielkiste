@@ -4,6 +4,7 @@ import {z} from 'zod';
 import {requestPlan} from './AstraSelector.js';
 import {palette} from './DirectedIntent.js';
 import {independentMix} from './IndependentMix.js';
+import {prepareRecovery,TimingAnswerError} from './AdaptiveAnalysis.js';
 import {taskCheckpoint,taskSignal} from './TaskControl.js';
 import {runFfmpeg} from './FfmpegBinaries.js';
 import {round,type SfxRun,type SoundPlacement,type ModelMixPlan} from './models.js';
@@ -45,8 +46,19 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
     const detail=modelMix?'末尾附意图、景别、预警标识及当前增益。素材已按裁剪、高通、避让和淡化实测，保留运动承接，平衡相邻接触强弱。'+creativeContext(run):'';
     const input=prompt+detail+referenceDynamics(run)+'只处理编号'+i+'至'+(end-1)+'。'+JSON.stringify(modelMix?data:data.slice(Math.max(0,i-8),end+8));
     try{
-      const {moves}=answer.parse(await ask(input,run.workflow?.reasoningEffort||'high',taskSignal(),'astra-mix'));
-      if(moves.length!==end-i||new Set(moves.map(([n])=>n)).size!==moves.length||moves.some(([n])=>n<i||n>=end))continue;
+      let moves:z.infer<typeof answer>['moves']=[];
+      for(let attempt=0;;attempt++)try{
+        const reply=await ask(input+(attempt?'\n校正：按编号逐个返回，包含无需调整的0值，不可重复或遗漏。':''),run.workflow?.reasoningEffort||'high',taskSignal(),'astra-mix');
+        moves=answer.parse(reply).moves;
+        if(moves.length!==end-i||new Set(moves.map(([n])=>n)).size!==moves.length||moves.some(([n])=>n<i||n>=end)){
+          if(!modelMix){moves=[];break;}
+          throw new TimingAnswerError('初混复核编号缺失、重复或越界');
+        }
+        break;
+      }catch(error){
+        if(!modelMix)throw error;
+        await prepareRecovery(error,attempt,'重试初混复核',text=>{run.progress=text;},taskSignal());
+      }
       for(const [n,db] of moves){
         const {p,e,meter}=rows[n];
         const item=modelMix?.placements.find(item=>item.placementId===p.id);

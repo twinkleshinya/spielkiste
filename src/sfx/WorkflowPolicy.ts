@@ -10,7 +10,7 @@ export function assertModelRoute(requested:string|undefined, actual:string|undef
 /** Any selected gateway model is the semantic authority for the model-driven workflow. */
 export const isModelDriven = (model?: string) => Boolean(model && isSupportedModel(model));
 export const SFX_WORKFLOW = {
-  id: "reference-v6", version: "1.5.0", name: "全片模型独立声音设计 · 扎实接触与关键点优先", model: ASTRA_MODEL,
+  id: "reference-v6", version: "1.5.0", name: "全片声音设计 · 动作连贯与重音层次", model: ASTRA_MODEL,
   referenceRunId: "0bb00d13-d84e-4812-9eca-9ed78b79bef9",
   // There is no product-level video duration cap. Long videos are handled in
   // the same overlapping windows; request and media-tool cancellation remain
@@ -41,7 +41,7 @@ export const WORKFLOW_STAGES = [
   {id:"diversity",name:"有差异的备选",detail:"工具只去除完全重复或声学近似的候选，不决定声音用途或优胜者"},
   {id:"selection",name:"模型最终选材",detail:"当前选择的模型根据全片画面、声音要求、风格、优先目录、关键词、可用的声学证据决定素材；模型失败不使用本地规则替代"},
   {id:"source",name:"源音频段落复核",detail:"由当前模型决定主体、重音和自然释放；工具只检查源区间并执行固定淡入淡出，不变速不变调"},
-  {id:"mix",name:"模型混音与工具执行",detail:"模型决定相对层次、主次、让位、接触主体和细碎声取舍；工具执行固定淡入淡出、距离电平、总线响度/真峰与成片复测，无新增混响"},
+  {id:"mix",name:"模型混音与工具执行",detail:"模型决定相对层次、主次、让位、接触主体和细碎声取舍；模型按景别分配电平，工具执行固定淡入淡出、总线响度/真峰与成片复测，无新增混响"},
   {id:"delivery",name:"生成与检查",detail:"带音效视频、可编辑清单、实际配置、处理依据与检查报告"}
 ] as const;
 
