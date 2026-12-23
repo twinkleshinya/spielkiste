@@ -18,7 +18,8 @@ export function modelSearch(index:AudioLibraryIndex) {
   const catalog=eligibleAssets(index.assets,index).filter(a=>a.usable).map(a=>{
     const key=normalize(a.relativePath), full=normalize(a.path);
     const priority=paths.filter(p=>full.startsWith(p.key));
-    return {a,key,music:!!a.musicOnly||isMusicAsset(a),priority};
+    const family=normalize(a.fileName).replace(/\s*\[[\da-f]{6,}(?:\.wem)?\]/g,'').replace(/\.[^.]+$/,'').replace(/(?:[_ .-]+(?:\d+|[a-z]))+$/,'');
+    return {a,key,family,music:!!a.musicOnly||isMusicAsset(a),priority};
   });
   return (event:SoundEvent,limit:number=SFX_WORKFLOW.independent.searchLimit)=>{
     if(event.descriptionAllowed===false){event.layers=[];event.candidates=[];return event;}
@@ -38,21 +39,36 @@ export function modelSearch(index:AudioLibraryIndex) {
         if(keywords.some(k=>row.key.includes(k.key)))bucket.keywords.push(row);
       }
       const seen=new Set<string>(); const picks:typeof layer.candidates=[];
-      const take=(group:typeof catalog,capacity:number)=>{
+      const families=new Set<string>();
+      const take=(group:typeof catalog,capacity:number,distinct=false)=>{
         let added=0;
         const add=(item:typeof catalog[number])=>{
-          if(seen.has(item.a.id)||picks.length>=limit||added>=capacity)return;
-          seen.add(item.a.id);added++;
+          if(seen.has(item.a.id)||(distinct&&families.has(item.family))||picks.length>=limit||added>=capacity)return;
+          seen.add(item.a.id);families.add(item.family);added++;
           const matches=terms.filter(t=>item.key.includes(t)),prefs=[...item.priority.map(p=>`优先目录（权重${p.weight}）`),...keywords.filter(k=>item.key.includes(k.key)).map(k=>`关键词 ${k.keyword}（权重${k.weight}）`)];
           picks.push({assetId:item.a.id,score:0,reason:`模型检索 ${matches.join(' ')}；${prefs.join('、')}；备选，等待模型判断`});
         };
-        if(!group.length)return;
+        if(!group.length||capacity<=0||picks.length>=limit)return;
         for(let i=0;i<Math.min(capacity,group.length);i++)add(group[Math.floor(i*group.length/Math.min(capacity,group.length))]);
         for(const row of group){if(added>=capacity||picks.length>=limit)break;add(row);}
       };
       const quota=Math.max(1,Math.floor(limit/4));
       const positive=rows.slice(1).reverse();
-      // Reserve space for matching preferred material even when it matches fewer query tokens.
+      // Give the model different filename families before the numbered takes of
+      // the same recording. Reserve literal matches for individual terms too:
+      // otherwise one frequent compound can occupy the entire measured window.
+      const window=Math.min(limit,SFX_WORKFLOW.independent.manifestSize);
+      const reserve=(key:'preferred'|'keywords',n:number)=>{
+        const until=picks.length+n;
+        for(const r of positive){take(r[key],until-picks.length,true);if(picks.length>=until)break;}
+      };
+      if(keywords.length)reserve('keywords',Math.ceil(window/4));
+      if(paths.length)reserve('preferred',Math.ceil(window/4));
+      for(const r of positive){take(r.all,Math.ceil(window*.65)-picks.length,true);if(picks.length>=window*.65)break;}
+      const perTerm=Math.max(1,Math.ceil((window-picks.length)/Math.max(1,terms.length)));
+      for(const term of terms)take(rows[1].all.filter(r=>r.key.includes(term)),perTerm,true);
+      for(const r of positive)take(r.all,Math.min(quota,limit-picks.length),true);
+      // Only after distinct names are exhausted, allow alternate takes.
       for(const r of positive){take(r.keywords,quota);take(r.preferred,quota);if(picks.length>=Math.ceil(limit/2))break;}
       for(const r of positive){take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
       for(const r of positive)take(r.all,limit-picks.length);
