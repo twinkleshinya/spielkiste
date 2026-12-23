@@ -769,6 +769,7 @@ function loadReanalyzeInputs(force=false) {
   $("reanalyze-library-path").value=run?.libraryPath||"";
   $("reanalyze-music-library-path").value=run?.musicLibraryPath||"";
   $("reanalyze-audio-output-mode").value=run?.audioOutputMode||"all";
+  if($('reanalyze-reference-project'))$('reanalyze-reference-project').value='';
   if($('reanalyze-stereo-policy'))$('reanalyze-stereo-policy').value=run?.workflow?.options?.stereoPolicy||'strict';
   updateWorkflowChoices();
   $("reanalyze-video-description").value=run?.videoDescription||"";
@@ -810,6 +811,7 @@ function resetToNewProject() {
   $("reanalyze-brief-panel").hidden = true;
   loadReanalyzeInputs(true);
   $("history").value = "";
+  for(const id of ['reference-project','reanalyze-reference-project'])if($(id))$(id).value='';
   $("name").value = "";
   for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="sfx";if($('stereo-policy'))$('stereo-policy').value='strict';updateWorkflowChoices();$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
   $("video-path").value = "";
