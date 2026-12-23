@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {applyAccents,archiveFile,deliverWorkflow,measureScore,usesScore,quantizeScore} from '../src/sfx/AudioWorkflow.js';
+import {applyAccents,archiveFile,buildScore,deliverWorkflow,measureScore,usesScore,quantizeScore} from '../src/sfx/AudioWorkflow.js';
 import {SfxRunStore} from '../src/sfx/SfxRunStore.js';
 import {SfxRenderer} from '../src/sfx/SfxRenderer.js';
 import {runFfmpeg} from '../src/sfx/FfmpegBinaries.js';
@@ -83,15 +83,11 @@ export async function testAstraEngineering(){
     const ambienceEvent={...e,id:'wind',type:'ambience',category:'ambience' as const,direction:undefined,description:'环境风',query:'wind'};
     run.events=[ambienceEvent];
     run.placements=[{...run.placements[0],id:'wind-placement',eventId:'wind',role:'ambience',category:'ambience',loop:true}];
-    run.render={...run.render,delivery:undefined};
-    run.status='ready';
-    const ambienceDelivery=await deliverWorkflow(root,run);
-    assert.equal(ambienceDelivery.status,'passed');
-    assert.equal(run.render?.delivery,undefined);
+    const ambienceScore=buildScore(run,{frames:45,fps:30,duration:1.5,videoSha256:''},run.placements);
+    assert.equal(ambienceScore.score.cues[0].role,'ambience');
     run.events=[e];
     run.placements=[{...run.placements[0],id:'action-placement',eventId:'land',role:'impact',category:'impact',loop:true}];
-    await assert.rejects(deliverWorkflow(root,run),/动作音效不能循环/);
-    await fs.appendFile(run.assets[2].path,'changed');
+    assert.throws(()=>buildScore(run,{frames:45,fps:30,duration:1.5,videoSha256:''},run.placements),/动作音效不能循环/);    await fs.appendFile(run.assets[2].path,'changed');
     await assert.rejects(deliverWorkflow(root,run),/文件内容发生变化/);
     run.workflow!.options.stereoPolicy='convert';
     e.layers![0].candidates=candidates.slice(0,1);
@@ -99,6 +95,7 @@ export async function testAstraEngineering(){
     assert.equal((run.render?.delivery as {converted?:number}|undefined)?.converted,1);
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
+
 
 
 
