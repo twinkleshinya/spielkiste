@@ -786,19 +786,46 @@ export class SfxService {
   }
   private async inspectManifest(run:SfxRun,events:SfxRun['events'],signal?:AbortSignal){
     if (!isAstra(run.workflow?.requestedModel)) return;
+    // Measuring a candidate is a technical aid for Astra; it is never a semantic
+    // gate. The independent Astra run receives the complete retrieval manifest,
+    // including files whose short excerpt cannot be decoded or measured yet.
+    // A failed preview measurement must not silently remove a model candidate.
     const ids=new Set(events.flatMap(e=>(e.layers||[]).flatMap(l=>l.candidates.map(c=>c.assetId))));
     const list=run.assets.filter(a=>ids.has(a.id));
+    const before=new Map(list.map(a=>[a.id,{usable:a.usable,warning:a.warning,duration:a.duration,onset:a.onset,peakDb:a.peakDb,rmsDb:a.rmsDb,acoustics:a.acoustics,pitchSweep:a.pitchSweep}]));
+    let measurementWarnings=0;
     for(let i=0;i<list.length;i+=4){
       await taskCheckpoint();signal?.throwIfAborted();
       run.progress=`测量模型候选的起音、频谱和电平 ${i+1}/${list.length}`;
-      const results=await Promise.allSettled(list.slice(i,i+4).map(a=>measureShortlist(a,this.store.directory(run.id),signal)));
-      for(const r of results)if(r.status==='rejected'){signal?.throwIfAborted();if(!list[i+results.indexOf(r)].warning)throw r.reason;}
+      const batch=list.slice(i,i+4);
+      const results=await Promise.allSettled(batch.map(a=>measureShortlist(a,this.store.directory(run.id),signal)));
+      for(let j=0;j<batch.length;j++){
+        signal?.throwIfAborted();
+        const asset=batch[j], result=results[j], old=before.get(asset.id);
+        if(result.status==='rejected' || !asset.usable){
+          if(old){
+            asset.usable=old.usable;
+            asset.warning=old.warning;
+            if(asset.duration===undefined)asset.duration=old.duration;
+            if(asset.onset===undefined)asset.onset=old.onset;
+            if(asset.peakDb===undefined)asset.peakDb=old.peakDb;
+            if(asset.rmsDb===undefined)asset.rmsDb=old.rmsDb;
+            if(asset.acoustics===undefined)asset.acoustics=old.acoustics;
+            if(asset.pitchSweep===undefined)asset.pitchSweep=old.pitchSweep;
+          }
+          measurementWarnings++;
+          run.warnings.push(`候选 ${asset.fileName} 声学测量失败，已保留给 ${run.workflow?.requestedModel || '模型'} 判断`);
+        }
+      }
     }
-    const valid=new Set(list.filter(a=>a.usable && a.duration && a.acoustics).map(a=>a.id));
+    // Preserve every candidate returned by model-directed retrieval. Alternatives
+    // are copied for the editor, but no candidate is removed because it lacks a
+    // local acoustic measurement. The final selected-file read is checked later.
     for(const e of events){
-      for(const l of e.layers||[]) {l.candidates=l.candidates.filter(c=>valid.has(c.assetId));l.alternatives=[...l.candidates];}
+      for(const l of e.layers||[]) l.alternatives=structuredClone(l.candidates);
       e.candidates=(e.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     }
+    if(measurementWarnings) run.warnings.push(`共有 ${measurementWarnings} 个模型候选未完成本地声学测量；候选未被删除，最终贴片将在渲染阶段复核文件可读性`);
   }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
     const localOnly=projectProcessingPolicy(run).localAudio;
