@@ -86,6 +86,7 @@ export async function testAstraEngineering(){
     assert.equal(run.render?.delivery?.converted,0);
     const ref=structuredClone(run),current=structuredClone(run);
     current.workflow!.requestedModel='gpt-6.3-astra';
+    current.workflow!.options.videoSha256=ref.workflow!.options.videoSha256='a'.repeat(64);
     ref.placements[0].assetId=ref.assets[2].id='previous-id';
     assert.equal(referencePalette(current,ref)[0].asset.id,'stereo','a reference resolves paths in the current library, not old ids');
     assert.equal(referencePalette({...current,excludedKeywords:['impact_stereo']},ref).length,0);
@@ -99,6 +100,10 @@ export async function testAstraEngineering(){
     });
     assert.equal(current.events[0].layers![0].astraMix?.assetId,'stereo');assert.equal(current.events[0].start,start);
     assert.equal(current.selectionReport.rejectedLayers,0);
+    assert.equal((current.workflow!.options.referenceEnvelope as number[]).length,30,'same-source effect preview gives a 50ms mix reference');
+    ref.workflow!.options.videoSha256='b'.repeat(64);
+    await applyProjectReference(current,ref,folder,undefined,async prompt=>{assert.match(prompt,/画面不同/);return {changes:[],reason:'画面不同'};});
+    assert.equal(current.workflow!.options.referenceEnvelope,undefined,'different video cannot inherit absolute mix levels');
     // Continuous ambience is a valid REAPER loop; one-shot action loops remain rejected.
     const ambienceEvent={...e,id:'wind',type:'ambience',category:'ambience' as const,direction:undefined,description:'环境风',query:'wind'};
     run.events=[ambienceEvent];
