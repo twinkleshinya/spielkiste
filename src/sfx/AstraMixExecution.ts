@@ -37,10 +37,10 @@ const compactPlan=z.object({
 });
 const planPrompt=`${MODEL_SOUND_DESIGN_CONTRACT}
 ${TOOL_EXECUTION_CONTRACT}
-统一混音。对照全片每个声部的文件名与实测数据，先判断主次、距离、每一击的相对表现和承接，避免各批单独归一化。保持运动、惯性、发力和受击清晰，控制末端滑行、衣甲和脚步，只禁用重复噪点和明显错配。不能禁用用户明确要求的声部。高通按音色保留重击低频，0为关闭。不另加混响、变调或变速。相同预警保持相同音色、源区间、短起音与释放。增益是加在原素材上的分贝，不是目标响度！结合90ms最大RMS、峰值、设计相对dB、选材微调和远近自行决定，主击短时RMS可参考-15dBFS，确保清晰过渡和各次接触有层次。距离与微调只算一次。需要避让时按接触点给出短窗，不要压掉整个运动和自然尾音。
+上游已经完成画面与声道核验。当前只负责在已选源内裁剪、对齐与混音；没有原始音频，不因没有试听或因素材较长而忽略已确认的动作。统一混音。对照全片每个声部的文件名与实测数据，先判断主次、距离、每一击的相对表现和承接，避免各批单独归一化。保持运动、惯性、发力和受击清晰，控制末端滑行、衣甲和脚步，只禁用重复噪点和明显错配。不能禁用用户明确要求的声部。高通按音色保留重击低频，0为关闭。不另加混响、变调或变速。相同预警保持相同音色、源区间、短起音与释放。增益是加在原素材上的分贝，不是目标响度！结合90ms最大RMS、峰值、设计相对dB、选材微调和远近自行决定，主击短时RMS可参考-15dBFS，确保清晰过渡和各次接触有层次。距离与微调只算一次。需要避让时按接触点给出短窗，不要压掉整个运动和自然尾音。
 时间一律整数毫秒。输入每行[编号,画面同步点T,预期结束,意图,角色,动作,距离,设计dB,选材微调dB,提示标识,必需,文件名,文件长度D,起音,首次强起音,能量尾端,90ms最大RMS,峰值,16格相对包络,采样窗口长度]。结合起音、首次强起音和包络选素材内部真正要对画的重音 S，保留合适前沿 L（0≤L≤min(T,S)），贴片从画面 T-L 和素材 S-L 开始。长度 N 含前沿和释放；N>L，N≤片长-T+L；非循环时 N≤D-S+L。保留自然尾音，不要带出下一独立动作。仅音乐或环境且文件确实适合循环才可循环。所有编号必须且只能处理一次。每项 edits 格式 [编号,S,L,N,增益dB(-60至12),高通Hz,是否启用boolean,是否循环boolean,简短依据]，ducks 格式 [前景编号,[避让编号],保留比例0到1,提前ms,保持ms,释放ms]。只返回 JSON {"edits":[],"ducks":[],"reason":"全片动态关系"}。`;
 
-export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, preservePlacementIds?: ReadonlySet<string>): Promise<ModelMixPlan | undefined> {
+export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, preservePlacementIds?: ReadonlySet<string>, ask=requestModelPlan): Promise<ModelMixPlan | undefined> {
   const preserved = preservePlacementIds || new Set<string>();
   const executable = run.placements.filter(p => !p.locked && !preserved.has(p.id));
   if (!isModelDriven(run.workflow?.requestedModel) || !executable.length) return undefined;
@@ -64,26 +64,42 @@ export async function requestModelMixPlan(run: SfxRun, signal?: AbortSignal, pre
     const end=Math.min(offset+batchSize,sources.length);
     const prompt=planPrompt+creativeContext(run)+'\n片长ms '+duration+'；锁定参考[起点,长度,意图,dB]：'+JSON.stringify(fixed)+'\n全片：'+JSON.stringify(full)+'\n仅为编号 '+offset+' 至 '+(end-1)+' 返回 edits 和由其触发的 ducks。';
     let feedback='';
+    const accepted=new Map<number,ModelMixPlan['placements'][number]>();
+    let savedWindows:ModelMixPlan['ducks']|undefined;
     for(let attempt=0;;attempt++){
       signal?.throwIfAborted();
       try{
-        const result=compactPlan.parse(await requestModelPlan(prompt+feedback, model,effort,signal||taskSignal(),'model-mix'));
-        const ids=result.edits.map(([id])=>id);
-        if(ids.length!==end-offset || new Set(ids).size!==ids.length || ids.some(id=>id<offset||id>=end))throw new TimingAnswerError('编号不完整或重复');
-        const next=result.edits.map(([id,sync,lead,n,gainDb,highPassHz,enabled,loop,reason])=>{
+        const result=compactPlan.parse(await ask(prompt+feedback, model,effort,signal||taskSignal(),'model-mix'));
+        const byId=new Map<number,typeof result.edits>();
+        for(const row of result.edits){
+          const id=row[0];
+          if(id<offset||id>=end)throw new TimingAnswerError('编号超出本批范围 '+id);
+          byId.set(id,[...(byId.get(id)||[]),row]);
+        }
+        const issues:string[]=[];
+        for(let id=offset;id<end;id++){
+          if(accepted.has(id))continue;
+          const rows=byId.get(id);
+          if(rows?.length!==1){issues.push(id+' 缺失或重复');continue;}
+          const [,sync,lead,n,gainDb,highPassHz,enabled,loop,reason]=rows[0];
           const {p,e,at,max}=track(id);
-          if(lead>sync || lead>at || lead>=n || n>duration-at+lead || sync>=max || (!loop&&n>max-sync+lead))throw new TimingAnswerError('源区间或片尾越界，编号 '+id+'，T='+at+' D='+max+' S='+sync+' L='+lead+' N='+n);
-          if(loop&&!['ambience','music'].includes(p.category))throw new TimingAnswerError('动作不能循环 '+id);
-          if(!enabled&&e.descriptionRequirementIds?.length)throw new TimingAnswerError('不可禁用要求编号 '+id);
-          return {placementId:p.id,start:(at-lead)/1000,sourceOffset:(sync-lead)/1000,duration:n/1000,loop,enabled,gainDb,highPassHz,reason,...directedFades(e.direction?.kind,n/1000,lead/1000)};
-        });
-        const windows=result.ducks.map(([id,targets,floor,attack,hold,release])=>{
+          if(lead>sync || lead>at || lead>=n || n>duration-at+lead || sync>=max || (!loop&&n>max-sync+lead)){
+            issues.push(id+' 越界 T='+at+' D='+max+' S='+sync+' L='+lead+' N='+n+' 此 S,L 下 N 最大 '+Math.min(duration-at+lead,loop?Infinity:max-sync+lead));continue;
+          }
+          if(loop&&!['ambience','music'].includes(p.category)){issues.push(id+' 动作不能循环');continue;}
+          if(!enabled&&e.descriptionRequirementIds?.length){issues.push(id+' 必须启用');continue;}
+          accepted.set(id,{placementId:p.id,start:(at-lead)/1000,sourceOffset:(sync-lead)/1000,duration:n/1000,loop,enabled,gainDb,highPassHz,reason,...directedFades(e.direction?.kind,n/1000,lead/1000,!loop&&n<max-sync+lead)});
+        }
+        if(!savedWindows)savedWindows=result.ducks.map(([id,targets,floor,attack,hold,release])=>{
           if(id<offset||id>=end||targets.includes(id))throw new TimingAnswerError('避让编号无效 '+id);
           return {sourcePlacementId:track(id).p.id,syncSeconds:track(id).at/1000,targetPlacementIds:targets.map(n=>track(n).p.id),floor,attackSeconds:attack/1000,holdSeconds:hold/1000,releaseSeconds:release/1000,reason:'按全片模型指定的同步点短时让位'};
         });
-        placements.push(...next);ducks.push(...windows);reasons.push(result.reason);break;
+        if(issues.length)throw new TimingAnswerError(issues.join('；'));
+        for(let id=offset;id<end;id++)placements.push(accepted.get(id)!);
+        ducks.push(...savedWindows);reasons.push(result.reason);break;
       }catch(error){
-        feedback='\n请修正并重新输出完整批次：'+(error instanceof TimingAnswerError?error.message:'核对格式、布尔值、毫秒整数及编号');
+        const missing=sources.slice(offset,end).flatMap((_,i)=>accepted.has(offset+i)?[]:[offset+i]);
+        feedback='\n本次为校正，不得修改已通过的决策。edits 仅返回编号 '+JSON.stringify(missing)+(savedWindows?'；原避让关系已保留，ducks 返回空数组。':'；ducks 重新提供本批完整避让关系。')+'核对：'+(error instanceof TimingAnswerError?error.message:'核对格式、布尔值、毫秒整数及编号');
         await prepareRecovery(error,attempt,'重新核对混音及源区间',text=>{run.progress=text;},signal);
       }
     }
