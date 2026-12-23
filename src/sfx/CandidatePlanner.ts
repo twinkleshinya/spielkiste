@@ -29,7 +29,9 @@ export function modelSearch(index:AudioLibraryIndex) {
       const rows=Array.from({length:terms.length+1},()=>({all:[] as typeof catalog,preferred:[] as typeof catalog,keywords:[] as typeof catalog}));
       for(const row of catalog){
         if((event.category==='music')!==row.music||!row.a.usable)continue;
-        const bucket=rows[terms.reduce((n,t)=>n+Number(row.key.includes(t)),0)];
+        const count=terms.reduce((n,t)=>n+Number(row.key.includes(t)),0);
+        if(!count)continue;
+        const bucket=rows[count];
         bucket.all.push(row);
         if(row.priority.length)bucket.preferred.push(row);
         if(keywords.some(k=>row.key.includes(k.key)))bucket.keywords.push(row);
@@ -49,9 +51,11 @@ export function modelSearch(index:AudioLibraryIndex) {
       };
       const quota=Math.max(1,Math.floor(limit/4));
       const positive=rows.slice(1).reverse();
-      for(const r of positive){take(r.keywords,quota);take(r.preferred,quota);take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
+      // Reserve space for matching preferred material even when it matches fewer query tokens.
+      for(const r of positive){take(r.keywords,quota);take(r.preferred,quota);if(picks.length>=Math.ceil(limit/2))break;}
+      for(const r of positive){take(r.all,Math.ceil(limit/2));if(picks.length>=limit)break;}
       for(const r of positive)take(r.all,limit-picks.length);
-      if(picks.length<limit){take(rows[0].keywords,quota);take(rows[0].preferred,quota);take(rows[0].all,limit-picks.length);}
+      // An empty literal result requires another model query, not unrelated random files.
       layer.candidates=picks;layer.alternatives=undefined;
     }
     event.candidates=event.layers.flatMap(l=>l.candidates).slice(0,limit);return event;

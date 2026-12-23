@@ -3,6 +3,7 @@ import sys
 from collections import defaultdict
 from audio_io import *
 from video import inspect
+from manifest_meter import manifest
 from validate_score import source_wave, cut, prepare
 from deliver import timeline
 from review import write_review
@@ -47,6 +48,7 @@ def main():
     w=Path(sys.argv[2]).resolve()
     dest=w/'delivery'
     if action=='inspect':save(w/'video.json',inspect(Path(sys.argv[3])))
+    elif action=='manifest':manifest(w)
     elif action=='measure':candidates(w)
     elif action=='resolve':prepare(w)
     elif action=='projects':

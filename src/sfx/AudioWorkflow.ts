@@ -29,7 +29,7 @@ type Cut={pos:number;length:number;src:number;lead:number;sync:number;converted:
 const frameAt=(v:Clock,t:number)=>Math.max(0,Math.min(v.frames-1,Math.round(t*v.fps)));
 const ms=(t:number)=>Math.round(t*1000);
 const key=(event:string,layer:string,asset:string)=>JSON.stringify([event,layer,asset]);
-const suffixes=['inspect','measure','resolve','projects','native','verify','archive'] as const;
+const suffixes=['inspect','manifest','measure','resolve','projects','native','verify','archive'] as const;
 async function worker(action:typeof suffixes[number],dir:string,video?:string){
   await taskCheckpoint();
   const signal=taskSignal();signal?.throwIfAborted();
@@ -47,6 +47,28 @@ async function worker(action:typeof suffixes[number],dir:string,video?:string){
     child.once('close',code=>code===0?resolve():reject(new Error('音频工作流 '+action+' '+(output.trim().split(/\r?\n/).filter(s=>!s.startsWith('[PYI-')).at(-1)||'退出码 '+code))));
   });
   await taskCheckpoint();
+}
+/** Meter the actual authorized sources; do not decide their roles, cuts or gains. */
+export async function meterManifest(run:SfxRun,items:SfxRun['assets'],dir:string,signal?:AbortSignal){
+  const strict=policy(run)==='strict',work=path.join(dir,'manifest');
+  const invalid=new Set<string>();let cached=0;
+  await fs.mkdir(work,{recursive:true});
+  for(let i=0;i<items.length;i+=384){
+    signal?.throwIfAborted();
+    const batch=items.slice(i,i+384);
+    run.progress='本机测量素材声道、重音与包络 '+(i+1)+'–'+(i+batch.length)+'/'+items.length;
+    await writeJson(path.join(work,'manifest.json'),{strict,roots:roots(run),items:batch.map(a=>({id:a.id,file:a.path}))});
+    await worker('manifest',work);
+    const results=await read(path.join(work,'manifest-results.json'));
+    for(const a of batch){
+      const row=results[a.id];
+      if(row?.error){invalid.add(a.id);continue;}
+      if(!Number.isFinite(row?.value?.acoustics?.rms90Db))throw new Error('本机声学测量结果不完整');
+      if(row.cached)cached++;
+      Object.assign(a,row.value);
+    }
+  }
+  return {cached,invalid};
 }
 export async function inspectClock(run:SfxRun,dir:string):Promise<Clock>{
   const cfg=audioContract();

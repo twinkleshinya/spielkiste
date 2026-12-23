@@ -134,7 +134,7 @@ export async function testStandardWorkflowDefaults() {
     assert.equal(data.workflow?.presetId,"reference-v6","standard runs need a reproducible workflow identity");
     assert.equal(data.workflow?.requestedModel,"gpt-6.3-astra");
     assert.equal(data.workflow?.version,"1.5.0");
-    assert.equal(standard.selectionScope,"selective");
+    assert.equal(standard.selectionScope,"full");
     assert.equal(standard.aiSelection,true);
     assert.equal(standard.autoMix,true);
     assert.equal(standard.originalMuted,true,"standard output uses digital silence for the source track");
@@ -142,7 +142,7 @@ export async function testStandardWorkflowDefaults() {
     const custom=await store.createRun({videoPath:"video.mp4",libraryPath:"library",analysisMode:"scene"});
     assert.equal(custom.originalGainDb,0,"explicit manual workflows retain existing original-audio behavior");
     const conflicting=CreateRunSchema.parse({videoPath:"v.mp4",libraryPath:"l",workflowPreset:"reference-v6",analysisMode:"scene",aiSelection:false,autoMix:false,musicEnabled:false,autoRender:false,originalGainDb:0,selectionScope:"full"});
-    assert.deepEqual([conflicting.analysisMode,conflicting.aiSelection,conflicting.autoMix,conflicting.musicEnabled,conflicting.autoRender,conflicting.originalGainDb,conflicting.selectionScope],["auto",true,true,true,true,-60,"selective"],"a named fixed profile must not silently execute different settings");
+    assert.deepEqual([conflicting.analysisMode,conflicting.aiSelection,conflicting.autoMix,conflicting.musicEnabled,conflicting.autoRender,conflicting.originalGainDb,conflicting.selectionScope],["auto",true,true,true,true,-60,"full"],"a named fixed profile must not silently execute different settings");
     const config=path.join(root,"gateway.toml");await fs.writeFile(config,'[model_providers.custom]\nbase_url = "http://127.0.0.1:1/v1"\n');
     const oldModel=process.env.SFX_CCSWITCH_MODEL;
     try {

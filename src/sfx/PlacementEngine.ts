@@ -21,10 +21,13 @@ export function createPlacements(events: SoundEvent[], assets: AudioAsset[], vid
   const modelDriven = astra || exclusions.modelAuthority === "model";
   let musicAnchor = 0, previousMusic: { end: number; assetId: string } | undefined;
   return ordered.flatMap(event => (event.layers?.length ? event.layers : [{ id: "default", role: event.category === "impact" ? "impact" : event.category, query: event.query, offset: 0, candidates: event.candidates }]).flatMap(layer => {
-    const asset = layer.candidates.flatMap(c => {
+    const pinned = modelDriven && 'astraMix' in layer ? layer.astraMix?.assetId : undefined;
+    const choices = modelDriven ? (pinned ? layer.candidates.filter(c=>c.assetId===pinned) : layer.candidates.slice(0,1)) : layer.candidates;
+    const asset = choices.flatMap(c => {
       const a = assetById.get(c.assetId);
       return a?.usable && (modelDriven || !isUnverifiedSwingForTarget(event, a, c.reason)) ? [a] : [];
     })[0];
+    if (!asset?.usable && modelDriven && (pinned || layer.candidates.length)) throw new Error('所选素材已失效或被排除，请重新选材：'+event.description);
     if (!asset?.usable) return [];
     // Mechanical safety constraint: a measured pronounced pitch sweep cannot
     // become a tiny UI click. Semantic model choices remain authoritative for
