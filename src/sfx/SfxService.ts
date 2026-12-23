@@ -819,6 +819,31 @@ export class SfxService {
     for(const e of events)if(!e.locked)e.candidates=(e.layers||[]).flatMap(l=>l.candidates).slice(0,8);
     run.warnings.push('本机核对 '+checked.size+' 份候选，复用测量 '+cached+' 份，排除格式或信号不合格 '+invalid.size+' 份。');
   }
+  private async repeatModelQuery(run:SfxRun,events:SfxRun['events'],index:ReturnType<SfxService['runIndex']>,options:import('./GeminiAudioSelector.js').SelectionOptions,report:NonNullable<SfxRun['selectionReport']>){
+    if(!isAstra(run.workflow?.requestedModel) || !options.newQueries?.size || report.fallbackLayers)return;
+    const more=events.flatMap(e=>{
+      const layers=(e.layers||[]).filter(l=>options.newQueries!.has(l.id)&&!l.candidates.length);
+      for(const l of layers)l.query=options.newQueries!.get(l.id)!;
+      return layers.length?[{...e,layers}]:[];
+    });
+    if(!more.length)return;
+    const dir=this.store.directory(run.id);
+    await writeJson(path.join(dir,'selection-first-pass.json'),report);
+    await this.lookupByModel(run,more,index,options.signal);
+    await this.inspectManifest(run,more,options.signal);
+    const second=await this.selectorFactory(run.workflow!.requestedModel,run.workflow!.reasoningEffort,options.brief).select(more,index,{...options,newQueries:undefined,fullScore:events,outputDir:path.join(dir,'search-retry')});
+    const decisions=new Map(second.decisions.map(d=>[d.taskId,d]));
+    report.decisions=report.decisions.map(d=>decisions.get(d.taskId)??d);
+    report.selectedLayers+=second.selectedLayers;
+    report.rejectedLayers-=second.selectedLayers+second.fallbackLayers;
+    report.fallbackLayers+=second.fallbackLayers;
+    report.status=report.rejectedLayers||report.fallbackLayers?'partial':'complete';
+    report.elapsedMs=(report.elapsedMs||0)+(second.elapsedMs||0);
+    report.analyzedAssets=new Set(events.flatMap(e=>(e.layers||[]).flatMap(l=>(l.alternatives||l.candidates).map(c=>c.assetId)))).size;
+    report.warnings=[...report.warnings.filter(w=>!w.includes('明确拒绝')),report.model+' 重新检索后补选 '+second.selectedLayers+' 层，仍拒选 '+report.rejectedLayers+' 层。'];
+    for(const e of events)e.candidates=(e.layers||[]).flatMap(l=>l.candidates).slice(0,8);
+    await writeJson(path.join(dir,'selection-report.json'),report);
+  }
   private async selectAudio(run: SfxRun, signal?: AbortSignal) {
     const localOnly=projectProcessingPolicy(run).localAudio;
     if (localOnly && isModelDriven(run.workflow?.requestedModel)) throw new SfxError(`当前项目禁止向外部模型发送音频素材；所选 ${run.workflow?.requestedModel} 无法执行模型试听选材，请改用允许外发的项目或人工模式。`);
@@ -838,7 +863,7 @@ export class SfxService {
       : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;})); else await this.lookupByModel(run,reviewed,this.runIndex(run),signal);
     await this.inspectManifest(run,reviewed,signal);
-    const selectionOptions={brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
+    const selectionOptions={newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     const effectiveBrief = creativeFields(run);
     run.selectionReport = await usagePhase("audio-selection", () => {
       if (localOnly) {
@@ -847,6 +872,7 @@ export class SfxService {
       }
       return this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high", effectiveBrief).select(reviewed, this.runIndex(run), selectionOptions);
     });
+    await this.repeatModelQuery(run,reviewed,this.runIndex(run),selectionOptions,run.selectionReport);
     if(!localOnly&&isModelDriven(run.workflow?.requestedModel)&&run.selectionReport.fallbackLayers)throw new SfxError(`${run.workflow?.requestedModel} 未完成全部候选选择，已停止执行；不会使用本地规则替代，请点击继续重试或调整素材库。`);
     run.selectionReport.scope = scope;
      if (!isModelDriven(run.workflow?.requestedModel)) {
@@ -874,7 +900,7 @@ export class SfxService {
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; })); else await this.lookupByModel(run,events,index,signal);
     await this.inspectManifest(run,events,signal);
-    const selectionOptions={brief:creativeFields(brief ? {...run,...brief} : run),
+    const selectionOptions={newQueries:new Map<string,string>(),brief:creativeFields(brief ? {...run,...brief} : run),
       outputDir: this.store.directory(run.id),
       cacheDir: path.join(this.root, "audio-selection-cache"),
       signal,
@@ -889,6 +915,7 @@ export class SfxService {
       }
       return this.selectorFactory(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high", effectiveBrief).select(events, index, selectionOptions);
     });
+    await this.repeatModelQuery(run,events,index,selectionOptions,report);
     if (run.selectionReport) {
       run.selectionReport = {
         ...run.selectionReport,

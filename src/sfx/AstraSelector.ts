@@ -64,7 +64,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
   }));
   if(!tasks.length){report.status='complete';report.elapsedMs=Date.now()-started;return report;}
   report.status='partial';report.ruleRetainedLayers=0;report.selectedLayers=0;
-  const design=tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
+  const design=options.fullScore?.map(e=>[e.start,e.actor,e.description,e.direction?.kind,e.direction?.db,e.direction?.motif,e.layers?.map(l=>l.astraMix&&assets.get(l.astraMix.assetId)?.fileName)]) ?? tasks.map(({features:f})=>[f.at,f.actor,f.type,f.description,f.direction,f.designDb,f.focus]);
   const anonymousPreferences = {
     libraryPreferenceWeights: (brief.libraryPreferences || []).map((p, index) => ({path: `priority-${index + 1}`, directory: path.basename(p.path), weight: p.weight})),
     keywordPreferences: (brief.keywordPreferences || []).map(p => ({keyword: p.keyword, weight: p.weight, scope: p.scope})),
@@ -108,6 +108,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       item.decision.assetId=candidate.assetId;item.decision.reason=selected.reason;item.decision.basis='model-decision';report.selectedLayers++;
     }
     repairs=0;offset+=batch.length;
+    await writeJson(path.join(options.outputDir,'selection-progress.json'),{model,effort,completed:offset,total:tasks.length,decisions:report.decisions.slice(0,offset)});
   }
   for(const event of events)if(!event.locked)event.candidates=(event.layers||[]).flatMap(l=>l.candidates).slice(0,8);
   report.analyzedAssets=new Set(tasks.flatMap(t=>t.layer.alternatives||t.layer.candidates).map(c=>c.assetId)).size;
