@@ -432,7 +432,8 @@ function renderPlacement() {
   for (const [id, key] of Object.entries({ "placement-start": "start", "placement-duration": "duration", "source-offset": "sourceOffset", gain: "gainDb", "fade-in": "fadeIn", "fade-out": "fadeOut" })) $(id).value = p[key];
   $("mute-placement").textContent=p.enabled?"静音这个音效":"恢复这个音效";
   $("loop-control").hidden = false; $("loop").checked = Boolean(p.loop);
-  const basis = {"gemini-audio":"Gemini 音频复核","local-bounded":"本地有界剪辑","manual":"人工截取"}[p.sourceEdit?.basis] || "待复核截取";
+  const mixCut=run?.modelMixPlan?.placements?.find(row=>row.placementId===p.id&&row.sourceOffset===p.sourceOffset&&row.duration===p.duration);
+  const basis = mixCut && p.sourceEdit?.basis!=="manual" ? (run.modelMixPlan.model+" 模型剪辑") : {"gemini-audio":"Gemini 音频复核","local-bounded":"本地有界剪辑","manual":"人工截取"}[p.sourceEdit?.basis] || "待复核截取";
   summary.textContent = `${basis}：使用源素材 ${p.sourceOffset.toFixed(3)}–${(p.sourceOffset+p.duration).toFixed(3)} 秒；淡入 ${(p.fadeIn*1000).toFixed(0)} ms，淡出 ${(p.fadeOut*1000).toFixed(0)} ms。${p.sourceEdit?.reason || "可调整素材截取起点与使用时长。"}`;
 }
 function selectEvent(id, seek = false) {
