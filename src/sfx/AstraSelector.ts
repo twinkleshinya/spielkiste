@@ -1,4 +1,4 @@
-import {modelAnswerText,parseModelObject} from "./ModelAnswer.js";
+import {modelAnswerText,parseModelObject,ModelAnswerError} from "./ModelAnswer.js";
 import {z} from "zod";
 import {withOutboundData} from "./DataBoundary.js";
 import {readConfig} from "./CcSwitchVisionProvider.js";
@@ -16,7 +16,7 @@ import type {SelectionOptions,SelectionReport} from "./GeminiAudioSelector.js";
 import type {AiReasoningEffort} from "./SfxAiConfig.js";
 import {MODEL_SOUND_DESIGN_CONTRACT} from "./ModelSoundDesign.js";
 
-const answer=z.object({picks:z.array(z.object({task:z.number().int(),pick:z.number().int(),trimDb:z.number().min(-9).max(0)})).max(64)});
+const answer=z.object({picks:z.array(z.object({task:z.number().int(),pick:z.number().int().nonnegative().nullable(),trimDb:z.number().min(-9).max(0).default(0),retryQuery:z.string().trim().max(160).optional(),reason:z.string().max(160).optional()})).max(64)});
 export async function requestModelPlan(prompt:string,model:string,effort:AiReasoningEffort,signal?:AbortSignal,phase="anonymous-selection"){
   const config=await readConfig(undefined,model,effort);
   if(config.model!==model) throw new Error(`模型路由不一致：请求 ${model}，配置返回 ${config.model}`);
@@ -24,7 +24,7 @@ export async function requestModelPlan(prompt:string,model:string,effort:AiReaso
   if(config.bearer&&config.bearer!=="PROXY_MANAGED")headers.authorization=`Bearer ${config.bearer}`;
   const responses=config.wireApi==='responses';
   const payload={model,temperature:.1,...(responses?{stream:true,input:[{role:"user",content:prompt}],reasoning:{effort}}:{messages:[{role:"user",content:prompt}],reasoning_effort:effort})};
-  const {response,body}=await withOutboundData(phase==='anonymous-selection'?'library-metadata':'anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:"POST",headers,signal,body:JSON.stringify(payload)},phase,model,true));
+  const {response,body}=await withOutboundData((phase==='anonymous-selection'||phase==='model-mix')?'library-metadata':'anonymous-features',()=>modelJson(`${config.baseUrl}/${responses?'responses':'chat/completions'}`,{method:"POST",headers,signal,body:JSON.stringify(payload)},phase,model,true));
   if(!response.ok)throw modelGatewayError(phase==='model-mix'?`${model} 混音`:`${model} 选材`,body,response.status, response.headers);
   return parseModelObject(modelAnswerText(body));
 }
@@ -52,19 +52,15 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
       // Keep a sanitized name and relative tail for model-side lexical matching; never send absolute paths.
       // User priority is model context, not a local winner: expose every matching directory/keyword
       // and its weight so Astra can weigh it against the full-scene sound design.
-      const matchedPaths=(brief.libraryPreferences || [])
-        .filter(preference => {
-          const target=a.path.replace(/\\/g,'/').toLowerCase();
-          const wanted=preference.path.replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
-          return Boolean(wanted) && (target===wanted || target.startsWith(`${wanted}/`));
-        })
-        .map((preference,index)=>({label:`priority-${index+1}`,directory:path.basename(preference.path),weight:preference.weight}));
-      const matchedKeywords=keywordPreferencesFor(event, brief.keywordPreferences || [])
-        .filter(preference => `${a.fileName} ${a.relativePath}`.toLocaleLowerCase().includes(preference.keyword.toLocaleLowerCase()))
-        .map(preference=>({keyword:preference.keyword,weight:preference.weight,scope:preference.scope}));
-      return {index:i,fileName:a.fileName.slice(0,240),relativePath:a.relativePath.split(/[\\/]/).slice(-2).join('/').slice(0,240),duration:a.duration??null,onset:a.onset??null,attackTime:m?.attackTime??null,energyEnd:m?.energyEnd??null,rms90Db:m?.rms90Db??null,peakDb:a.peakDb??null,centroid:m?.centroid??null,bands:m?.bands.map(v=>+v.toFixed(3))??null,envelope:m?.envelope.map(v=>+v.toFixed(2))??null,preference:{paths:matchedPaths,keywords:matchedKeywords}};
+      const matchedPaths=(brief.libraryPreferences || []).flatMap((p,n)=>{
+        const file=a.path.replaceAll('\\','/').toLowerCase();
+        const root=p.path.replaceAll('\\','/').toLowerCase().replace(/\/+$/,'');
+        return file.startsWith(root+'/')?['priority-'+(n+1)]:[];
+      });
+      const keywords=keywordPreferencesFor(event,brief.keywordPreferences).filter(k=>a.relativePath.toLowerCase().includes(k.keyword.toLowerCase())).map(k=>k.keyword);
+      return [i,a.relativePath.split(/[\\/]/).slice(-2).join('/').slice(-240),a.duration===undefined?null:Math.floor(a.duration*1000),m?.attackTime===undefined?null:Math.round(m.attackTime*1000),m?.energyEnd===undefined?null:Math.round(m.energyEnd*1000),m?.rms90Db===undefined?null:Math.round(m.rms90Db),a.peakDb===undefined?null:Math.round(a.peakDb),m?.centroid??null,...matchedPaths,...keywords];
     });
-    return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:event.query,category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
+    return [{event,layer,decision,features:{at:event.start,end:event.end,actor:event.actor??'',type:event.type,description:event.description,query:layer.query,motif:event.direction?.motif,required:event.descriptionRequirementIds||[],category:event.category,phase:event.phase,role:layer.role,importance:event.importance,distance:event.distance?.range,direction:event.direction?.kind,designDb:event.direction?.db??null,focus:event.direction?.focus??null,choices}}];
   }));
   if(!tasks.length){report.status='complete';report.elapsedMs=Date.now()-started;return report;}
   report.status='partial';report.ruleRetainedLayers=0;report.selectedLayers=0;
@@ -80,16 +76,20 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     excludedLibraryCount: brief.excludedLibraryCount ?? 0
   };
   const promptHead = `${MODEL_SOUND_DESIGN_CONTRACT}
-你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 素材库优先目录、关键词权重等检索偏好；6) 你的画面判断。忽略候选排列顺序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，pick 返回 null（通过不返回该 task 实现）。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学测量判断；不提供原音频，不声称已试听。接触、物理碎裂和重音必须优先于碎屑、衣物/护甲摩擦、链条轻响和重复尾巴；无独立画面价值的候选不要选。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
+你是本片唯一的声音设计与选材决策者。工具不替你判断声音，也不替你选第一个候选。用户要求的优先级高于一切：1) 明确的只要/仅/禁止/必须；2) 视频描述中明确动作和发声；3) 声音要求；4) 风格与参考作品；5) 素材库优先目录、关键词权重等检索偏好；6) 你的画面判断。忽略候选排列顺序。不能漏掉明确要求，也不能补入禁止内容。先按全片动作设计决定每层是否需要声音，再从该层 choices 中选择一个最符合声音意图的候选；如果所有候选都不合适，必须明确返回 pick:null，给 reason；缺合适素材请提供替代检索词 retryQuery，尤其有要求编号、关键动作及预警。每个 task 必须且只能返回一次，不能跳过。相同 motif 的提示保持同一个素材，避免相近时间重复同一录音。不同声部配合形成一个完整的动作，不要仅因同一动作用了多轨就删掉过渡。每条 choices 是[编号,目录尾部和文件名,时长ms,首次强起音ms,能量末端ms,最大90ms均方根dB,峰值dB,频谱重心Hz,命中优先目录或关键词...]。候选提供稳定编号、文件名、相对目录尾部、命中的优先目录/关键词及其权重和声学数值；绝对路径不会发送。优先目录/关键词只代表用户偏好，不能单独证明实际音色。文件名与目录只是用户要求的素材匹配线索，不能单独证明实际音色，仍需结合全片设计和声学测量判断；不提供原音频，不声称已试听。接触、物理碎裂和重音必须优先于碎屑、衣物/护甲摩擦、链条轻响和重复尾巴；无独立画面价值的候选不要选。你还要决定相对额外衰减 trimDb：主声接近0，辅助层可为-1到-9。只返回 JSON {"picks":[{"task":0,"pick":0,"trimDb":0,"reason":"短依据"}]}，task 必须对应输入编号，pick 必须是 choices 中的编号。用户制作要求：${JSON.stringify({brief:creativeContext(brief),preferences:anonymousPreferences})}
 全片设计如下：`;
+  const chosen:Array<[number,string,string,string|undefined]>=[];
   let repairs=0;
   for(let offset=0;offset<tasks.length;){
     options.signal?.throwIfAborted();
-    const batch=tasks.slice(offset,offset+24);
+    const batch=tasks.slice(offset,offset+32);
     options.progress?.(`模型全片设计下的最终选材 ${offset+1}–${offset+batch.length}/${tasks.length}`);
     const payload=batch.map(({features},task)=>({task,...features}));
     let parsed:z.infer<typeof answer>;
-    try{parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n本批候选：'+JSON.stringify(payload),effort,options.signal));}
+    try{
+      parsed=answer.parse(await ask(promptHead+JSON.stringify(design)+'\n前批已选[秒,意图,文件名,提示标识]：'+JSON.stringify(chosen)+'\n本批候选：'+JSON.stringify(payload)+(repairs?'\n重新核对：必须逐条完整返回 task 0 到 '+(batch.length-1)+'，仅可选各自有效的编号或明确 null。':''),effort,options.signal));
+      if(parsed.picks.length!==batch.length || new Set(parsed.picks.map(p=>p.task)).size!==batch.length || parsed.picks.some(p=>!batch[p.task] || (p.pick!==null&&!layerCandidate(batch[p.task].layer,p.pick,assets))))throw new ModelAnswerError('选材编号缺失、重复或超出范围');
+    }
     catch(error){
       if(recovery(error)){await prepareRecovery(error,repairs++,`重试 ${model} 选材`,message=>options.progress?.(message),options.signal);continue;}
       for(const item of batch){item.decision.assetId=null;item.decision.reason=`${model} 未返回有效选材决定`;item.decision.basis='fallback';item.decision.reason += '；工具仅保留人工试听备选，不使用本地候选替代';item.layer.alternatives=structuredClone(item.layer.candidates);item.layer.candidates=[];report.fallbackLayers++;}
@@ -98,11 +98,12 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
     }
     const byTask=new Map(parsed.picks.map(p=>[p.task,p]));
     for(let local=0;local<batch.length;local++){
-      const item=batch[local],pick=byTask.get(local),candidate=pick&&layerCandidate(item.layer,pick.pick,assets);
-      if(!pick||!candidate){item.decision.assetId=null;item.decision.reason=`${model} 判断候选不符合该层声音意图`;item.decision.basis='model-rejected';item.layer.alternatives=structuredClone(item.layer.candidates);item.layer.candidates=[];report.rejectedLayers++;continue;}
+      const item=batch[local],pick=byTask.get(local),candidate=pick&&pick.pick!==null&&layerCandidate(item.layer,pick.pick,assets);
+      if(!pick||!candidate){if(pick?.retryQuery)options.newQueries?.set(item.layer.id,pick.retryQuery);item.decision.assetId=null;item.decision.reason=pick?.reason||model+' 判断候选不符合该层声音意图';item.decision.basis='model-rejected';item.layer.alternatives=structuredClone(item.layer.candidates);item.layer.candidates=[];report.rejectedLayers++;continue;}
+      chosen.push([item.event.start,item.event.description,assets.get(candidate.assetId)!.fileName,item.event.direction?.motif]);
       const trimDb=pick.trimDb;
       item.layer.astraMix={assetId:candidate.assetId,trimDb};
-      const selected={...candidate,reason:`${model} 依据全片声音设计选择；模型额外衰减 ${trimDb} dB`};
+      const selected={...candidate,reason:`${model} 依据全片声音设计选择：${pick.reason||item.event.description}；模型额外衰减 ${trimDb} dB`};
       item.layer.candidates=[selected,...item.layer.candidates.filter(c=>c.assetId!==candidate.assetId)];
       item.decision.assetId=candidate.assetId;item.decision.reason=selected.reason;item.decision.basis='model-decision';report.selectedLayers++;
     }
@@ -119,7 +120,7 @@ export async function selectModel(events:SoundEvent[],index:AudioLibraryIndex,op
 }
 function layerCandidate(layer:NonNullable<SoundEvent['layers']>[number],index:number,assets:Map<string,any>){
   const candidate=layer.candidates[index];
-  return candidate&&assets.has(candidate.assetId)?candidate:undefined;
+  return candidate&&assets.get(candidate.assetId)?.usable?candidate:undefined;
 }
 
 export const selectAstra = (events:SoundEvent[],index:AudioLibraryIndex,options:SelectionOptions,effort:AiReasoningEffort='high',ask?: (prompt:string,e:AiReasoningEffort,signal?:AbortSignal)=>Promise<unknown>,model=ASTRA_MODEL) => selectModel(events,index,options,model,effort,ask || ((prompt,e,signal)=>requestModelPlan(prompt,model,e,signal)));
