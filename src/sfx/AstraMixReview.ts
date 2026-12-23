@@ -1,3 +1,4 @@
+import {creativeContext} from './CreativeBrief.js';
 import {z} from 'zod';
 import {requestPlan} from './AstraSelector.js';
 import {palette} from './DirectedIntent.js';
@@ -23,14 +24,15 @@ const prompt=`你负责游戏音效的最终混音。按全片动作、相对强
 type Meter=Map<string,{rms90Db:number;peakDb:number}>;
 export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:Meter,envelope:number[],ask=requestPlan){
   if(!independentMix(run)||run.audioOutputMode==='music')return;
+  const modelMix=run.modelMixPlan;
   const actors=new Map<string|undefined,number>();
   const rows=active.flatMap(p=>{
     const e=run.events.find(e=>e.id===p.eventId),meter=meters.get(p.id);
-    if(!p.enabled||p.locked||!e?.direction||e.locked||e.muted||!meter||p.scoreLevel?.assetId!==p.assetId)return [];
+    if(!p.enabled||p.locked||!e?.direction||e.locked||e.muted||!meter||(!modelMix&&p.scoreLevel?.assetId!==p.assetId))return [];
     if(!actors.has(e.actor))actors.set(e.actor,actors.size);
     const at=Math.floor(p.start*20),end=Math.ceil((p.start+p.duration)*20),mid=Math.floor((at+end)/2);
     const peak=(a:number,b:number)=>Math.round(Math.max(-100,...envelope.slice(a,Math.max(a+1,b))));
-    return [{p,e,meter,data:[p.start,p.duration,actors.get(e.actor),e.direction.kind,palette(e),e.importance,e.direction.db,p.perspective?.distanceGainDb??0,round(meter.rms90Db+p.gainDb),[peak(at,mid),peak(mid,end)]]}];
+    return [{p,e,meter,data:[p.start,p.duration,actors.get(e.actor),e.direction.kind,palette(e),e.importance,e.direction.db,p.perspective?.distanceGainDb??0,round(meter.rms90Db+p.gainDb),[peak(at,mid),peak(mid,end)],...(modelMix?[e.description,e.distance?.range,e.direction?.motif,p.gainDb]:[])]}];
   }).sort((a,b)=>a.p.start-b.p.start);
   if(!rows.length)return;
   const stats={reviewed:0,adjusted:0,pending:rows.length};
@@ -38,12 +40,22 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
   for(let i=0;i<rows.length;i+=64){
     const end=Math.min(i+64,rows.length);
     run.progress=`${run.workflow?.requestedModel || "所选模型"} 根据初混电平复核全片动作强弱 ${i+1}–${end}/${rows.length}`;
-    const input=`${prompt} 只处理编号${i}至${end-1}。${JSON.stringify(data.slice(Math.max(0,i-8),end+8))}`;
+    const detail=modelMix?'末尾附意图、景别、预警标识及当前增益。素材已按裁剪、高通、避让和淡化实测，保留运动承接，平衡相邻接触强弱。'+creativeContext(run):'';
+    const input=prompt+detail+'只处理编号'+i+'至'+(end-1)+'。'+JSON.stringify(modelMix?data:data.slice(Math.max(0,i-8),end+8));
     try{
       const {moves}=answer.parse(await ask(input,run.workflow?.reasoningEffort||'high',taskSignal(),'astra-mix'));
       if(moves.length!==end-i||new Set(moves.map(([n])=>n)).size!==moves.length||moves.some(([n])=>n<i||n>=end))continue;
       for(const [n,db] of moves){
         const {p,e,meter}=rows[n];
+        const item=modelMix?.placements.find(item=>item.placementId===p.id);
+        if(item){
+          const gain=round(Math.max(-60,Math.min(12,p.gainDb+db)));
+          if(gain!==p.gainDb)stats.adjusted++;
+          p.scoreLevel={assetId:p.assetId,correctionDb:round(gain-p.gainDb)};
+          p.gainDb=item.gainDb=gain;
+          stats.pending--;stats.reviewed++;
+          continue;
+        }
         const cap=e.direction!.kind==='warning'?SFX_WORKFLOW.independent.warningBoostDb:12;
         const adjustment=['receive','land','recover'].includes(e.direction!.kind) && e.direction!.focus!=='lead' ? Math.min(2,db) : db;
         const gain=round(Math.max(-60,Math.min(p.gainDb+adjustment,Math.max(p.gainDb,Math.min(cap,-2-meter.peakDb+(p.perspective?.distanceGainDb??0))))));
@@ -54,11 +66,12 @@ export async function reviewAstraMix(run:SfxRun,active:SoundPlacement[],meters:M
       }
     }catch(error){
       await taskCheckpoint();
-      if(error instanceof Error&&error.message.includes('网关未确认'))throw error;
+      if(modelMix||error instanceof Error&&error.message.includes('网关未确认'))throw error;
       // A failed review leaves the original measured score intact for this group.
       break;
     }
   }
+  if(modelMix&&stats.pending)throw new Error('模型未完成初混复核，尚有 '+stats.pending+' 层未确认');
   if(stats.pending)run.warnings.push(`${run.workflow?.requestedModel || "所选模型"} 初混复核有 ${stats.pending} 层未完成，保留原编排电平，请试听。`);
   return stats;
 }

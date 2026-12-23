@@ -1,3 +1,4 @@
+import {modelDuckFilter} from './AstraMixExecution.js';
 import {promises as fs} from 'node:fs';
 import path from 'node:path';
 import {randomUUID} from 'node:crypto';
@@ -34,13 +35,18 @@ async function measure(file:string,start:number,duration:number,dir:string,filte
 export async function measureEditedClips(run:SfxRun,dir:string){
   const assets=new Map(run.assets.map(a=>[a.id,a]));
   const result=new Map<string,ReturnType<typeof levels>>();
-  for(const p of run.placements){
+  const active=run.placements.filter(p=>p.enabled&&!run.events.find(e=>e.id===p.eventId)?.muted);
+  for(const p of active){
     const e=run.events.find(e=>e.id===p.eventId),a=assets.get(p.assetId);
     if(!e?.direction||e.locked||e.muted||!a||!p.enabled||p.locked||p.loop||p.duration>30||run.audioOutputMode==='music'||['music','ambience'].includes(p.category))continue;
     await taskCheckpoint();
-    const {highPass,fades}=clipFilters(p,e.direction.kind);
-    const data=await measure(a.path,p.sourceOffset,p.duration,dir,[`aresample=${rate}`,highPass,'aformat=channel_layouts=stereo','asetpts=PTS-STARTPTS',...fades]);
-    if(data.rms90Db>-65)result.set(p.id,data);
+    const {highPass:legacyPass,fades}=clipFilters(p,e.direction.kind);
+    const item=run.modelMixPlan?.placements.find(x=>x.placementId===p.id);
+    const highPass=item?(item.highPassHz?'highpass=f='+item.highPassHz:''):legacyPass;
+    const duck=item?modelDuckFilter(p.id,p.start,p.duration,run.modelMixPlan!,active):'';
+    const data=await measure(a.path,p.sourceOffset,p.duration,dir,[`aresample=${rate}`,highPass,'aformat=channel_layouts=stereo','asetpts=PTS-STARTPTS',duck,...fades]);
+    if(item && data.rms90Db<=-80)throw new Error('模型选取的源区间无有效信号：'+e.description);
+    if(item || data.rms90Db>-65)result.set(p.id,data);
   }
   return result;
 }

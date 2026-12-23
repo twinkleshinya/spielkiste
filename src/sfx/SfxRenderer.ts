@@ -216,9 +216,10 @@ export class SfxRenderer {
       };
       let raw=await mixTracks();
       let passes=1;
-      if(!astraAuthority&&askAstra&&run.mixReport&&measuredClips&&active.some(p=>p.scoreLevel)){
+      if(askAstra&&run.mixReport&&measuredClips&&(run.modelMixPlan||active.some(p=>p.scoreLevel))){
         const review=await reviewAstraMix(run,active,measuredClips,await mixEnvelope(raw));
         run.mixReport.astraReview=review;
+        if(review && astraAuthority)run.mixReport.adjustedClips=review.adjusted;
         run.progress='正在复测动作层次并生成视频';
         if(review?.adjusted){raw=await mixTracks();passes++;}
       }
