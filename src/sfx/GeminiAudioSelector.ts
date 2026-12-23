@@ -108,12 +108,9 @@ export class GeminiAudioSelector {
         catch (error) {
           options.signal?.throwIfAborted();
           const asset=assets.get(id)!;
-          // Keep decode failures as non-executable candidates rather than
-          // discarding them from the user's alternatives.
-          asset.warning ||= "候选片段试听转换失败，保留候选供模型/人工复核";
-          const detail=error instanceof Error ? error.message.slice(0,180) : "转换失败";
-          descriptions.set(id,{assetId:id,summary:`本地试听片段转换失败（${detail}）；仅提供文件名、目录与声学索引，未声称已试听`,tags:[...asset.tags,asset.fileName],energy:Math.max(0,Math.min(1,((asset.rmsDb??-48)+48)/48)),hasMusic:Boolean(asset.musicOnly),hasSpeech:false});
-          report.warnings.push(`候选 ${asset.fileName} 无法制作试听片段，保留候选继续分析：${detail}`);
+          asset.usable=false;
+          asset.warning ||= "候选片段试听转换失败，本次自动贴片排除，保留人工备选";
+          report.warnings.push(`候选 ${asset.fileName} 无法制作试听片段，已排除本次自动贴片并保留人工备选：${error instanceof Error ? error.message.slice(0,180) : "转换失败"}`);
         }
       }
       if (!samples.length) continue;
