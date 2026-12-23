@@ -398,7 +398,10 @@ export class SfxService {
     }
     const controller = new AbortController();
     this.launch(run, async () => { try {
-      const clock=usesScore(run)?await inspectClock(run,this.store.directory(run.id)):undefined;
+      // Model-owned runs skip the legacy score preflight. It is a delivery-only
+      // technical gate; running it before Astra selection removes candidates by
+      // channel/length and makes the result sparser than independent Astra.
+      const clock=undefined;
       run.progress = "读取已保存的素材库索引"; await this.store.save(run);
       let lastProgress=0;
       const scan=async(directory:string)=>{
@@ -457,7 +460,7 @@ export class SfxService {
         : parsed.analysisMode === "ollama" ? new OllamaVisionProvider()
         : new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));
       if (parsed.analysisMode === "auto" && provider?.kind === "ccswitch") run.progress = "读取 CC Switch 本地配置，分析关键帧动作和声音事件";
-      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:clock?.duration,resumeDir:undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
+      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:undefined,resumeDir:undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
       if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`AI 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
       taskSignal(controller.signal)!.throwIfAborted();
       run.duration = result.duration; run.scenes = result.scenes; run.events = result.events.length || result.report ? result.events : buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });
@@ -508,6 +511,8 @@ export class SfxService {
       if (result.report) run.warnings.push(result.report.timingNote);
       if (isModelDriven(run.workflow?.requestedModel) && run.selectionReport?.fallbackLayers) throw new SfxError(`${run.workflow?.requestedModel || "所选模型"} 没有完成全部候选选材，已保留缺口；不会用本地规则替代。请点击继续重试或调整素材库。`);
       run.placements = createPlacements(run.events, run.assets, run.duration,{...run,modelAuthority:isAstra(run.workflow?.requestedModel)?"astra":/^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")?"model":"legacy"});
+      // Model-driven runs retain Astra source ranges and relative gains; local
+      // accent alignment is reserved for the legacy workflow.
       if (!isModelDriven(run.workflow?.requestedModel)) applyAccents(run,measured);
       await hydratePlacements(run,{preserveEdits:true});
       if (isAstra(run.workflow?.requestedModel) || /^gemini(?:-|$)/i.test(run.workflow?.requestedModel||"")) {
@@ -1652,6 +1657,10 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
+
+
+
 
 
 

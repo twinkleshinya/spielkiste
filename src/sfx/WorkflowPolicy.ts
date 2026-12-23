@@ -20,9 +20,9 @@ export const SFX_WORKFLOW = {
   candidates: {searchLimit:40,measuredFamilies:8,alternatives:5,durationSimilarity:.8,bandSimilarity:.985,envelopeSimilarity:.965,centroidDifference:220},
   libraryPreference:{baseWeight:1,defaultWeight:3,minWeight:1,maxWeight:10,maxPaths:12,bonusPerStep:.04,maxBonus:4,overlap:"max",relevanceFirst:true},
   keywordPreference:{defaultWeight:3,minWeight:1,maxWeight:10,maxKeywords:12,match:"literal-name-tokens",overlap:"max",sharedPreferenceBudget:true,relevanceFirst:true},
-  selection: {scope:"selective",ambiguousEvents:12,maxAudioAssets:160,effectSampleSeconds:6,musicSampleSeconds:24},
+  selection: {scope:"full",ambiguousEvents:12,maxAudioAssets:160,effectSampleSeconds:6,musicSampleSeconds:24},
   // D版声音导演取舍：关键动作先成片，连续细节合并，允许留白。
-  director: {mode:"model-owned-sparse-key-points",mergeWindowSeconds:.16,detailCeilingDb:-18,supportCeilingDb:-13,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true,contactMaterialAnchor:true,criticalSilenceBeforeContactMs:90,criticalSilenceAfterContactMs:120,lowFrequencyCorePriority:true,dropUnmotivatedDebris:true},
+  director: {mode:"model-owned-full-film-continuous-design",mergeWindowSeconds:.16,detailCeilingDb:-18,supportCeilingDb:-13,keepSupportImpact:true,keepDescriptionRequirements:true,keepConfirmedHits:true,keepVocalActions:true,keepChargeWarningRelease:true,retainLowDetailOnlyWithEvidence:true,contactMaterialAnchor:true,criticalSilenceBeforeContactMs:90,criticalSilenceAfterContactMs:120,lowFrequencyCorePriority:true,dropUnmotivatedDebris:true},
   editing: {fadeInSeconds:.005,fadeOutSeconds:.08,vocalReleaseSeconds:.35,movementReleaseSeconds:.18,maxModelExtensionSeconds:.5,maxModelReleaseSeconds:.4},
   mix: {addedReverb:false,preservePitch:true,preserveSpeed:true,originalGainDb:-60,originalMuted:true,targetLufs:-20,truePeakDb:-1.5,loudnessRange:11,
     executionAuthority:"model-semantic-tool-technical-v1",criticalContact:{silenceBeforeMs:90,silenceAfterMs:120,lowFrequencyCore:true},
@@ -54,6 +54,7 @@ export function workflowSnapshot(presetId:"reference-v6"|"custom",options:{analy
     operation:"create" as "create"|"reselect"|"automix"|"edit"|"reidentify"|"augment"|"reanalyze",timing:"fresh" as "fresh"|"reused",selection:"fresh" as "fresh"|"reused",source:"fresh" as "fresh"|"reused",referenceRunId:SFX_WORKFLOW.referenceRunId,
     config:structuredClone(SFX_WORKFLOW),options:{...options,audioOutputMode:options.audioOutputMode||"all"}};
 }
+
 
 
 
