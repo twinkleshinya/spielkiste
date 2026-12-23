@@ -392,6 +392,11 @@ export class SfxService {
       if(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(requestedModel.model)){
         Object.assign(run.workflow.options,{audioWorkflow:'1.0.0',stereoPolicy:parsed.stereoPolicy,verifyNativeReaper:parsed.verifyNativeReaper});
       }
+      // Keep the persisted run snapshot in lockstep with the current policy
+      // before any delivery-stage check reads it. Older snapshots were created
+      // with 1.4.0 and then rejected even though runtime policy is 1.5.0.
+      run.workflow.version=SFX_WORKFLOW.version;
+      run.workflow.config={...run.workflow.config,version:SFX_WORKFLOW.version,policyVersion:SFX_WORKFLOW.version};
       run.workflow.config.model = requestedModel.model;
       run.workflow.reasoningEffort = requestedModel.reasoningEffort || "high";
       await this.store.save(run);
