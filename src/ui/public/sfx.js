@@ -904,14 +904,14 @@ $("analyze").onclick = guard(async () => {
   if($("sound-style").value==="custom"&&!selectedStyle())throw new Error("请输入自定义风格名称");
   keepDraftBeforeLeaving();
   hideStyleConflict();status("正在检查声音方向…");
-  const input = { stereoPolicy:$('stereo-policy')?.value||'strict',parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:!reconfigureFailedRun,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
+  const input = { stereoPolicy:$('stereo-policy')?.value||'strict',parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:false,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
   setBusy(true);
   try {
     await checkGenerationModel(input);
     rememberLibrarySettings();
     const result = await api("/api/sfx/runs", input); localStorage.setItem("sfx-last-input", JSON.stringify(input));
     selectedId = null; reconfigureFailedRun = false; await poll(result.runId, true);
-    if(result.reused)status("已打开相同条件下的已有版本；点位、素材、剪辑和混音保持原样。");
+    if(result.reused)status("已打开已有版本；如需重新分析请使用“重新分析”。");
   }catch(error) {
     if (/AI 连接未就绪/.test(error.message)) { await loadAiConfig(); fillAiConfig(aiConfig); $("ai-config-message").className="ai-config-message error"; $("ai-config-message").textContent=error.message; $("ai-config-dialog").showModal(); }
     throw error;

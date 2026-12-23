@@ -337,6 +337,10 @@ export class SfxService {
     // library preferences and output mode. Reusing a preserved preview here
     // would bypass the selected model's new analysis. Preservation is therefore
     // reserved for legacy/manual runs; explicit model requests always re-run.
+    // A model-driven request must always honor the current model, user brief,
+    // library preferences and output mode. Reusing a preserved preview here
+    // would bypass the selected model's new analysis. Preservation is therefore
+    // reserved for legacy/manual runs; explicit model requests always re-run.
     if(parsed.reusePreserved && !parsed.expectedAi?.model && !(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(parsed.expectedAi?.model||ASTRA_MODEL))) {
       const preserved=new PreservedSounds(path.join(this.root,"preserved"));
       const record=await preserved.find({...parsed,videoPath:video,libraryPath:library,musicLibraryPath:musicLibrary,audioOutputMode:parsed.audioOutputMode || "all"});
@@ -449,7 +453,7 @@ export class SfxService {
         : parsed.analysisMode === "ollama" ? new OllamaVisionProvider()
         : new CcSwitchVisionProvider(run.workflow?.requestedModel, run.workflow?.reasoningEffort || "high",creativeFields(run));
       if (parsed.analysisMode === "auto" && provider?.kind === "ccswitch") run.progress = "读取 CC Switch 本地配置，分析关键帧动作和声音事件";
-      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:clock?.duration,resumeDir:resumed&&resumed.id===run.parentRunId&&resumed.workflow?.requestedModel===requestedModel?.model&&resumed.workflow?.reasoningEffort===requestedModel?.reasoningEffort?this.store.directory(resumed.id):undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
+      const result = await usagePhase("video-timing", () => new SfxVideoAnalyzer(new MediaTools(), provider).analyze(video, this.store.directory(run.id), { ...creativeFields(run),frameDuration:clock?.duration,resumeDir:undefined,signal: taskSignal(controller.signal)!, musicEnabled: parsed.musicEnabled, progress: message => { run.progress = message; } }));
       if (parsed.analysisMode === "auto" && !["gemini", "ccswitch"].includes(result.mode)) throw new SfxError(`AI 未完成动作点位分析，请检查连接后重试。${result.warnings.slice(0, 2).join("；")}`);
       taskSignal(controller.signal)!.throwIfAborted();
       run.duration = result.duration; run.scenes = result.scenes; run.events = result.events.length || result.report ? result.events : buildEventTimeline({ duration: result.duration, scenes: result.scenes }, { includeReviewEvents: true, previous: run.events });

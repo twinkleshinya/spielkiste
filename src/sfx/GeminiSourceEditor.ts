@@ -17,7 +17,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   // and report an explicit manual-review gap instead of falling back to local semantics.
   if (astra && !localOnly) {
     const report={model:model.model,status:"skipped",decisions:[],warnings:[`${model.model} 模式未上传本地音频；源音频区间沿用模型贴片方案，需人工试听确认。`]};
-    run.sourceReview={model:report.model,status:"skipped",reviewed:0};
+    run.sourceReview={model:report.model,status:"skipped",reviewed:0,basis:"model-mix-plan"};
     await writeJson(path.join(outputDir,'source-edit-report.json'),report);
     return report;
   }
@@ -51,7 +51,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
   if(localOnly){
     report.status=wanted.length?'fallback':'skipped';
     if(wanted.length)report.warnings.push('素材禁止外发：源音频使用本地有界裁剪与短淡入淡出，未发送音频或文件名供模型复核；完整发声及单次接触仍需人工试听。');
-    run.sourceReview={model:report.model,status:report.status as 'fallback'|'skipped',reviewed:report.decisions.length};
+    run.sourceReview={model:report.model,status:report.status as 'fallback'|'skipped',reviewed:report.decisions.length,basis:localOnly?'local-bounded':'model-mix-plan'};
     await writeJson(path.join(outputDir,'source-edit-report.json'),report);return report;
   }
   const schema=z.object({edits:z.array(z.object({placementId:z.string(),assetId:z.string(),sourceStart:z.number().finite(),bodyEnd:z.number().finite(),releaseEnd:z.number().finite(),reason:z.string().min(1).max(2000),confidence:z.number().min(0).max(1)})).max(24)});
@@ -73,7 +73,7 @@ export async function reviewSourceEdits(run: SfxRun, model: SourceEditModel, cli
     report.decisions.push({placementId:p.id,...p.sourceEdit!,basis:p.sourceEdit!.basis==="gemini-audio"?"gemini-audio":"local-bounded"});
   }
   report.status=!wanted.length?"skipped":report.decisions.every(d=>d.basis==="gemini-audio")?"complete":report.decisions.some(d=>d.basis==="gemini-audio")?"partial":"fallback";
-  run.sourceReview = {model:report.model,status:report.status as "skipped"|"complete"|"partial"|"fallback",reviewed:report.decisions.length};
+  run.sourceReview = {model:report.model,status:report.status as "skipped"|"complete"|"partial"|"fallback",reviewed:report.decisions.length,basis:"audio-audition"};
   await writeJson(path.join(outputDir,"source-edit-report.json"),report);
   return report;
 }

@@ -105,7 +105,16 @@ export class GeminiAudioSelector {
       for (const id of pending.slice(i, i + 3)) {
         if(!assets.get(id)?.usable)continue;
         try { samples.push(await this.clips.sample(assets.get(id)!, groups.some(g => g.taskId === "music:continuous" && g.ids.includes(id)), options.outputDir, options.signal)); }
-        catch { options.signal?.throwIfAborted();const asset=assets.get(id)!;asset.usable=false;asset.warning ||= "候选片段解码失败，本次选材已排除";report.warnings.push(`候选 ${asset.fileName} 无法制作音频片段，已排除并使用其余有效候选。`); }
+        catch (error) {
+          options.signal?.throwIfAborted();
+          const asset=assets.get(id)!;
+          // Keep decode failures as non-executable candidates rather than
+          // discarding them from the user's alternatives.
+          asset.warning ||= "候选片段试听转换失败，保留候选供模型/人工复核";
+          const detail=error instanceof Error ? error.message.slice(0,180) : "转换失败";
+          descriptions.set(id,{assetId:id,summary:`本地试听片段转换失败（${detail}）；仅提供文件名、目录与声学索引，未声称已试听`,tags:[...asset.tags,asset.fileName],energy:Math.max(0,Math.min(1,((asset.rmsDb??-48)+48)/48)),hasMusic:Boolean(asset.musicOnly),hasSpeech:false});
+          report.warnings.push(`候选 ${asset.fileName} 无法制作试听片段，保留候选继续分析：${detail}`);
+        }
       }
       if (!samples.length) continue;
       for(const sample of samples)auditionSamples.set(sample.assetId,sample);
