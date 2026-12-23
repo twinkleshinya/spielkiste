@@ -50,6 +50,10 @@ def cut(c, x, video, strict):
         check(lead<source_room,'素材或片尾余量不够')
         length=min(length,duration-pos)
     else:
+        # Frame-quantized cues at the final frame can round one millisecond past the media duration.
+        # Clamp only that one-millisecond boundary; larger overrun remains an error.
+        if length>room and length-room<=1:
+            length=room
         check(lead<length<=room and pos+length>round(c['at']*1000),'素材或片尾余量不够')
     if 'end' in c and 'length' in c:check(abs(round(c['end']*1000)-pos-length)<=1,'end 与 pos + length 不一致')
     # Only the automatic candidate pass sets singleHit. Never revise edited
@@ -130,6 +134,7 @@ def prepare(w):
     print(f"已核对 {len(s['cues'])} 个片段和 {len(assets)} 个文件")
 
 if __name__=='__main__':prepare(Path(sys.argv[1]))
+
 
 
 
