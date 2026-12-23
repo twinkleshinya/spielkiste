@@ -128,7 +128,7 @@ export const RunSchema = z.object({...CreativeFields,descriptionConstraints:Desc
   parentRunId: z.string().optional(),
   workflow: z.object({presetId:z.enum(["reference-v6","custom"]),version:z.string(),name:z.string(),requestedModel:z.string(),reasoningEffort:ReasoningEffortSchema.optional(),operation:z.enum(["create","reselect","automix","edit","reidentify","augment","reanalyze","restore","save","save-as","render","test"]),timing:z.enum(["fresh","reused"]),selection:z.enum(["fresh","reused"]),source:z.enum(["fresh","reused"]).optional(),referenceRunId:z.string(),config:z.record(z.string(),z.unknown()),options:z.record(z.string(),z.unknown())}).optional(),
   originalMuted:z.boolean().optional(),
-  sourceReview: z.object({model:z.string(),status:z.enum(["skipped","complete","partial","fallback"]),reviewed:z.number().int().nonnegative()}).optional(),
+  sourceReview: z.object({model:z.string(),status:z.enum(["skipped","complete","partial","fallback"]),reviewed:z.number().int().nonnegative(),basis:z.enum(["model-mix-plan","audio-audition","local-bounded"]).optional()}).optional(),
   modelMixPlan: ModelMixPlanSchema.extend({model:z.string().min(1),status:z.literal("complete")}).optional(),
   mixReport: z.object({ workflow: z.string(), extendedTails: z.number(), naturalTailClips: z.number().optional(), adjustedClips: z.number(), peakConcurrency: z.number(), duckWindows: z.number(), targetLufs: z.number(), truePeakDb: z.number(), measuredLufs: z.number().nullable().optional(), measuredTruePeakDb: z.number().nullable().optional(),
     footsteps:z.object({measured:z.number().int().nonnegative(),maxBoostLimited:z.number().int().nonnegative(),peakLimited:z.number().int().nonnegative(),fallback:z.number().int().nonnegative()}).optional(),
