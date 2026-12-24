@@ -1,4 +1,5 @@
 import {testIndependentScore} from './sfx-independent.test.js';
+import {testExactReference} from './sfx-exact-reference.test.js';
 import {testStyleConflictApiResponse,testStyleConflictNeedsUserClarification,testStyleConflictBrowserClarification,testReferenceStyleResearchAndPropagation,testReferenceStyleReanalysisInput,testReferenceStyleTitleResolution,testReferenceStyleKeywordUi} from "./sfx-reference-style.test.js";
 import {testKeywordRanking,testKeywordPlannerScope,testKeywordPersistence,testGeminiReceivesKeywordPreference} from "./sfx-keyword-preferences.test.js";
 import {testLibraryExclusionsSearchAndPlanner,testExclusionsCandidateAndGeminiBoundaries,testExclusionsPersistenceAndManualSelection,testExclusionsHttpRoutes} from "./sfx-library-exclusions.test.js";
@@ -273,7 +274,8 @@ testBossLayerBudgetAndDenseChain();
 testWorkflowDensityReview();
 testDirectorFocusSeparatesVisibleMotionFromForeground();
 await testAutoMixFork();
-await testIndependentScore();await testAdaptiveAnalysis();await testAstraGatewayRecovery();await testSfxUsageIsolation();await testGenerationHttpKeepsCallerCancellation();
+await testIndependentScore();
+await testExactReference();await testAdaptiveAnalysis();await testAstraGatewayRecovery();await testSfxUsageIsolation();await testGenerationHttpKeepsCallerCancellation();
 testSelectiveAudioPolicy();
 await testGeminiTimingRequired();
 testSoundAwareSourceLengths();
@@ -448,3 +450,6 @@ console.log('Astra frame sync, strict and converted stereo, editable and verifie
 
 
 await (await import('./sfx-independent-voices.test.js')).testIndependentVoices();
+
+
+
