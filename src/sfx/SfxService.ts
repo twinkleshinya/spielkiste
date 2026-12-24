@@ -1,4 +1,4 @@
-import {applyProjectReference} from './ProjectSoundReference.js';
+import {applyProjectReference, exactReferenceCompatibility, applyExactProjectReference} from './ProjectSoundReference.js';
 import {directSearch} from './ModelSearchDirection.js';
 import {measureShortlist} from "./CandidatePreparation.js";
 import {selectAstra,selectModel} from './AstraSelector.js';
@@ -412,8 +412,47 @@ export class SfxService {
       run.workflow.reasoningEffort = requestedModel.reasoningEffort || "high";
       await this.store.save(run);
     }
+    // When the user explicitly chooses an already accepted Astra version and all
+    // immutable inputs match, replay the saved design byte-for-byte. Re-running
+    // the model cannot guarantee identical event structure or source decisions.
+    let exactReference: SfxRun | undefined;
+    if (parsed.referenceProjectRunId && isModelDriven(run.workflow?.requestedModel)) {
+      const reference = await this.store.readRun(parsed.referenceProjectRunId);
+      const compatibility = await exactReferenceCompatibility(run, reference, {
+        model: run.workflow?.requestedModel || 'gpt-6.3-astra',
+        reasoningEffort: run.workflow?.reasoningEffort || 'high',
+        libraryPaths: run.libraryPaths,
+        audioOutputMode: run.audioOutputMode,
+        videoDescription: run.videoDescription,
+        soundRequirements: run.soundRequirements,
+        style: run.style,
+        referenceWorks: run.referenceWorks,
+        libraryPreferences: run.libraryPreferences,
+        keywordPreferences: run.keywordPreferences,
+        excludedLibraryPaths: run.excludedLibraryPaths,
+        excludedKeywords: run.excludedKeywords,
+        stereoPolicy: run.workflow?.options.stereoPolicy as string | undefined
+      });
+      if (compatibility.ok) {
+        exactReference = reference;
+        run.workflow!.options = { ...run.workflow!.options, exactReference: true, exactReferenceRunId: reference.id, exactReferenceReason: compatibility.reason };
+        run.warnings.push(`已确认可精确复用参考版本：${compatibility.reason}`);
+        await this.store.save(run);
+      } else {
+        run.warnings.push(`未启用精确复现：${compatibility.reason}；将按当前输入重新执行 Astra Max 独立分析。`);
+      }
+    }
     const controller = new AbortController();
     this.launch(run, async () => { try {
+      if (exactReference) {
+        run.status = 'rendering';
+        run.progress = '正在精确复用 Astra Max 已验收版本';
+        await applyExactProjectReference(run, exactReference, this.store.directory(run.id), run.workflow?.options.videoSha256 as string | undefined);
+        run.status = 'ready';
+        await exportTimeline(run, this.store.directory(run.id));
+        await this.saveProjectVersion(run, 'create');
+        return;
+      }
       // Read the actual video clock; the chosen model owns the cue timings.
       const clock=usesScore(run)?await inspectClock(run,this.store.directory(run.id)):undefined;
       const resumeDir=resumed?.workflow && resumed.workflow.requestedModel===run.workflow?.requestedModel &&
@@ -1711,6 +1750,7 @@ export class SfxService {
 function pathEqualForComparison(a: string, b: string): boolean {
   return a.trim().replaceAll("/", "\\").toLowerCase() === b.trim().replaceAll("/", "\\").toLowerCase();
 }
+
 
 
 
