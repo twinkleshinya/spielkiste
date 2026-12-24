@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { createHash } from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import {z} from 'zod';
 import {eligibleAssets} from './AssetExclusions.js';
 import {isMusicAsset} from './AudioLibraryIndexer.js';
@@ -11,6 +13,7 @@ import {meterManifest,usesScore} from './AudioWorkflow.js';
 import {writeJson} from './SfxRunStore.js';
 import {isAstra} from './WorkflowPolicy.js';
 import {SfxError,type SfxRun,type AudioAsset} from './models.js';
+import { promises as fs } from 'node:fs';
 
 // Explicit, local project reference only. Resolve against the current index,
 // never carry a source path, old asset id or old event into a new production.
@@ -90,3 +93,101 @@ export async function applyProjectReference(run:SfxRun,reference:SfxRun,dir:stri
   run.warnings.push(`模型对照参考项目的 ${available.length} 条有效剪辑复核，更新 ${changed.length} 个素材选择，仍有 ${report.rejectedLayers} 层未选用。`);
   await writeJson(path.join(dir,'selection-report.json'),report);
 }
+
+/**
+ * An exact Astra reproduction is only safe when the immutable production inputs
+ * are identical. A new model request can be similar, but it cannot guarantee the
+ * same event graph or source decisions.
+ */
+export async function exactReferenceCompatibility(
+  run: Pick<SfxRun, 'videoPath'|'libraryPath'|'libraryPaths'|'audioOutputMode'|'workflow'> & Partial<Pick<SfxRun, 'videoDescription'|'soundRequirements'|'style'|'referenceWorks'|'libraryPreferences'|'keywordPreferences'|'excludedLibraryPaths'|'excludedKeywords'>>,
+  reference: SfxRun,
+  input: { model: string; reasoningEffort?: string; libraryPaths?: string[]; audioOutputMode?: string; videoDescription?: string; soundRequirements?: string; style?: string; referenceWorks?: string[]; libraryPreferences?: unknown[]; keywordPreferences?: unknown[]; excludedLibraryPaths?: string[]; excludedKeywords?: string[]; stereoPolicy?: string }
+): Promise<{ok: boolean; reason: string; videoSha256?: string}> {
+  if (reference.status !== 'ready' || !reference.render || reference.render.revision !== reference.revision) return {ok:false,reason:'参考版本尚未生成并验收预览'};
+  if (reference.workflow?.requestedModel !== input.model) return {ok:false,reason:'参考版本与当前选择的模型不同'};
+  if ((reference.workflow?.reasoningEffort || 'high') !== (input.reasoningEffort || 'high')) return {ok:false,reason:'参考版本与当前推理档位不同'};
+  if ((reference.audioOutputMode || 'all') !== (input.audioOutputMode || run.audioOutputMode || 'all')) return {ok:false,reason:'参考版本与当前生成内容不同'};
+  const normalizePath = (value:string) => path.resolve(value).replaceAll('/', '\\').toLowerCase();
+  const currentLibraries=[...(input.libraryPaths || run.libraryPaths || [run.libraryPath])].map(normalizePath).sort();
+  const referenceLibraries=[...(reference.libraryPaths || [reference.libraryPath])].map(normalizePath).sort();
+  if (JSON.stringify(currentLibraries) !== JSON.stringify(referenceLibraries)) return {ok:false,reason:'参考版本与当前素材库路径不同'};
+  const refOptions=(reference.workflow?.options || {}) as Record<string,unknown>;
+  const hashFile=async(file:string)=>new Promise<string>((resolve,reject)=>{
+    const hash=createHash('sha256'); const stream=createReadStream(file);
+    stream.on('data',chunk=>hash.update(chunk as Buffer)); stream.on('error',reject); stream.on('end',()=>resolve(hash.digest('hex')));
+  });
+  let videoSha256=typeof refOptions.videoSha256==='string' ? refOptions.videoSha256 : undefined;
+  try { videoSha256 = videoSha256 || await hashFile(reference.videoPath); const currentHash=await hashFile(run.videoPath); if(currentHash!==videoSha256) return {ok:false,reason:'当前视频与参考视频内容不同',videoSha256:currentHash}; }
+  catch { return {ok:false,reason:'无法核对当前视频与参考视频'}; }
+  const sameText=(field:keyof SfxRun)=>{
+    const supplied=(input as any)[field];
+    if(typeof supplied==='string' && supplied.trim()) return supplied.trim()===(String((reference as any)[field]||'')).trim();
+    return true;
+  };
+  for(const field of ['videoDescription','soundRequirements','style'] as const) if(!sameText(field)) return {ok:false,reason:`用户 ${field} 与参考版本不同`,videoSha256};
+  for(const field of ['referenceWorks','libraryPreferences','keywordPreferences','excludedLibraryPaths','excludedKeywords'] as const){
+    const supplied=(input as any)[field];
+    if(Array.isArray(supplied) && supplied.length && JSON.stringify(supplied)!==JSON.stringify((reference as any)[field]||[])) return {ok:false,reason:`用户 ${field} 与参考版本不同`,videoSha256};
+  }
+  if(input.stereoPolicy && refOptions.stereoPolicy && input.stereoPolicy!==refOptions.stereoPolicy) return {ok:false,reason:'参考版本与当前声道策略不同',videoSha256};
+  const used=[...new Set(reference.placements.map(p=>p.assetId))];
+  const assets=new Map(reference.assets.map(asset=>[asset.id,asset]));
+  for(const id of used){
+    const asset=assets.get(id); if(!asset) return {ok:false,reason:'参考版本缺少贴片素材记录',videoSha256};
+    try { const stat=await fs.stat(asset.path); if(stat.size!==asset.size || Math.abs(stat.mtimeMs-asset.mtimeMs)>2) return {ok:false,reason:`素材已变化：${asset.fileName}`,videoSha256}; }
+    catch { return {ok:false,reason:`素材不可读取：${asset.fileName}`,videoSha256}; }
+  }
+  return {ok:true,reason:'同一视频、素材库、模型档位及实际源文件',videoSha256};
+}
+
+/** Copy a validated reference production as a new run. The preview bytes are
+ * copied instead of re-rendered, which is the only way to guarantee identical
+ * audible output. */
+export async function applyExactProjectReference(run:SfxRun, reference:SfxRun, outputDir:string, videoSha256?:string){
+  if(!reference.render) throw new SfxError('参考版本缺少预览文件');
+  run.duration=reference.duration;
+  run.originalGainDb=reference.originalGainDb;
+  run.originalMuted=reference.originalMuted;
+  run.audioOutputMode=reference.audioOutputMode;
+  run.musicEnabled=reference.musicEnabled;
+  run.musicLibraryPath=reference.musicLibraryPath;
+  run.analysisMode=reference.analysisMode;
+  run.aiSelection=reference.aiSelection;
+  run.autoMix=reference.autoMix;
+  run.selectionScope=reference.selectionScope;
+  run.scenes=structuredClone(reference.scenes);
+  run.assets=structuredClone(reference.assets);
+  run.events=structuredClone(reference.events);
+  run.placements=structuredClone(reference.placements);
+  run.selectionReport=reference.selectionReport?structuredClone(reference.selectionReport):undefined;
+  run.sourceReview=reference.sourceReview?structuredClone(reference.sourceReview):undefined;
+  run.modelMixPlan=reference.modelMixPlan?structuredClone(reference.modelMixPlan):undefined;
+  run.mixReport=reference.mixReport?structuredClone(reference.mixReport):undefined;
+  run.analysisReport=reference.analysisReport?structuredClone(reference.analysisReport):undefined;
+  run.videoDescription=reference.videoDescription;
+  run.soundRequirements=reference.soundRequirements;
+  run.style=reference.style;
+  run.referenceWorks=reference.referenceWorks?structuredClone(reference.referenceWorks):undefined;
+  run.styleProfile=reference.styleProfile?structuredClone(reference.styleProfile):undefined;
+  run.referenceStyles=reference.referenceStyles?structuredClone(reference.referenceStyles):undefined;
+  run.styleCompatibility=reference.styleCompatibility?structuredClone(reference.styleCompatibility):undefined;
+  run.libraryPreferences=reference.libraryPreferences?structuredClone(reference.libraryPreferences):undefined;
+  run.keywordPreferences=reference.keywordPreferences?structuredClone(reference.keywordPreferences):undefined;
+  run.excludedLibraryPaths=reference.excludedLibraryPaths?structuredClone(reference.excludedLibraryPaths):undefined;
+  run.excludedKeywords=reference.excludedKeywords?structuredClone(reference.excludedKeywords):undefined;
+  if(run.workflow){
+    run.workflow.timing='reused'; run.workflow.selection='reused'; run.workflow.source='reused';
+    run.workflow.options={...reference.workflow?.options,...run.workflow.options,exactReferenceRunId:reference.id,exactReference:true,videoSha256:videoSha256 || (reference.workflow?.options as Record<string,unknown>|undefined)?.videoSha256};
+  }
+  await fs.mkdir(outputDir,{recursive:true});
+  const video=path.join(outputDir,'preview.mp4'), audio=path.join(outputDir,'preview.wav');
+  await fs.copyFile(reference.render.video,video); await fs.copyFile(reference.render.audio,audio);
+  for(const name of ['analysis-review.json','description-review.json','selection-report.json','source-edit-report.json','mix-report.json','coverage-report.json']){
+    try { await fs.copyFile(path.join(path.dirname(reference.render.video),name),path.join(outputDir,name)); } catch { /* optional report */ }
+  }
+  run.render={video,audio,revision:run.revision};
+  run.warnings=[...reference.warnings,`已精确复用 Astra Max 验收版本 ${reference.id}：事件、素材、源区间、增益、淡入淡出、让位和预览文件均继承；未重新请求模型。`];
+  run.progress='已精确复用 Astra Max 验收版本，效果与参考预览一致';
+}
+
