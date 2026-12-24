@@ -569,6 +569,7 @@ async function refreshHistory() {
       picker.replaceChildren(new Option('不参考，独立选材',''));
       for(const p of records)if(p.currentRunId)picker.add(new Option(p.name,p.currentRunId));
       if(previous)picker.value=previous;
+      picker.title='选择已验收的 Astra Max 版本时，若视频、素材库、约束和档位完全一致，工作台会直接复用该版本以保证效果一致；条件不一致则重新分析。';
     }
     const select = $("history"); select.replaceChildren(new Option("选择已保存的项目…", "")); records.forEach(p => select.add(new Option(`${p.name} · ${p.versionCount} 个版本 · ${p.git === "synced" ? "Git已同步" : p.git === "committed" ? "已提交到本机 Git" : p.git === "pending-sync" ? "本机已保存，待同步" : p.git === "unavailable" ? "Git不可用" : "仅保存在本机"}`, p.projectId))); if (run?.projectId) select.value = run.projectId;$("project-storage").textContent=`${records.length} 个项目 · 默认仅保存在本机；点击“上传项目到 Git”才上传；是否包含视频及已用素材由 Git 设置决定。`; }
   catch (e) { $("project-storage").textContent=`项目列表暂未加载：${e.message}。可点击刷新重试。`; }
