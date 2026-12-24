@@ -120,15 +120,12 @@ export async function exactReferenceCompatibility(
   let videoSha256=typeof refOptions.videoSha256==='string' ? refOptions.videoSha256 : undefined;
   try { videoSha256 = videoSha256 || await hashFile(reference.videoPath); const currentHash=await hashFile(run.videoPath); if(currentHash!==videoSha256) return {ok:false,reason:'当前视频与参考视频内容不同',videoSha256:currentHash}; }
   catch { return {ok:false,reason:'无法核对当前视频与参考视频'}; }
-  const sameText=(field:keyof SfxRun)=>{
-    const supplied=(input as any)[field];
-    if(typeof supplied==='string' && supplied.trim()) return supplied.trim()===(String((reference as any)[field]||'')).trim();
-    return true;
-  };
+  const sameText=(field:keyof SfxRun)=>String((input as any)[field] ?? (run as any)[field] ?? '').trim()===String((reference as any)[field] ?? '').trim();
   for(const field of ['videoDescription','soundRequirements','style'] as const) if(!sameText(field)) return {ok:false,reason:`用户 ${field} 与参考版本不同`,videoSha256};
   for(const field of ['referenceWorks','libraryPreferences','keywordPreferences','excludedLibraryPaths','excludedKeywords'] as const){
-    const supplied=(input as any)[field];
-    if(Array.isArray(supplied) && supplied.length && JSON.stringify(supplied)!==JSON.stringify((reference as any)[field]||[])) return {ok:false,reason:`用户 ${field} 与参考版本不同`,videoSha256};
+    const supplied=(input as any)[field] ?? (run as any)[field] ?? [];
+    const expected=(reference as any)[field] ?? [];
+    if(JSON.stringify(supplied)!==JSON.stringify(expected)) return {ok:false,reason:`用户 ${field} 与参考版本不同`,videoSha256};
   }
   if(input.stereoPolicy && refOptions.stereoPolicy && input.stereoPolicy!==refOptions.stereoPolicy) return {ok:false,reason:'参考版本与当前声道策略不同',videoSha256};
   const used=[...new Set(reference.placements.map(p=>p.assetId))];
@@ -190,4 +187,5 @@ export async function applyExactProjectReference(run:SfxRun, reference:SfxRun, o
   run.warnings=[...reference.warnings,`已精确复用 Astra Max 验收版本 ${reference.id}：事件、素材、源区间、增益、淡入淡出、让位和预览文件均继承；未重新请求模型。`];
   run.progress='已精确复用 Astra Max 验收版本，效果与参考预览一致';
 }
+
 
