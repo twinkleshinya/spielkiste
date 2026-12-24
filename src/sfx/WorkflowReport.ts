@@ -70,7 +70,9 @@ export function buildWorkflowReport(run:SfxRun,usage?:{elapsedMs?:number;totals?
     && (event.layers?.length?event.layers.some(layer=>layer.candidates.length):event.candidates.length)));
   const delivery=run.render?.delivery?.runId===run.id&&run.render.revision===run.revision&&run.render.delivery.revision===run.revision?run.render.delivery:undefined;
   const needsArchive=run.workflow?.options.audioWorkflow==='1.0.0'&&run.audioOutputMode==='sfx'&&isAstra(run.workflow.requestedModel);
+  const exactReference = run.workflow?.options.exactReference === true;
   const checks:Check[]=[
+    ...(exactReference?[{id:'exact-reference',status:'pass' as const,detail:`已精确复用 Astra Max 参考版本 ${String(run.workflow?.options.exactReferenceRunId||'')}；点位、素材、源区间、增益、淡入淡出、让位和预览文件均继承，未重新请求模型。`}] : []),
     ...(needsArchive?[{id:'stereo-engineering',status:delivery?.status==='passed'?'pass' as const:delivery?.status==='failed'?'fail' as const:'review' as const,
       detail:delivery?.status==='passed'?'工程包校验通过，'+delivery.cues+' 个贴片，'+delivery.tracks+' 轨，转换 '+delivery.converted+' 份，重建残差 '+delivery.nullRmsDb?.toFixed(1)+' dBFS，'+(delivery.native?'REAPER 回渲通过':'未执行 REAPER 回渲'):delivery?.error||'当前版本尚未校验工程包'}]:[]),
     ...(described?[{id:'description-coverage',status:descriptionGaps?.length?'review' as const:'pass' as const,count:descriptionGaps?.length||0,detail:descriptionGaps?.length?`描述要求未完整配声：${descriptionGaps.map(r=>r.text).join('；')}`:`描述要求 ${described.requirements.length} 项均有对应点位和启用贴片；声音范围已复核，仍需试听确认`}]:[]),
