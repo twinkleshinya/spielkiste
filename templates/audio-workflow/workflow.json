@@ -62,7 +62,7 @@
     "preserveSpeed": true,
     "addedReverb": false,
     "preferredKeywords": [],
-    "stereoPolicy": "strict",
+    "stereoPolicy": "convert",
     "model": "gpt-6.3-astra"
   },
   "contracts": {
