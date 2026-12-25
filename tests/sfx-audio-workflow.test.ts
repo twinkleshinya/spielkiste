@@ -42,7 +42,7 @@ export async function testAstraEngineering(){
     quantizeScore(run.events,{duration:1.5,frames:45,fps:30,videoSha256:''});
     e.layers![0].candidates=candidates.slice(0,2);
     const strict=await measureScore(run,run.events,folder,new Map([[JSON.stringify([e.id,'body']),[candidates[2]]]]));
-    assert.deepEqual(e.layers![0].candidates.map(c=>c.assetId),['stereo']);
+    assert.deepEqual(e.layers![0].candidates.map(c=>c.assetId),['mono','dual'],'preview accepts readable source formats and does not require native 48 kHz stereo');
     // A library file may be a reel of several hits. The automatic cut must
     // keep the decay in a continuous take, but not play another isolated hit.
     assert.equal([...strict.valid.values()][0].length,685);
