@@ -122,7 +122,8 @@ export async function testAstraEngineering(){
     run.placements=[{...originalPlacement,id:'action-placement',eventId:'land',role:'impact',category:'impact',loop:true}];
     assert.throws(()=>buildScore(run,{frames:45,fps:30,duration:1.5,videoSha256:''},run.placements),/动作音效不能循环/);
     run.placements[0].loop=false;
-    await fs.appendFile(run.assets[2].path,'changed');
+    const changedAsset=run.assets.find(asset=>asset.id===run.placements[0].assetId)!;
+    await fs.appendFile(changedAsset.path,'changed');
     await assert.rejects(deliverWorkflow(root,run),/文件内容发生变化/);
     e.layers![0].candidates=candidates.slice(0,1);
     await render(await measureScore(run,[e],folder));
