@@ -31,7 +31,7 @@ export async function testAstraEngineering(){
       run.assets.push({id,path:file,relativePath:fileName,fileName,size,mtimeMs,channels,sampleRate:rate,duration:.78,tags:['impact'],usable:true});
     }
     const measured=await meterManifest(run,run.assets,folder);
-    assert.deepEqual([...measured.invalid],['mono','dual']);
+    assert.deepEqual([...measured.invalid],[],'preview analysis accepts readable non-native source formats');
     assert.equal(run.assets[2].acoustics?.attackTime,.18,'the measured attack excludes the leading silence');
     assert.equal((await meterManifest(run,[run.assets[2]],folder)).cached,1);
     const candidates=run.assets.map(a=>({assetId:a.id,score:1,reason:'impact'}));
