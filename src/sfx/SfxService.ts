@@ -187,9 +187,9 @@ export class SfxService {
   }
   async deliveryFile(id:string){return archiveFile(this.root,await this.readRun(id));}
   private async saveProjectVersion(run: SfxRun, operation = run.workflow?.operation || "save") {
-    if(run.render && !run.render.delivery && run.render.revision===run.revision && usesScore(run)){
-      await this.buildDelivery(run,run.workflow?.options.verifyNativeReaper===true);
-    }
+    // Saving a project/version persists the analysis, editable placements and preview only.
+    // REAPER delivery is intentionally opt-in: it is generated only from the explicit
+    // “导出 Reaper 工程” action after the user has listened to and approved the preview.
     await taskCheckpoint();
     run.projectId = this.projects.deriveProjectId(run);
     await this.store.save(run);

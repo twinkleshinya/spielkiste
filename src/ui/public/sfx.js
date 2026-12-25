@@ -259,8 +259,8 @@ function updateDeliveryStatus(stale){
   settings.hidden=!applies;
   if(!applies)return;
   const info=$('workflow-delivery-status');
-  info.textContent=stale?'先更新预览，再生成工程包。':!current?'可根据当前预览生成完整工程包。':d.status==='failed'?'预览可用，工程包校验失败。'+d.error:
-    '双声道校验通过 · '+d.cues+' 个贴片 · '+d.tracks+' 轨 · 转换 '+d.converted+' 份 · '+(d.native?'REAPER 回渲通过':'未执行 REAPER 回渲');
+  info.textContent=stale?'先更新预览，再导出工程。':!current?'预览已生成，确认听感后可导出 Reaper 工程。':d.status==='failed'?'预览可用，工程包校验失败。'+d.error:
+    '工程包已生成 · 双声道校验通过 · '+d.cues+' 个贴片 · '+d.tracks+' 轨 · 转换 '+d.converted+' 份 · '+(d.native?'REAPER 回渲通过':'未执行 REAPER 回渲');
   for(const id of ['rebuild-workflow-delivery','native-workflow-delivery'])$(id).disabled=!!stale||!run.render||busy;
   if(current&&d.status==='failed')$('preview-state').textContent='预览可用 · 打开“导出 REAPER 工程”查看工程包问题';
 }
