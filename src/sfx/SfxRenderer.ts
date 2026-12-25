@@ -80,27 +80,9 @@ export function clipProcessing(run:SfxRun,p:SfxRun['placements'][number],active:
 
 export class SfxRenderer {
   async renderPreview(run: SfxRun, outputDir: string,options:{astraReview?:boolean;preserveSavedMix?:boolean;reapplySavedMixRules?:boolean;preserveSourceEdits?:boolean;videoSource?:string;preservePlacementIds?:ReadonlySet<string>}={}) {
-    // Decode non-native sources once before seeking so REAPER and FFmpeg use identical sample boundaries.
-    if(run.workflow?.options.audioWorkflow && run.workflow.options.stereoPolicy==='convert' && run.audioOutputMode==='sfx'){
-      await fs.mkdir(outputDir,{recursive:true});
-      const temp=await fs.mkdtemp(path.join(outputDir,'.normalized-'));
-      const used=new Set(placementsForOutputMode(run,run.placements).map(p=>p.assetId));
-      const originals=run.assets;
-      try{
-        const prepared=new Map<string,string>();
-        for(const a of originals)if(used.has(a.id)){
-          if(a.channels===2&&a.sampleRate===48000&&/\.wav$/i.test(a.path))continue;
-          const dest=path.join(temp,randomUUID()+'.wav');
-          await runFfmpeg(['-v','error','-nostdin','-i',a.path,'-vn','-ar','48000','-ac','2','-c:a','pcm_f32le',dest],{});
-          prepared.set(a.id,dest);
-        }
-        const copy={...run,assets:originals.map(a=>prepared.has(a.id)?{...a,path:prepared.get(a.id)!,sampleRate:48000,channels:2}:a)};
-        const render=await this.renderPrepared(copy,outputDir,options);
-        run.placements=copy.placements;run.mixReport=copy.mixReport;
-        await exportTimeline({...run,render},outputDir);
-        return render;
-      }finally{await fs.rm(temp,{recursive:true,force:true});}
-    }
+    // Preview accepts readable source formats. FFmpeg resamples inputs transiently while
+    // rendering the preview; source files are never rewritten here. Persistent format/channel
+    // conversion is performed only by the explicit Reaper export settings.
     return this.renderPrepared(run,outputDir,options);
   }
   private async renderPrepared(run:SfxRun,outputDir:string,options:NonNullable<Parameters<SfxRenderer['renderPreview']>[2]>) {

@@ -22,7 +22,8 @@ export function usesScore(run:SfxRun){
   return run.workflow?.options.audioWorkflow==='1.0.0' && isModelDriven(run.workflow.requestedModel) && run.audioOutputMode==='sfx';
 }
 const read=async(file:string)=>JSON.parse(await fs.readFile(file,'utf8'));
-const policy=(run:SfxRun)=>run.workflow?.options.stereoPolicy==='convert'?'convert' as const:'strict' as const;
+// Preview analysis accepts readable source formats. Persistent conversion is an export concern.
+const policy=(_run:SfxRun):'convert'|'strict'=>'convert';
 const roots=(run:SfxRun)=>[...new Set([run.libraryPath,...run.libraryPaths||[],...(run.libraryPreferences||[]).map(x=>x.path)].map(x=>path.resolve(x)))];
 type Clock={frames:number;fps:number;duration:number;videoSha256:string};
 type Cut={pos:number;length:number;src:number;lead:number;sync:number;converted:boolean;sha256:string;stereoDelta:number;peak:number;nextAttackRemoved?:boolean};

@@ -2,7 +2,7 @@
   "id": "spielkiste-audio-workflow",
   "version": "1.5.0",
   "name": "Spielkiste 视频音效分析、选材、混音与 REAPER 导出工作流",
-  "description": "模型独立完成画面点位、声音层次、素材选择和相对混音；工具执行固定淡入淡出、响度、声道、格式、预览和 REAPER 导出校验。",
+  "description": "模型独立完成画面点位、声音层次、素材选择和相对混音；预览接受可读取的素材格式并在临时渲染中输出，声道、格式和采样率的持久转换只在导出 REAPER 工程时执行。",
   "entrypoints": {
     "service": "POST /api/sfx/runs",
     "worker": "scripts/worker.py",

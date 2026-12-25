@@ -149,7 +149,7 @@ export const ExpectedAiSchema = z.object({
   model: z.string().trim().min(1).max(200), reasoningEffort: ReasoningEffortSchema
 }).optional();
 export const CreateRunSchema = z.object({...CreativeFields,
-  stereoPolicy:z.enum(['strict','convert']).default('strict'),verifyNativeReaper:z.boolean().default(false),
+  verifyNativeReaper:z.boolean().default(false),
   expectedAi: ExpectedAiSchema,referenceProjectRunId:z.string().uuid().optional(),
   ...ExclusionFields,
   videoPath: z.string().trim().min(1), libraryPath: z.string().trim().min(1), libraryPaths:z.array(z.string().trim().min(1).max(2000)).max(14).optional(),libraryPreferences:z.array(LibraryPreferenceSchema).max(12).optional(),keywordPreferences:KeywordPreferencesSchema.optional(),

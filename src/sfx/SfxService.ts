@@ -401,7 +401,7 @@ export class SfxService {
     if (requestedModel && run.workflow) {
       run.workflow.requestedModel = requestedModel.model;
       if(parsed.workflowPreset==='reference-v6'&&parsed.audioOutputMode==='sfx'&&isAstra(requestedModel.model)){
-        Object.assign(run.workflow.options,{audioWorkflow:'1.0.0',stereoPolicy:parsed.stereoPolicy,verifyNativeReaper:parsed.verifyNativeReaper,referenceProjectRunId:parsed.referenceProjectRunId});
+        Object.assign(run.workflow.options,{audioWorkflow:'1.0.0',verifyNativeReaper:parsed.verifyNativeReaper,referenceProjectRunId:parsed.referenceProjectRunId});
       }
       // Keep the persisted run snapshot in lockstep with the current policy
       // before any delivery-stage check reads it. Older snapshots were created
@@ -431,7 +431,6 @@ export class SfxService {
         keywordPreferences: run.keywordPreferences,
         excludedLibraryPaths: run.excludedLibraryPaths,
         excludedKeywords: run.excludedKeywords,
-        stereoPolicy: run.workflow?.options.stereoPolicy as string | undefined
       });
       if (compatibility.ok) {
         exactReference = reference;
@@ -599,7 +598,7 @@ export class SfxService {
       libraryPaths: z.array(z.string().trim().min(1).max(2000)).max(14).optional(),
       libraryPreferences: z.array(z.object({path:z.string().trim().min(1).max(2000),weight:z.number().finite().min(1).max(10)})).max(12).optional(),
       musicLibraryPath: z.string().trim().optional(),
-      stereoPolicy:z.enum(['strict','convert']).optional(),verifyNativeReaper:z.boolean().optional(),
+      verifyNativeReaper:z.boolean().optional(),
       audioOutputMode: z.enum(["all","sfx","music"]).optional(),
       musicEnabled: z.boolean().optional(),
       autoMix: z.boolean().optional(),
@@ -617,7 +616,7 @@ export class SfxService {
       parentRunId: source.id,
       reanalysisMode: input.mode,referenceProjectRunId:input.referenceProjectRunId,
       expectedAi: input.expectedAi,
-      stereoPolicy:input.stereoPolicy??source.workflow?.options.stereoPolicy,verifyNativeReaper:input.verifyNativeReaper??source.workflow?.options.verifyNativeReaper,
+      verifyNativeReaper:input.verifyNativeReaper??source.workflow?.options.verifyNativeReaper,
       name: `${cleanName} · 重新分析`,
       videoPath: input.videoPath ?? source.videoPath,
       libraryPath: input.libraryPath ?? source.libraryPath,
@@ -912,7 +911,7 @@ export class SfxService {
       : selectReviewEvents(run.events, run.descriptionConstraints?.exclusive||run.descriptionConstraints?.restrictions.length ? "full" : scope);
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity",()=>prepareDiverseCandidates(reviewed,this.runIndex(run),this.store.directory(run.id),signal,message=>{run.progress=message;})); else await this.lookupByModel(run,reviewed,this.runIndex(run),signal);
     await this.inspectManifest(run,reviewed,signal);
-    const selectionOptions={resumeDir,strictStereoVerified:isAstra(run.workflow?.requestedModel)&&usesScore(run)&&run.workflow?.options.stereoPolicy!=='convert',newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
+    const selectionOptions={resumeDir,strictStereoVerified:false,newQueries:new Map<string,string>(),brief:creativeFields(run),outputDir:this.store.directory(run.id),cacheDir:path.join(this.root,'audio-selection-cache'),signal,previousPlacements:run.placements,progress:(message:string)=>{run.progress=message;}};
     const effectiveBrief = creativeFields(run);
     run.selectionReport = await usagePhase("audio-selection", () => {
       if (localOnly) {
@@ -953,7 +952,7 @@ export class SfxService {
     const index = { ...this.runIndex(run), ...(brief ? creativeFields(brief) : {}) };
     if (!isModelDriven(run.workflow?.requestedModel)) await usagePhase("candidate-diversity", () => prepareDiverseCandidates(events, index, this.store.directory(run.id), signal, message => { run.progress = message; })); else await this.lookupByModel(run,events,index,signal);
     await this.inspectManifest(run,events,signal);
-    const selectionOptions={strictStereoVerified:isAstra(run.workflow?.requestedModel)&&usesScore(run)&&run.workflow?.options.stereoPolicy!=='convert',newQueries:new Map<string,string>(),brief:creativeFields(brief ? {...run,...brief} : run),
+    const selectionOptions={strictStereoVerified:false,newQueries:new Map<string,string>(),brief:creativeFields(brief ? {...run,...brief} : run),
       outputDir: this.store.directory(run.id),
       cacheDir: path.join(this.root, "audio-selection-cache"),
       signal,

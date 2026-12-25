@@ -127,7 +127,7 @@ export async function exactReferenceCompatibility(
     const expected=(reference as any)[field] ?? [];
     if(JSON.stringify(supplied)!==JSON.stringify(expected)) return {ok:false,reason:`用户 ${field} 与参考版本不同`,videoSha256};
   }
-  if(input.stereoPolicy && refOptions.stereoPolicy && input.stereoPolicy!==refOptions.stereoPolicy) return {ok:false,reason:'参考版本与当前声道策略不同',videoSha256};
+  // Source format/channel conversion is an explicit Reaper export choice, not a preview compatibility key.
   const used=[...new Set(reference.placements.map(p=>p.assetId))];
   const assets=new Map(reference.assets.map(asset=>[asset.id,asset]));
   for(const id of used){
