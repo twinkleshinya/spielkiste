@@ -124,10 +124,9 @@ export async function testAstraEngineering(){
     run.placements[0].loop=false;
     await fs.appendFile(run.assets[2].path,'changed');
     await assert.rejects(deliverWorkflow(root,run),/文件内容发生变化/);
-    run.workflow!.options.stereoPolicy='convert';
     e.layers![0].candidates=candidates.slice(0,1);
     await render(await measureScore(run,[e],folder));
-    assert.equal((run.render?.delivery as {converted?:number}|undefined)?.converted,1);
+    assert.equal((run.render?.delivery as {converted?:number}|undefined)?.converted,1,'Reaper/delivery export converts non-native sources, while preview analysis accepted them');
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
 
