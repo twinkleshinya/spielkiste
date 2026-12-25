@@ -83,7 +83,7 @@ export async function testAstraEngineering(){
       run.events=[e];run.placements=run.placements.filter(p=>p.eventId===e.id);
     };
     await render(strict);
-    assert.equal(run.render?.delivery?.converted,0);
+    assert.equal(run.render?.delivery?.converted,1,'non-native preview source is converted only for the portable delivery/export package');
     const ref=structuredClone(run),current=structuredClone(run);
     current.workflow!.requestedModel='gpt-6.3-astra';
     current.workflow!.options.videoSha256=ref.workflow!.options.videoSha256='a'.repeat(64);
