@@ -235,6 +235,16 @@ export async function deliverWorkflow(root:string,run:SfxRun,native=false):Promi
   if (legacyFixture) run.originalMuted = true; // migrate old score-only fixtures to the required muted source track
   const active=currentPlacements(run);
   if(!active.length||active.length>1000)throw new SfxError('工程包需要 1 至 1000 个启用的音效片段');
+  // Lock the source identity before staging delivery media. This protects the
+  // approved preview from a library file being edited or replaced afterwards.
+  const checkedAssets=new Map(run.assets.map(asset=>[asset.id,asset]));
+  for(const assetId of new Set(active.map(placement=>placement.assetId))){
+    const asset=checkedAssets.get(assetId);
+    if(!asset)throw new SfxError(`缺少工程素材记录：${assetId}`,409);
+    const stat=await fs.stat(asset.path).catch(()=>undefined);
+    if(!stat||stat.size!==asset.size||Math.abs(stat.mtimeMs-asset.mtimeMs)>2)
+      throw new SfxError(`素材文件内容发生变化：${asset.fileName}`,409);
+  }
   const key=randomUUID(),out=path.join(root,'deliveries',run.id,key),dir=path.join(out,'work');
   const at=(file:string)=>path.join(dir,file);
   run.progress='正在核对视频与贴片，锁定实际使用的素材';
