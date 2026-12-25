@@ -585,7 +585,7 @@ function loadProjectInputs() {
   hideStyleConflict();
   $("name").value=project?.name || run.name;$("video-path").value=run.videoPath;$("library-path").value=run.libraryPath;$("music-library-path").value=run.musicLibraryPath||"";libraryPaths.load(run.libraryPaths||[run.libraryPath]);libraryPreferences.load(run.libraryPreferences||[]);keywordPreferences.load((run.keywordPreferences||[]).filter(p=>p.purpose!=="reference"));
   loadExclusions(run);
-  $("video-description").value=run.videoDescription||"";$("sound-requirements").value=run.soundRequirements||"";$("audio-output-mode").value=run.audioOutputMode||"all";if($('stereo-policy'))$('stereo-policy').value=run.workflow?.options?.stereoPolicy||'strict';updateWorkflowChoices();appliedConflictRequirements="";
+  $("video-description").value=run.videoDescription||"";$("sound-requirements").value=run.soundRequirements||"";$("audio-output-mode").value=run.audioOutputMode||"all";updateWorkflowChoices();appliedConflictRequirements="";
   $("reference-works").value=referenceWorksFrom(run).join("；");
   loadReanalyzeInputs(true);
   $("sound-style").value=run.style?([...($("sound-style").options||[])].some(option=>option.value===run.style)?run.style:"custom"):"";$("custom-style").value=run.style||"";$("sound-style").onchange();if(run.styleProfile)showStyleProfile(run.styleProfile);for(const [i,reference] of (run.referenceStyles||[]).entries())showStyleProfile(reference.profile,Boolean(run.styleProfile)||i>0);
@@ -603,7 +603,7 @@ async function reanalyzeProject(mode) {
   const libraryPath = cleanPath($("reanalyze-library-path").value);
   if (!libraryPath) throw new Error("请先选择重新分析使用的音效素材库路径。");
   const reanalyzeAudioOutputMode = $("reanalyze-audio-output-mode").value || "all";
-  const input = { mode, referenceProjectRunId:selectedProjectReference('reanalyze-'),stereoPolicy:$('reanalyze-stereo-policy')?.value||'strict', libraryPath, libraryPaths:[libraryPath,...reanalyzeLibraryPaths.read()].map(cleanPath).filter(Boolean), libraryPreferences:reanalyzeLibraryPreferences.read(), musicLibraryPath:cleanPath($("reanalyze-music-library-path").value), audioOutputMode:reanalyzeAudioOutputMode, videoDescription:description, soundRequirements, style, referenceWorks, keywordPreferences:reanalyzeKeywordPreferences.read(), excludedKeywords:reanalyzeKeywordExclusions.read(), excludedLibraryPaths:reanalyzeLibraryExclusions.read() };
+  const input = { mode, referenceProjectRunId:selectedProjectReference('reanalyze-'), libraryPath, libraryPaths:[libraryPath,...reanalyzeLibraryPaths.read()].map(cleanPath).filter(Boolean), libraryPreferences:reanalyzeLibraryPreferences.read(), musicLibraryPath:cleanPath($("reanalyze-music-library-path").value), audioOutputMode:reanalyzeAudioOutputMode, videoDescription:description, soundRequirements, style, referenceWorks, keywordPreferences:reanalyzeKeywordPreferences.read(), excludedKeywords:reanalyzeKeywordExclusions.read(), excludedLibraryPaths:reanalyzeLibraryExclusions.read() };
   const playback = { time: $("video").currentTime || 0, playing: false };
   $("video").pause(); setBusy(true);
   status(mode === "visual" ? "AI 正在重新分析整段画面和声音点位…" : "AI 正在结合新描述要求重新分析画面、点位和音效…");
@@ -771,7 +771,6 @@ function loadReanalyzeInputs(force=false) {
   $("reanalyze-music-library-path").value=run?.musicLibraryPath||"";
   $("reanalyze-audio-output-mode").value=run?.audioOutputMode||"all";
   if($('reanalyze-reference-project'))$('reanalyze-reference-project').value='';
-  if($('reanalyze-stereo-policy'))$('reanalyze-stereo-policy').value=run?.workflow?.options?.stereoPolicy||'strict';
   updateWorkflowChoices();
   $("reanalyze-video-description").value=run?.videoDescription||"";
   $("reanalyze-sound-requirements").value=run?.soundRequirements||"";
@@ -814,7 +813,7 @@ function resetToNewProject() {
   $("history").value = "";
   for(const id of ['reference-project','reanalyze-reference-project'])if($(id))$(id).value='';
   $("name").value = "";
-  for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="sfx";if($('stereo-policy'))$('stereo-policy').value='strict';updateWorkflowChoices();$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
+  for(const id of ["video-description","sound-requirements","sound-style","custom-style","reference-works"])$(id).value="";$("audio-output-mode").value="sfx";updateWorkflowChoices();$("custom-style-label").hidden=true;$("style-profile-panel").hidden=true;appliedConflictRequirements="";hideStyleConflict();
   $("video-path").value = "";
   $("library-index-status").textContent="首次扫描自动保存，之后使用相同目录直接读取记录；素材有增删或移动时，点击更新。包含音效、优先目录及音乐目录。";
   $("library-path").value = "";libraryPaths.load([]);
@@ -921,7 +920,7 @@ $("analyze").onclick = guard(async () => {
   if($("sound-style").value==="custom"&&!selectedStyle())throw new Error("请输入自定义风格名称");
   keepDraftBeforeLeaving();
   hideStyleConflict();status("正在检查声音方向…");
-  const input = { referenceProjectRunId:selectedProjectReference(),stereoPolicy:$('stereo-policy')?.value||'strict',parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:false,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
+  const input = { referenceProjectRunId:selectedProjectReference(),parentRunId: reconfigureFailedRun ? run?.id : undefined, reanalysisMode: reconfigureFailedRun ? "brief" : undefined, projectId: reconfigureFailedRun && run?.projectId ? run.projectId : undefined, videoDescription:$("video-description").value.trim(),soundRequirements:$("sound-requirements").value.trim(),style:selectedStyle(),name: $("name").value, workflowPreset:"reference-v6",reusePreserved:false,audioOutputMode:$("audio-output-mode").value||"all",videoPath: $("video-path").value.trim().replace(/^"|"$/g, ""), libraryPath: $("library-path").value.trim().replace(/^"|"$/g, ""),libraryPaths:[$("library-path").value.trim().replace(/^"|"$/g, ""),...libraryPaths.read()].filter(Boolean),referenceWorks:selectedReferenceWorks(),libraryPreferences:libraryPreferences.read(),keywordPreferences:keywordPreferences.read(),...exclusionSettings(), musicLibraryPath: $("music-library-path").value.trim().replace(/^"|"$/g, "") };
   setBusy(true);
   try {
     await checkGenerationModel(input);
