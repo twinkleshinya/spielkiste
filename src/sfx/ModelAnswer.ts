@@ -2,11 +2,15 @@ export class ModelAnswerError extends Error {}
 /** Pick the final assistant answer, ignoring reasoning and interim progress messages. */
 export function modelAnswerText(body:any):string {
   if(body?.status==='incomplete')throw new ModelAnswerError('模型回复被截断，未使用不完整的分析结果。');
-  const parts=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(part=>parts(part)).join(''):typeof value?.text==='string'?value.text:typeof value?.output_text==='string'?value.output_text:'';
+  const parts=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(part=>parts(part)).join(''):typeof value?.text==='string'?value.text:typeof value?.output_text==='string'?value.output_text: value?.content!==undefined?parts(value.content): value?.delta!==undefined?parts(value.delta): value?.output!==undefined?parts(value.output):'';
   const messages=Array.isArray(body?.output)?body.output.filter((item:any)=>item && (!item.type||item.type==='message')&&(!item.role||item.role==='assistant')&&item.phase!=='commentary'):[];
   const final=messages.filter((item:any)=>item.phase==='final_answer').at(-1)??messages.at(-1);
   const text=parts(final?.content).trim()||parts(body?.output_text).trim()||parts(body?.choices?.[0]?.message?.content).trim()||parts(body?.output).trim();
-  if(!text)throw new ModelAnswerError('模型未返回可解析的分析结果。');
+  if(!text){
+    const finish=body?.choices?.[0]?.finish_reason;
+    if(finish==='length'||body?.status==='incomplete')throw new ModelAnswerError('模型输出达到上限，未返回完整分析结果。');
+    throw new ModelAnswerError('模型未返回可解析的分析结果。');
+  }
   return text;
 }
 
