@@ -45,6 +45,24 @@ export async function modelJson(url: string, init: RequestInit, phase: string, m
  * gateway. That endpoint streams choices[].delta.content, while Responses
  * streams response.completed. Normalize both formats to one response shape.
  */
+function streamPartText(value:any):string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.map(streamPartText).join("");
+  if (!value || typeof value !== "object") return "";
+  if (typeof value.text === "string") return value.text;
+  if (typeof value.output_text === "string") return value.output_text;
+  if (value.content !== undefined) return streamPartText(value.content);
+  if (value.delta !== undefined) return streamPartText(value.delta);
+  return "";
+}
+
+/**
+ * Read either Responses SSE or OpenAI Chat Completions SSE.
+ * CC Switch has returned both standard event envelopes and a few compatible
+ * wrappers over time, so normalize all textual deltas before the caller parses
+ * the model's single JSON answer. Reasoning-only deltas are deliberately
+ * ignored: they are not a sound-design result.
+ */
 async function readReply(response:Response){
   if(!response.ok||!response.headers.get('content-type')?.includes('text/event-stream'))return response.json().catch(()=>undefined);
   if(!response.body)throw new ModelAnswerError('网关返回空数据流');
@@ -54,9 +72,13 @@ async function readReply(response:Response){
   let chatId:string|undefined;
   let chatCreated:number|undefined;
   let chatText='';
+  let responseText='';
   let chatUsage:any;
+  let streamModel:string|undefined;
+  let streamId:string|undefined;
+  let streamCreated:number|undefined;
+  let streamUsage:any;
   let chatStream=false;
-  const partText=(value:any):string=>typeof value==='string'?value:Array.isArray(value)?value.map(partText).join(''):typeof value?.text==='string'?value.text:'';
   try{
     for(;;){
       const {done,value}=await reader.read();
@@ -74,25 +96,61 @@ async function readReply(response:Response){
           if(event.usage)chatUsage=event.usage;
           for(const choice of event.choices){
             const delta=choice?.delta;
-            if(delta?.content!==undefined)chatText+=partText(delta.content);
+            const content=delta?.content ?? delta?.text ?? choice?.text ?? choice?.message?.content;
+            if(content!==undefined)chatText+=streamPartText(content);
           }
           continue;
         }
-        if(event.type==='response.completed'&&event.response)return event.response;
+        const nested=event.response ?? event.data?.response;
+        const candidate=nested && typeof nested==='object'?nested:event.data && typeof event.data==='object'?event.data:event;
+        if(typeof candidate?.model==='string')streamModel ||= candidate.model;
+        if(typeof candidate?.id==='string')streamId ||= candidate.id;
+        if(typeof candidate?.created==='number')streamCreated ||= candidate.created;
+        if(candidate?.usage)streamUsage=candidate.usage;
+        if(event.type==='response.output_text.delta'||event.type==='response.output_text.done'){
+          responseText+=streamPartText(event.delta ?? event.text ?? event.output_text ?? event.data);
+          continue;
+        }
+        if(event.type==='response.output_item.added' || event.type==='response.content_part.added'){
+          responseText+=streamPartText(event.item ?? event.part);
+          continue;
+        }
+        if(event.type==='response.completed'){
+          const completed=event.response && typeof event.response==='object'?event.response:{
+            id:streamId,model:streamModel,created:streamCreated,output_text:responseText,usage:streamUsage
+          };
+          if(!completed.output && !completed.output_text && responseText)completed.output_text=responseText;
+          if(completed.model||completed.output||completed.output_text)return completed;
+        }
         if(event.type==='response.failed'||event.type==='error'){
           const error=event.response?.error??event.error??event;
           const status=/overload|server_error|unavailable/i.test(String(error.code))?503:400;
           throw modelGatewayError('模型流式分析',{error},status,response.headers);
         }
-        if(event.type==='response.incomplete')throw new ModelAnswerError('模型回复被截断');
+        if(event.type==='response.incomplete')throw new ModelAnswerError('模型回复被截断，未返回完整分析结果');
+        // A few compatible gateways emit a final envelope without the
+        // response.completed event. Keep its text and finish at stream end.
+        if(event.output_text!==undefined)responseText+=streamPartText(event.output_text);
       }
       if(done){
         if(chatStream)return {id:chatId,model:chatModel,created:chatCreated,choices:[{index:0,message:{role:'assistant',content:chatText},finish_reason:'stop'}],usage:chatUsage};
+        if(responseText)return {id:streamId,model:streamModel,created:streamCreated,output_text:responseText,usage:streamUsage};
         throw new ModelAnswerError('模型连接在返回完整结果前中断');
       }
     }
   }finally{await reader.cancel().catch(()=>undefined);}
-}async function modelAttempt(url:string,init:RequestInit,phase:string,model:string,adaptive:boolean){
+}
+
+export function astraCompletionTokens(prompt:string):number {
+  const configured=Number(process.env.SFX_ASTRA_MAX_COMPLETION_TOKENS);
+  if(Number.isFinite(configured)&&configured>=4096)return Math.min(65536,Math.floor(configured));
+  // A full-film score contains the model's reasoning plus a multi-layer JSON
+  // plan. The old 12k default routinely ended at the limit before final JSON.
+  if(/全片独立声音编排|连续分轨设计|全片逐帧编排|完整视频/.test(prompt))return 32768;
+  return 12000;
+}
+
+async function modelAttempt(url:string,init:RequestInit,phase:string,model:string,adaptive:boolean){
   const started = Date.now();
   const entry: RequestUsage = { phase, requestedModel: model, returnedReasoningEffort: null, startedAt: new Date(started).toISOString(), elapsedMs: 0, status: null, inputTokens: null, outputTokens: null, cachedInputTokens: null };
   try {

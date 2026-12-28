@@ -25,7 +25,7 @@ async function contactSheets(buffers:Buffer[],signal?:AbortSignal,detail=false){
 import { Scene } from "./models.js";
 import { VideoUnderstandingProvider, VisionEventSchema } from "./SfxVideoAnalyzer.js";
 import { z } from "zod";
-import { modelJson } from "./ModelUsage.js";
+import { astraCompletionTokens, modelJson } from "./ModelUsage.js";
 import {modelGatewayError} from './ModelGatewayError.js';
 import { DescribedEventsResultSchema, EventTimingResultSchema } from "./EventTiming.js";
 import { AiConfigService, readCcSwitchConfigFile, type AiReasoningEffort } from "./SfxAiConfig.js";
@@ -101,7 +101,9 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
     const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
     const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
     // Stream Astra by default so long requests keep progress flowing. Set SFX_ASTRA_STREAM=0 for gateways without SSE.
-    const streamAstra = process.env.SFX_ASTRA_STREAM !== "0";
+    // Streaming is opt-in. Some CC Switch builds stream reasoning tokens but omit
+    // the final JSON envelope; non-streaming remains the reliable default.
+    const streamAstra = process.env.SFX_ASTRA_STREAM === "1";
      return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra),frames);
   }
 
@@ -114,7 +116,7 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
   private async responses(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST", headers: this.headers(config), signal,
-      body: JSON.stringify({ model: config.model, ...(adaptive?{stream:true}:{}), ...(isAstra(config.model)?{max_completion_tokens:Number(process.env.SFX_ASTRA_MAX_COMPLETION_TOKENS||(prompt.includes('连续分轨设计')?32768:12000))}:{}), reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
+      body: JSON.stringify({ model: config.model, ...(adaptive?{stream:true}:{}), ...(isAstra(config.model)?{max_completion_tokens:astraCompletionTokens(prompt)}:{}), reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
     }, "video-timing", config.model, adaptive);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
@@ -123,7 +125,7 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
   private async chatCompletions(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST", headers: this.headers(config), signal,
-      body: JSON.stringify({ model: config.model, ...(adaptive ? { stream: true } : {}), ...(isAstra(config.model)?{max_completion_tokens:Number(process.env.SFX_ASTRA_MAX_COMPLETION_TOKENS||(prompt.includes('连续分轨设计')?32768:12000))}:{}), reasoning_effort: config.reasoningEffort || "high", temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "image_url", image_url: { url: image_url } }] : [{ type: "image_url", image_url: { url: image_url } }])] }] })
+      body: JSON.stringify({ model: config.model, ...(adaptive ? { stream: true } : {}), ...(isAstra(config.model)?{max_completion_tokens:astraCompletionTokens(prompt)}:{}), reasoning_effort: config.reasoningEffort || "high", temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "image_url", image_url: { url: image_url } }] : [{ type: "image_url", image_url: { url: image_url } }])] }] })
     }, "video-timing", config.model, adaptive);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
