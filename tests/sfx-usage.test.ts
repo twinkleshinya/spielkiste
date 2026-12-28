@@ -66,6 +66,7 @@ export async function testAstraGatewayRecovery(){
   assert.throws(()=>modelAnswerText({status:'incomplete',output_text:'{"events":[]}'},),/模型回复被截断/);
   assert.throws(()=>modelAnswerText({choices:[{message:{content:null},finish_reason:'length'}]}),/输出达到上限/);
   assert.equal(astraCompletionTokens('全片独立声音编排'),65536,'full-film Astra plans need room for reasoning plus final JSON');
+  assert.equal(astraCompletionTokens('分段独立声音编排 2/7'),32768,'long-film segments use an independent bounded budget');
   assert.equal(astraCompletionTokens('普通局部复核'),12000);
   const sseServer=http.createServer((req,res)=>{
     res.writeHead(200,{'content-type':'text/event-stream','x-request-id':'sse-fixture'});

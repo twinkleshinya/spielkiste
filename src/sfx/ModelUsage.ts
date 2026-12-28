@@ -142,6 +142,14 @@ async function readReply(response:Response){
 }
 
 export function astraCompletionTokens(prompt:string):number {
+  // Long films are split into bounded semantic requests. Keep a separate
+  // per-segment budget so a gateway does not reject or truncate one chunk;
+  // the total film has no corresponding token or duration ceiling.
+  if(/分段独立声音编排/.test(prompt)){
+    const configuredSegment=Number(process.env.SFX_ASTRA_SEGMENT_MAX_COMPLETION_TOKENS);
+    if(Number.isFinite(configuredSegment)&&configuredSegment>=4096)return Math.min(65536,Math.floor(configuredSegment));
+    return 32768;
+  }
   const configured=Number(process.env.SFX_ASTRA_MAX_COMPLETION_TOKENS);
   if(Number.isFinite(configured)&&configured>=4096)return Math.min(65536,Math.floor(configured));
   // A full-film score contains the model's reasoning plus a multi-layer JSON

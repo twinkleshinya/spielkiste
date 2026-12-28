@@ -9,6 +9,8 @@ import {ASTRA_MODEL,SFX_WORKFLOW} from '../src/sfx/WorkflowPolicy.js';
 import {parseModelObject} from '../src/sfx/ModelAnswer.js';
 import {modelJson} from '../src/sfx/ModelUsage.js';
 import {TaskControl} from '../src/sfx/TaskControl.js';
+import {AdaptiveAnalysis} from '../src/sfx/AdaptiveAnalysis.js';
+import {directSequence,planAstraSequenceSegments} from '../src/sfx/AstraDirector.js';
 
 export async function testAdaptiveAnalysis(){
   const root=await fs.mkdtemp(path.join(os.tmpdir(),'adaptive-timing-'));
@@ -81,6 +83,37 @@ export async function testAdaptiveAnalysis(){
     assert.equal(attempts,1);
     const empty=await test(async()=>({events:[],cues:[]}));assert.equal(empty.events.length,0);
     assert.equal(empty.report.refinedContacts,0);
+
+    const planned=planAstraSequenceSegments(25);
+    assert.deepEqual(planned.map(segment=>[segment.coreStart,segment.coreEnd]),[[0,12],[12,24],[24,25]],'long films use contiguous core ranges');
+    assert.equal(planned[1].frameStart,11.62,'middle segments retain the configured lead overlap');
+    assert.equal(planned[1].frameEnd,24.38,'middle segments retain the configured release overlap');
+    assert.deepEqual(planAstraSequenceSegments(20).map(segment=>[segment.coreStart,segment.coreEnd]),[[0,20]],'short films remain one full-film request');
+    const segmentedDir=await fs.mkdtemp(path.join(root,'segmented-'));
+    const adaptive=new AdaptiveAnalysis(segmentedDir,()=>{});
+    const segmentCalls:Array<{start:number;end:number;prompt:string;frames:number}>=[];
+    const segmentDirector:FrameDirector={model:ASTRA_MODEL,analyzeFrames:async(images,prompt)=>{
+      const match=prompt.match(/核心输出范围 \[(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)\)/);
+      assert.ok(match,'segmented prompt must include absolute core range');
+      const start=Number(match![1]),end=Number(match![2]);
+      segmentCalls.push({start,end,prompt,frames:images.length});
+      if(start===0)return {cues:[{id:'carry',at:11.8,end:12.2,actor:'boss',kind:'swing',sound:'连续挥动',query:'axe whoosh',proof:'边界前后动作连续',db:-5,range:'mid'}]};
+      if(start===12){assert.match(prompt,/carry/,'next segment must receive boundary event ids');return {cues:[
+        {id:'carry',at:11.8,end:12.5,actor:'boss',kind:'swing',sound:'连续挥动',query:'axe whoosh',proof:'边界动作延续',db:-5,range:'mid'},
+        {id:'second',at:13.2,end:13.6,actor:'boss',kind:'strike',sound:'命中',query:'axe impact',proof:'明确接触',db:0,range:'near',outcome:'hit',target:'player'}
+      ]};}
+      assert.match(prompt,/second|连续挥动/);
+      return {cues:[{id:'third',at:24.2,end:24.8,actor:'boss',kind:'land',sound:'落地',query:'bodyfall impact',proof:'身体接触地面',db:-10,range:'far'}]};
+    }};
+    const longFrames=Array.from({length:300},(_,index)=>({start:index/12,end:(index+1)/12,thumbnail:'fixture.jpg'}));
+    const segmentResults=await directSequence(longFrames,'全片连续动作','用户要求必须保留主击',25,segmentedDir,adaptive,segmentDirector);
+    assert.equal(segmentResults.length,3,'long films create one model-owned score per core segment');
+    assert.equal(segmentCalls.length,3);
+    assert.deepEqual(segmentCalls.map(call=>[call.start,call.end]),[[0,12],[12,24],[24,25]]);
+    assert.equal(segmentResults[0][0].id,'carry');
+    assert.equal(segmentResults[1][0].id,'carry','the model can carry the same event id across a boundary');
+    assert.equal(JSON.parse(await fs.readFile(path.join(segmentedDir,'analysis-score-full.json'),'utf8')).segments.length,3);
+    await fs.rm(segmentedDir,{recursive:true,force:true});
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
 
