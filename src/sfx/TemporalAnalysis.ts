@@ -209,18 +209,26 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   let focusedWindows=0;
   signal?.throwIfAborted();
   const adaptive=isModelDriven(director.model)?new AdaptiveAnalysis(outputDir,progress,signal,options.resumeDir):undefined;
-  const dense=adaptive&&duration<=SFX_WORKFLOW.timing.astraWholeSeconds;
-  const fps=dense?SFX_WORKFLOW.timing.contactFps:adaptive?SFX_WORKFLOW.timing.reviewFps:SFX_WORKFLOW.timing.fps;
+  // Model-driven Astra analysis always covers the complete film.  Choose a
+  // frame rate that fits the gateway evidence budget without creating semantic
+  // time windows; the model still receives the full ordered timeline.
+  const dense=Boolean(adaptive);
+  const fullFilmFps=dense
+    ? Math.max(1,Math.min(SFX_WORKFLOW.timing.contactFps,Math.floor(SFX_WORKFLOW.timing.astraFrameBudget/Math.max(duration,.001))))
+    : SFX_WORKFLOW.timing.fps;
+  const fps=fullFilmFps;
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
   const frames = await media.sampleFrames(video, 0, duration, fps, path.join(outputDir, "frames", "dense"), signal, adaptive?512:SFX_WORKFLOW.timing.frameWidth);
   if (!frames.length) throw new Error("未能抽取有效画面");
-  if (adaptive && dense && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && originalDirector.supportsWholeFilmVoices && frames.length<=SFX_WORKFLOW.timing.astraWholeSeconds*fps) {
+  if (adaptive && isAstra(originalDirector.model) && options.audioOutputMode==='sfx' && originalDirector.supportsWholeFilmVoices) {
     return analyzeWholeFilm(frames,duration,outputDir,originalDirector,options,adaptive);
   }
   // Astra remains the semantic authority for every output mode, including music-only runs.
   // The output-mode filter is applied after the model score; it must not switch back to legacy local analysis.
   const independent=Boolean(adaptive);
-  let overviewFrames = adaptive?spreadFrames(frames,independent?Math.min(SFX_WORKFLOW.timing.astraWholeFrames,Math.max(1,Math.ceil(duration*3))):SFX_WORKFLOW.timing.astraOverviewFrames):frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
+  let overviewFrames = adaptive
+    ? spreadFrames(frames,Math.min(SFX_WORKFLOW.timing.astraFrameBudget,Math.max(24,Math.ceil(duration*3))))
+    : frames.filter((_, i) => i % Math.max(1, Math.ceil(frames.length / 36)) === 0);
   if (overviewFrames.at(-1) !== frames.at(-1)) overviewFrames.push(frames.at(-1)!);
   progress(options.musicEnabled === false? "AI 1/4：理解完整视频、角色和声音事件" : "AI 1/4：理解完整视频、角色和背景音乐结构");
   const priorOverview=(await adaptive?.previousPlan())?.find(s=>s.stage==='1/4 全片理解'&&s.status==='完成');
@@ -245,25 +253,10 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
    const overviewRaw=async(images:Scene[],prompt:string)=>adaptive!.verified(images,SFX_WORKFLOW.version+brief+prompt,()=>director.analyzeFrames(images,prompt,signal),raw=>raw);
    const fullSpan={start:0,end:duration};
    let overview:unknown;
-    if(adaptive && overviewFrames.length>12){
-     const midpoint=round(duration/2);
-     const parts=[
-       {start:0,end:midpoint,images:spreadFrames(overviewFrames.filter(f=>f.start<midpoint+.25),2)},
-       {start:midpoint,end:duration,images:spreadFrames(overviewFrames.filter(f=>f.start>=midpoint-.25),2)}
-     ];
-     const results:unknown[]=[];
-     for(const part of parts){
-       results.push(await adaptive.run(`1/4 全片理解 ${part.start}–${part.end} 秒`,part.images,images=>overviewRaw(images,overviewPrompt(part))));
-     }
-     const contexts=results.map(value=>typeof (value as any)?.context==="string"?(value as any).context:"").filter(Boolean);
-     const regions=results.flatMap(value=>Array.isArray((value as any)?.focusRegions)?(value as any).focusRegions:[]).slice(0,2);
-     const events=results.flatMap(value=>Array.isArray((value as any)?.events)?(value as any).events:[]);
-     const objects=results.flatMap(value=>Array.isArray((value as any)?.objects)?(value as any).objects:[]);
-     overview={context:contexts.join("\n"),focusRegions:regions,events,objects};
-     overviewFrames=parts.flatMap(part=>part.images);
-     await writeJson(path.join(outputDir,"analysis-overview-parts.json"),{parts:parts.map(({start,end,images})=>({start,end,frames:images.length})),results});
-   }else if(adaptive){
-      overview=await adaptive.run("1/4 全片理解",overviewFrames,images=>overviewRaw(images,overviewPrompt()));
+    if(adaptive){
+      // Keep the outline whole-film as well.  A failed request is retried with
+      // the same evidence; it is never silently split into independent halves.
+      overview=await adaptive.run("1/4 全片理解",overviewFrames,images=>overviewRaw(images,overviewPrompt()),{preserveDensity:true});
     }else overview=await director.analyzeFrames(overviewFrames,overviewPrompt(),signal);
     await writeJson(path.join(outputDir,"analysis-overview.json"),overview);
    const overviewItems=Array.isArray((overview as any)?.events)?(overview as any).events:[];
@@ -312,12 +305,13 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   }
   let actions = adaptive ? preserveModelEvents(proposed) : mergeWindowEvents(proposed);
   if(independent){
-    try{actions=await auditSequence(actions,frames,duration,brief,outputDir,adaptive!,originalDirector,signal);}
-    catch(error){
-      signal?.throwIfAborted();
-      if(!recovery(error)||!actions.length)throw error;
-      warnings.push('动作查漏部分失败，保留独立编排并继续密集接触复核，预警、材质与落地需人工确认。');
-    }
+    // The full-film score is already the model's complete semantic decision.
+    // Do not launch a second 12-second semantic re编排 pass: that was the source
+    // of boundary drift and the user-visible difference from the independent run.
+    await writeJson(path.join(outputDir,'analysis-full-film-authority.json'),{
+      model:originalDirector.model||SFX_WORKFLOW.model,duration,events:actions.length,
+      note:'动作点位、连续关系与声音层次由模型一次全片编排；未执行自动分段查漏。后续只做针对已识别接触点的密集画面校验。'
+    });
     if (!adaptive) {
       actions=linkDirectedReactions(actions);
       try{await refineWarnings(actions,frames,outputDir,signal);}
@@ -498,7 +492,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   if (!modelAuthoritative && focus.consolidated > 0) warnings.push(`已将 ${focus.consolidated} 个同一碎石/碎屑段落合并为克制的细节段，避免细碎声音抢占关键动作。`);
   if(modelAuthoritative&&contacts.length>refinedContacts)warnings.push(`关键接触有 ${contacts.length-refinedContacts} 项未能通过密集帧确认，需人工核对时间与命中结果。`);
   if (!descriptionConstraints && options.musicEnabled !== false && !events.some(e => e.category === "music")) warnings.push("模型未给出可靠的音乐结构，音乐点位留空，可在时间线添加。");
-  const report = { descriptionReview, authority: authorityReport, workflow: modelAuthoritative?`${director.model || "model"}-independent-v3` : "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: modelAuthoritative?completedWindows||1:windows.length, refinedContacts, timingNote: modelAuthoritative?`${director.model || "模型"} 全片分析：${overviewFrames.length} 帧全片理解${completedWindows?`，${completedWindows} 段独立声音编排`:""}，自动调整 ${adaptive?.adjustments || 0} 次，复用 ${adaptive?.reused || 0} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
+  const report = { descriptionReview, authority: authorityReport, workflow: modelAuthoritative?`${director.model || "model"}-independent-v4` : "d-director-sparse-key-points-overview-window-focus-audit-v1", model: director.model || process.env.SFX_CCSWITCH_MODEL || SFX_WORKFLOW.model, windows: modelAuthoritative?completedWindows||1:windows.length, refinedContacts, timingNote: modelAuthoritative?`${director.model || "模型"} 全片一次分析：${overviewFrames.length} 帧有序全片理解，${completedWindows||1} 次连续声音编排，自动调整 ${adaptive?.adjustments || 0} 次，复用 ${adaptive?.reused || 0} 项已核对判断，关键接触按最高每秒 30 帧复核，确认 ${refinedContacts}/${contacts.length} 个；没有产品级 20 秒或 12 秒语义分段限制。`:`D版规则：识别阶段保持全片覆盖，生成阶段先保留预警、蓄力、释放、真实命中、受击和发声动作，再把同一连续动作的低价值细节合并并限制密度；完成${focusedWindows}个角色局部复查、${reviewWindows.length}个12 FPS短窗查漏纠错，接触点与攻击命中结果用30 FPS模型复核；画面采样精度不等于判断准确率，仍需试听复核。` };
   await writeJson(path.join(outputDir, "analysis-review.json"), { ...report, context, warnings, events, ...(directorFocus.merged || directorFocus.omitted.length || focus.consolidated ? { beforeFocus: beforeAuthority, combined: directorFocus.combined, omitted:directorFocus.omitted } : {}) });
   return { events, scenes: overviewFrames, warnings, report };
 }

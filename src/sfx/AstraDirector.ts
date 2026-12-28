@@ -83,116 +83,61 @@ export interface AstraSequenceSegment {
 }
 
 /**
- * Plan semantic-independent chunks for a long film.
- *
- * The core ranges are contiguous and never overlap.  The frame ranges do
- * overlap by the configured amount so Astra can see the lead-in and release
- * around a boundary.  This is a transport/task boundary only; it is not a
- * local sound-design window and therefore does not impose a total-duration cap.
+ * Astra receives the whole film as one semantic request.  This function is kept
+ * as a compatibility helper for old callers and reports a single full-film
+ * range for every duration.  It never creates 12-second semantic segments.
  */
 export function planAstraSequenceSegments(duration:number):AstraSequenceSegment[]{
   const total=Math.max(0,round(duration));
-  if(total<=timing.astraWholeSeconds){
-    return [{index:1,coreStart:0,coreEnd:total,frameStart:0,frameEnd:total}];
-  }
-  const result:AstraSequenceSegment[]=[];
-  let coreStart=0,index=1;
-  while(coreStart<total-.0005){
-    const coreEnd=round(Math.min(total,coreStart+timing.astraWindowSeconds));
-    result.push({
-      index,
-      coreStart:round(coreStart),
-      coreEnd,
-      frameStart:round(Math.max(0,coreStart-timing.astraOverlapSeconds)),
-      frameEnd:round(Math.min(total,coreEnd+timing.astraOverlapSeconds))
-    });
-    coreStart=coreEnd;index++;
-  }
-  return result;
+  return [{index:1,coreStart:0,coreEnd:total,frameStart:0,frameEnd:total}];
 }
 
-function boundaryEvents(events:SoundEvent[],nextCoreStart:number,overlap:number){
-  return events
-    .filter(event=>event.start<nextCoreStart+overlap&&event.end>nextCoreStart-overlap)
-    .map(event=>({id:event.id,start:event.start,end:event.end,actor:event.actor,type:event.type,phase:event.phase,description:event.description,query:event.query,direction:event.direction,category:event.category,importance:event.importance}));
-}
-
-/** The first pass describes the whole clip. Return executable scores, not unrelated per-frame labels. */
+/** The model owns one continuous score for the complete video. */
 export async function directSequence(frames:Scene[],context:string,brief:string,duration:number,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
-  // A short clip still receives one complete score.  Longer clips are sent as
-  // contiguous core ranges with a small visual overlap.  Every request keeps
-  // the same model, the same full-clip outline and the same user brief; the
-  // model remains the only semantic authority.
-  const segments=planAstraSequenceSegments(duration);
-  const results:SoundEvent[][]=[];
-  let previousBoundary:Array<ReturnType<typeof boundaryEvents>[number]>=[];
-  const manifest:{index:number;coreStart:number;coreEnd:number;frameStart:number;frameEnd:number;frames:number;resultFile:string}[]=[];
-
-  for(const segment of segments){
-    signal?.throwIfAborted();
-    let source=frames.filter(frame=>frame.start>=segment.frameStart-.001&&frame.start<segment.frameEnd+.001);
-    if(!source.length){
-      // A sparse/variable-frame-rate fixture can leave a tiny tail without a
-      // sampled frame.  Reuse the nearest stamped frame as visual evidence;
-      // this does not invent a timestamp or a sound event.
-      const nearest=frames.reduce<Scene|undefined>((best,frame)=>!best||Math.abs(frame.start-segment.coreStart)<Math.abs(best.start-segment.coreStart)?frame:best,undefined);
-      if(nearest)source=[nearest];
-    }
-    if(!source.length)throw new TimingAnswerError(`分段 ${segment.index} 未取得有效画面`);
-    const images=segments.length===1
-      ? spreadFrames(source,Math.min(timing.astraWholeFrames,Math.max(18,Math.ceil(duration*3))))
-      : source;
-    const continuity=previousBoundary.length
-      ? `\n前一段在边界附近已经确认的事件（仅当同一动作继续时复用完全相同的 id，不要为同一动作新建 id）：${JSON.stringify(previousBoundary)}`
-      : '\n这是第一段，没有可复用的边界事件。';
-    const designMode=segments.length===1?'全片独立声音编排':'分段独立声音编排';
-    const question=prompt+
-      `\n这是${designMode}的第 ${segment.index}/${segments.length} 段。全片绝对范围 [0,${duration})；当前核心输出范围 [${segment.coreStart},${segment.coreEnd})；输入画面含前后约 ${timing.astraOverlapSeconds} 秒重叠，实际输入范围 [${segment.frameStart},${segment.frameEnd})。`+
-      `\n全片提纲：${context}。${brief}${continuity}`+
-      '\n先把本段放回全片节奏中理解，再输出本段最终 cues。只输出在核心范围内首次发生的事件；只有前一段边界事件仍在继续时，才允许带回其原 id、原开始时间并更新结束时间。不要输出核心范围以外的新事件。每条 cue 必须包含稳定 id；跨段动作必须复用已有 id。所有动作、漏项、命中/挥空、受击、落地、吼叫、蓄力和留白都由你决定；不要让本地规则替你判断。只输出紧凑 JSON，不要输出分析过程。';
-    const result=await adaptive.run(`2/4 ${designMode} ${segment.index}/${segments.length}`,images,async batch=>{
-      const verified=await adaptive.verified(
-        batch,
-        SFX_WORKFLOW.version+question,
-        ()=>director.analyzeFrames(batch,question,signal),
-        raw=>{
-          const parsed:SoundEvent[]=directedEvents(raw,segment.frameStart,segment.frameEnd,duration,1/30);
-          const boundaryIds=new Set(previousBoundary.map(event=>event.id));
-          const kept=parsed.filter(event=>{
-            const continuation=boundaryIds.has(event.id)&&event.start<segment.coreStart&&event.end>segment.coreStart;
-            return continuation||event.start>=segment.coreStart-.001&&event.start<segment.coreEnd-.000001;
-          });
-          return {raw,events:kept};
-        }
-      );
-      const resultFile=segments.length===1?'analysis-score-full.json':`analysis-score-segment-${String(segment.index).padStart(3,'0')}.json`;
-      await writeJson(path.join(outputDir,resultFile),{...segment,frames:batch.length,result:verified.raw,events:verified.events});
-      return verified.events;
-    },{preserveDensity:true});
-    results.push(result);
-    previousBoundary=boundaryEvents(result,segment.coreEnd,timing.astraOverlapSeconds);
-    if(segments.length>1)manifest.push({...segment,frames:images.length,resultFile:`analysis-score-segment-${String(segment.index).padStart(3,'0')}.json`});
-  }
-  if(segments.length>1){
+  signal?.throwIfAborted();
+  if(!frames.length)throw new TimingAnswerError('全片独立声音编排未取得有效画面');
+  // Keep the complete temporal order in one request.  The budget only limits
+  // visual evidence sent to the gateway; it is not a duration cutoff and never
+  // changes the score into independent semantic windows.
+  const images=spreadFrames(frames,Math.min(SFX_WORKFLOW.timing.astraFrameBudget,Math.max(24,Math.ceil(duration*3))));
+  const question=prompt+
+    `\n这是一次全片独立声音编排：从 0 到 ${duration} 秒一次完成，不分段、不按 12 秒窗口重编。`+
+    `\n输入画面共 ${images.length} 个绝对时间帧，必须先理解整片动作关系、连续技、角色和声音层次，再输出全片最终 cues。`+
+    `\n全片提纲：${context}。${brief}`+
+    '\n只输出核心声部和有画面依据的连续细节；跨整片动作必须保持同一事件关系与节奏。不要输出分段说明或把边界动作拆成新的事件。每条 cue 必须包含稳定 id。只输出紧凑 JSON，不要输出分析过程。';
+  const result=await adaptive.run('2/4 全片独立声音编排',images,async batch=>{
+    const verified=await adaptive.verified(
+      batch,
+      SFX_WORKFLOW.version+question,
+      ()=>director.analyzeFrames(batch,question,signal),
+      raw=>{
+        const parsed=z.object({cues:z.array(cue).max(160)}).parse(raw);
+        const events=directedEvents(parsed,0,duration,duration,1/30);
+        return {raw,events};
+      }
+    );
     await writeJson(path.join(outputDir,'analysis-score-full.json'),{
-      mode:'segmented',duration,coreSeconds:timing.astraWindowSeconds,overlapSeconds:timing.astraOverlapSeconds,
-      segments:manifest,model:director.model||SFX_WORKFLOW.model,
-      note:'总视频时长没有产品级上限；每段请求独立完成后由后续模型复核保持段间连续性。'
+      mode:'whole-film',duration,frames:batch.length,result:verified.raw,events:verified.events,
+      model:director.model||SFX_WORKFLOW.model,
+      note:'整片一次编排；没有产品级总时长上限，不自动按 12 秒分段。若网关拒绝整片请求，保留原版本并要求重试或调整网关能力。'
     });
-  }
-  return results;
+    return verified.events;
+  },{preserveDensity:true});
+  return [result];
 }
 
 /** Audit the sequence together, using absolute times. Only explicit, evidenced corrections can modify a cue. */
 export async function auditSequence(actions:SoundEvent[],frames:Scene[],duration:number,brief:string,outputDir:string,adaptive:AdaptiveAnalysis,director:FrameDirector,signal?:AbortSignal){
   const result:SoundEvent[]=[];
-  for(let start=0;start<duration;start+=timing.astraWindowSeconds){
-    const end=Math.min(duration,start+timing.astraWindowSeconds);
+  // Compatibility helper: one whole-film audit only. The active workflow does
+  // not call this automatically because the full-film score is authoritative.
+  for(const window of [{start:0,end:duration}]){
+    const {start,end}=window;
     const group=actions.filter(e=>e.start<end&&e.end>start);
     const source=frames.filter(f=>f.start>=start-.35&&f.start<end+.35);
     const selected=spreadFrames(source,timing.astraAuditFrames);
     const list=group.map(e=>({id:e.id,start:e.start,end:e.end,actor:e.actor,type:e.type,phase:e.phase,description:e.description,query:e.query,category:e.category,importance:e.importance,direction:e.direction}));
-    const question=prompt+'\n这是唯一全片设计的局部复核，不是重新编排。全片范围 [0,'+duration+')，当前复核 ['+start+','+end+')。已有事件带有不可变 ID：'+JSON.stringify(list)+'。只返回需要新增或纠正的最终事件。若纠正已有事件，必须原样带回对应 id，并在 replaceEventIds 中写该 id；若已有事件正确，不要复述。不要按时间、角色或类型自行匹配替换，不要删除未列入 replaceEventIds 的事件。所有判断仍以画面为准。JSON {"replaceEventIds":["已有ID"],"cues":[按上面格式，纠正事件保留原id]}\n'+brief;
+    const question=prompt+'\n这是唯一全片设计的整片复核，不是分段重编。全片范围 [0,'+duration+')。已有事件带有不可变 ID：'+JSON.stringify(list)+'。只返回需要新增或纠正的最终事件。若纠正已有事件，必须原样带回对应 id，并在 replaceEventIds 中写该 id；若已有事件正确，不要复述。不要按时间、角色或类型自行匹配替换，不要删除未列入 replaceEventIds 的事件。所有判断仍以画面为准。JSON {"replaceEventIds":["已有ID"],"cues":[按上面格式，纠正事件保留原id]}\n'+brief;
     const reviewed=await adaptive.run('2/4 全片编排查漏 '+start+'–'+end+' 秒',selected,async images=>adaptive.verified(images,SFX_WORKFLOW.version+question,()=>director.analyzeFrames(images,question,signal),raw=>{
       const parsed=z.object({replaceEventIds:z.array(z.string()).max(60).default([]),cues:z.array(cue).max(100).default([])}).parse(raw);
       const replace=new Set(parsed.replaceEventIds);

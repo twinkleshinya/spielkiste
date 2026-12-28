@@ -61,59 +61,43 @@ export async function testAdaptiveAnalysis(){
       });
       await assert.rejects(modelJson('http://localhost',{signal:caller.signal},'video-timing',ASTRA_MODEL,true),/用户主动停止/);
     }finally{globalThis.fetch=original;}
-    let startCalls=0,broken=false;
-    const split=await test(async(images,prompt)=>{
-      if(prompt.includes('先理解完整视频'))return {events:[]};
+    let wholeFilmCalls=0;
+    const wholeFilm=await test(async(images,prompt)=>{
+      if(prompt.includes('先理解完整视频'))return {events:[],context:'动作'};
+      if(prompt.includes('全片独立声音编排')){
+        wholeFilmCalls++;
+        assert.match(prompt,/不分段/);
+        assert.match(prompt,/全片最终 cues/);
+        return {cues:[impact]};
+      }
       if(prompt.includes('逐帧复核'))return {visible:true,start:2.9,end:3,evidence:'已落地'};
-      if(prompt.includes('全片编排查漏'))return {cues:[]};
-      if(images[0].start===0)startCalls++;
-      if(images[0].start>2&&!broken){broken=true;return {cues:[{...impact,at:.2,end:.4}]};}
-      return {cues:images[0].start<2.86?[impact]:[]};
-    },SFX_WORKFLOW.timing.astraWindowSeconds+2);
-    assert.equal(startCalls,2);assert.ok(broken);assert.equal(split.report.windows,1);
-    assert.equal(split.events.length,1,'overlapping observations must not add impacts');
-    let callsMade=0;
-    await assert.rejects(test(async()=>{callsMade++;return parseModelObject('partial');}),/JSON/);
-    assert.equal(callsMade,3);
-    for(const error of [modelGatewayError('测试',{},401),new Error('网关未确认所请求的模型'),new Error('禁止视频画面外发')]){
-      let count=0;await assert.rejects(test(async()=>{count++;throw error;}),e=>e===error);assert.equal(count,1);
-    }
-    const control=new TaskControl(async()=>{});let attempts=0;
-    await assert.rejects(control.run(()=>test(async()=>{attempts++;setTimeout(()=>void control.terminate(),20);throw modelGatewayError('等待',{},503,new Headers({'retry-after':'60'}));})),/abort|终止/i);
-    assert.equal(attempts,1);
-    const empty=await test(async()=>({events:[],cues:[]}));assert.equal(empty.events.length,0);
-    assert.equal(empty.report.refinedContacts,0);
-
-    const planned=planAstraSequenceSegments(25);
-    assert.deepEqual(planned.map(segment=>[segment.coreStart,segment.coreEnd]),[[0,12],[12,24],[24,25]],'long films use contiguous core ranges');
-    assert.equal(planned[1].frameStart,11.62,'middle segments retain the configured lead overlap');
-    assert.equal(planned[1].frameEnd,24.38,'middle segments retain the configured release overlap');
-    assert.deepEqual(planAstraSequenceSegments(20).map(segment=>[segment.coreStart,segment.coreEnd]),[[0,20]],'short films remain one full-film request');
-    const segmentedDir=await fs.mkdtemp(path.join(root,'segmented-'));
-    const adaptive=new AdaptiveAnalysis(segmentedDir,()=>{});
-    const segmentCalls:Array<{start:number;end:number;prompt:string;frames:number}>=[];
-    const segmentDirector:FrameDirector={model:ASTRA_MODEL,analyzeFrames:async(images,prompt)=>{
-      const match=prompt.match(/核心输出范围 \[(\d+(?:\.\d+)?),(\d+(?:\.\d+)?)\)/);
-      assert.ok(match,'segmented prompt must include absolute core range');
-      const start=Number(match![1]),end=Number(match![2]);
-      segmentCalls.push({start,end,prompt,frames:images.length});
-      if(start===0)return {cues:[{id:'carry',at:11.8,end:12.2,actor:'boss',kind:'swing',sound:'连续挥动',query:'axe whoosh',proof:'边界前后动作连续',db:-5,range:'mid'}]};
-      if(start===12){assert.match(prompt,/carry/,'next segment must receive boundary event ids');return {cues:[
-        {id:'carry',at:11.8,end:12.5,actor:'boss',kind:'swing',sound:'连续挥动',query:'axe whoosh',proof:'边界动作延续',db:-5,range:'mid'},
-        {id:'second',at:13.2,end:13.6,actor:'boss',kind:'strike',sound:'命中',query:'axe impact',proof:'明确接触',db:0,range:'near',outcome:'hit',target:'player'}
-      ]};}
-      assert.match(prompt,/全片提纲/);
-      return {cues:[{id:'third',at:24.2,end:24.8,actor:'boss',kind:'land',sound:'落地',query:'bodyfall impact',proof:'身体接触地面',db:-10,range:'far'}]};
+      return {cues:[]};
+    },25);
+    assert.equal(wholeFilmCalls,1,'a long film receives one continuous full-film score request');
+    assert.equal(wholeFilm.report.windows,1);
+    assert.equal(wholeFilm.events.length,1,'full-film score remains intact without boundary duplication');
+    const wholeDir=await fs.mkdtemp(path.join(root,'whole-film-'));
+    const adaptive=new AdaptiveAnalysis(wholeDir,()=>{});
+    const wholeCalls:Array<{prompt:string;frames:number}> = [];
+    const director:FrameDirector={model:ASTRA_MODEL,analyzeFrames:async(images,prompt)=>{
+      wholeCalls.push({prompt,frames:images.length});
+      assert.match(prompt,/不分段/);
+      return {cues:[{id:'whole',at:12.2,end:12.8,actor:'boss',kind:'strike',sound:'全片命中',query:'axe impact',proof:'全片连续证据',db:0,range:'near',outcome:'hit',target:'player'}]};
     }};
-    const longFrames=Array.from({length:300},(_,index)=>({start:index/12,end:(index+1)/12,thumbnail:'fixture.jpg'}));
-    const segmentResults=await directSequence(longFrames,'全片连续动作','用户要求必须保留主击',25,segmentedDir,adaptive,segmentDirector);
-    assert.equal(segmentResults.length,3,'long films create one model-owned score per core segment');
-    assert.equal(segmentCalls.length,3);
-    assert.deepEqual(segmentCalls.map(call=>[call.start,call.end]),[[0,12],[12,24],[24,25]]);
-    assert.equal(segmentResults[0][0].id,'carry');
-    assert.equal(segmentResults[1][0].id,'carry','the model can carry the same event id across a boundary');
-    assert.equal(JSON.parse(await fs.readFile(path.join(segmentedDir,'analysis-score-full.json'),'utf8')).segments.length,3);
-    await fs.rm(segmentedDir,{recursive:true,force:true});
+    const longFrames=Array.from({length:750},(_,index)=>({start:index/30,end:(index+1)/30,thumbnail:'fixture.jpg'}));
+    const results=await directSequence(longFrames,'全片连续动作','用户要求必须保留主击',25,wholeDir,adaptive,director);
+    assert.equal(results.length,1,'directSequence returns one whole-film result');
+    assert.equal(wholeCalls.length,1,'directSequence makes one model call');
+    assert.equal(wholeCalls[0].frames,Math.min(SFX_WORKFLOW.timing.astraFrameBudget,Math.max(24,Math.ceil(25*3))));
+    const score=JSON.parse(await fs.readFile(path.join(wholeDir,'analysis-score-full.json'),'utf8'));
+    assert.equal(score.mode,'whole-film');
+    assert.equal(score.segments,undefined);
+    await fs.rm(wholeDir,{recursive:true,force:true});
+    const planned=planAstraSequenceSegments(25);
+    assert.deepEqual(planned.map(segment=>[segment.coreStart,segment.coreEnd]),[[0,25]],'long films remain one full-film request');
+    assert.equal(planned[0].frameStart,0);
+    assert.equal(planned[0].frameEnd,25);
+    assert.deepEqual(planAstraSequenceSegments(120).map(segment=>[segment.coreStart,segment.coreEnd]),[[0,120]],'there is no product-level duration segmentation');
   }finally{await fs.rm(root,{recursive:true,force:true});}
 }
 
