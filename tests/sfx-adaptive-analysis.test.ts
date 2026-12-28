@@ -102,7 +102,7 @@ export async function testAdaptiveAnalysis(){
         {id:'carry',at:11.8,end:12.5,actor:'boss',kind:'swing',sound:'连续挥动',query:'axe whoosh',proof:'边界动作延续',db:-5,range:'mid'},
         {id:'second',at:13.2,end:13.6,actor:'boss',kind:'strike',sound:'命中',query:'axe impact',proof:'明确接触',db:0,range:'near',outcome:'hit',target:'player'}
       ]};}
-      assert.match(prompt,/second|连续挥动/);
+      assert.match(prompt,/全片提纲/);
       return {cues:[{id:'third',at:24.2,end:24.8,actor:'boss',kind:'land',sound:'落地',query:'bodyfall impact',proof:'身体接触地面',db:-10,range:'far'}]};
     }};
     const longFrames=Array.from({length:300},(_,index)=>({start:index/12,end:(index+1)/12,thumbnail:'fixture.jpg'}));
