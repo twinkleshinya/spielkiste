@@ -145,11 +145,12 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
     const continuity=previousBoundary.length
       ? `\n前一段在边界附近已经确认的事件（仅当同一动作继续时复用完全相同的 id，不要为同一动作新建 id）：${JSON.stringify(previousBoundary)}`
       : '\n这是第一段，没有可复用的边界事件。';
+    const designMode=segments.length===1?'全片独立声音编排':'分段独立声音编排';
     const question=prompt+
-      `\n这是全片独立声音设计的第 ${segment.index}/${segments.length} 段。全片绝对范围 [0,${duration})；当前核心输出范围 [${segment.coreStart},${segment.coreEnd})；输入画面含前后约 ${timing.astraOverlapSeconds} 秒重叠，实际输入范围 [${segment.frameStart},${segment.frameEnd})。`+
+      `\n这是${designMode}的第 ${segment.index}/${segments.length} 段。全片绝对范围 [0,${duration})；当前核心输出范围 [${segment.coreStart},${segment.coreEnd})；输入画面含前后约 ${timing.astraOverlapSeconds} 秒重叠，实际输入范围 [${segment.frameStart},${segment.frameEnd})。`+
       `\n全片提纲：${context}。${brief}${continuity}`+
       '\n先把本段放回全片节奏中理解，再输出本段最终 cues。只输出在核心范围内首次发生的事件；只有前一段边界事件仍在继续时，才允许带回其原 id、原开始时间并更新结束时间。不要输出核心范围以外的新事件。每条 cue 必须包含稳定 id；跨段动作必须复用已有 id。所有动作、漏项、命中/挥空、受击、落地、吼叫、蓄力和留白都由你决定；不要让本地规则替你判断。只输出紧凑 JSON，不要输出分析过程。';
-    const result=await adaptive.run(`2/4 分段独立声音编排 ${segment.index}/${segments.length}`,images,async batch=>{
+    const result=await adaptive.run(`2/4 ${designMode} ${segment.index}/${segments.length}`,images,async batch=>{
       const verified=await adaptive.verified(
         batch,
         SFX_WORKFLOW.version+question,
