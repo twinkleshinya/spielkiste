@@ -7,7 +7,7 @@ import http from "node:http";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import os from "node:os";
-import { modelJson, withModelUsage } from "../src/sfx/ModelUsage.js";
+import { astraCompletionTokens, modelJson, withModelUsage } from "../src/sfx/ModelUsage.js";
 
 export async function testSfxUsageIsolation() {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "sfx-usage-"));
@@ -64,6 +64,28 @@ export async function testAstraGatewayRecovery(){
   assert.throws(()=>parseModelObject('{"events":[{"id":42}'));
   assert.throws(()=>parseModelObject('{"events":[]} {"events":[]}'));
   assert.throws(()=>modelAnswerText({status:'incomplete',output_text:'{"events":[]}'}));
+  assert.equal(astraCompletionTokens('全片独立声音编排'),32768,'full-film Astra plans need room for reasoning plus final JSON');
+  assert.equal(astraCompletionTokens('普通局部复核'),12000);
+  const sseServer=http.createServer((req,res)=>{
+    res.writeHead(200,{'content-type':'text/event-stream','x-request-id':'sse-fixture'});
+    if(req.url==='/chat-stream'){
+      res.write('data: '+JSON.stringify({id:'chat-1',model:ASTRA_MODEL,choices:[{delta:{content:'{"events":'}}]})+'\n\n');
+      res.write('data: '+JSON.stringify({choices:[{delta:{content:'[]}'}}]})+'\n\n');
+      res.end('data: [DONE]\n\n');
+    }else{
+      res.write('data: '+JSON.stringify({type:'response.output_text.delta',delta:'{"events":'})+'\n\n');
+      res.write('data: '+JSON.stringify({type:'response.output_text.delta',delta:'[]}'})+'\n\n');
+      res.end('data: '+JSON.stringify({type:'response.completed',response:{id:'resp-1',model:ASTRA_MODEL,status:'completed',output:[],usage:{completion_tokens:2}}})+'\n\n');
+    }
+  });
+  await listenForTest(sseServer);
+  try{
+    const sseBase=`http://127.0.0.1:${(sseServer.address() as {port:number}).port}`;
+    const chat=await modelJson(sseBase+'/chat-stream',{method:'POST'},'video-timing',ASTRA_MODEL,true);
+    assert.deepEqual(parseModelObject(modelAnswerText(chat.body)),{events:[]});
+    const responses=await modelJson(sseBase+'/responses-stream',{method:'POST'},'video-timing',ASTRA_MODEL,true);
+    assert.deepEqual(parseModelObject(modelAnswerText(responses.body)),{events:[]});
+  } finally { await new Promise<void>(resolve=>sseServer.close(()=>resolve())); }
   const original=globalThis.fetch,now=Date.now;
   const task=new TaskControl(async()=>{});
   try{

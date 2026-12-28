@@ -119,7 +119,7 @@ async function readReply(response:Response){
           const completed=event.response && typeof event.response==='object'?event.response:{
             id:streamId,model:streamModel,created:streamCreated,output_text:responseText,usage:streamUsage
           };
-          if(!completed.output && !completed.output_text && responseText)completed.output_text=responseText;
+          if(responseText&&!streamPartText(completed.output_text ?? completed.output))completed.output_text=responseText;
           if(completed.model||completed.output||completed.output_text)return completed;
         }
         if(event.type==='response.failed'||event.type==='error'){
