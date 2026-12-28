@@ -146,7 +146,7 @@ export function astraCompletionTokens(prompt:string):number {
   if(Number.isFinite(configured)&&configured>=4096)return Math.min(65536,Math.floor(configured));
   // A full-film score contains the model's reasoning plus a multi-layer JSON
   // plan. The old 12k default routinely ended at the limit before final JSON.
-  if(/全片独立声音编排|连续分轨设计|全片逐帧编排|完整视频/.test(prompt))return 32768;
+  if(/全片独立声音编排|连续分轨设计|全片逐帧编排|完整视频/.test(prompt))return 65536;
   return 12000;
 }
 
