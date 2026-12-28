@@ -214,7 +214,7 @@ export async function analyzeTemporal(video: string, duration: number, outputDir
   // time windows; the model still receives the full ordered timeline.
   const dense=Boolean(adaptive);
   const fullFilmFps=dense
-    ? Math.max(1,Math.min(SFX_WORKFLOW.timing.contactFps,Math.floor(SFX_WORKFLOW.timing.astraFrameBudget/Math.max(duration,.001))))
+    ? Math.min(SFX_WORKFLOW.timing.contactFps,Math.max(.01,(SFX_WORKFLOW.timing.astraFrameBudget-1)/Math.max(duration,.001)))
     : SFX_WORKFLOW.timing.fps;
   const fps=fullFilmFps;
   progress(`AI 1/4：抽取带绝对时间的密集动作帧（${fps} FPS）`);
