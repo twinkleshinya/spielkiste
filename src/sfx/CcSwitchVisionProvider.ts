@@ -129,7 +129,7 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
     const frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
     // Streaming is opt-in. The adaptive retry controller owns retries even when
     // non-streaming is selected, so the same request is not submitted twice here.
-    const streamAstra = process.env.SFX_ASTRA_STREAM === "1";
+    const streamAstra = process.env.SFX_ASTRA_STREAM !== "0";
     return withOutboundData('visual-frames',()=>config.wireApi==='responses'
       ?this.responses(config,prompt,images,signal,pageLabels,adaptive&&streamAstra,adaptive)
       :this.chatCompletions(config,prompt,images,signal,pageLabels,adaptive&&streamAstra,adaptive),frames);
@@ -166,6 +166,7 @@ export async function readConfig(file?: string, modelOverride?:string, reasoning
     : await new AiConfigService().resolve(modelOverride, reasoningOverride);
   return { baseUrl: resolved.baseUrl, model: resolved.model, wireApi: resolved.wireApi, reasoningEffort: reasoningOverride || resolved.reasoningEffort || "high", bearer: resolved.bearer };
 }
+
 
 
 
