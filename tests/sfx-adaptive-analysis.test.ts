@@ -9,7 +9,7 @@ import {ASTRA_MODEL,SFX_WORKFLOW} from '../src/sfx/WorkflowPolicy.js';
 import {parseModelObject} from '../src/sfx/ModelAnswer.js';
 import {modelJson} from '../src/sfx/ModelUsage.js';
 import {TaskControl} from '../src/sfx/TaskControl.js';
-import {AdaptiveAnalysis} from '../src/sfx/AdaptiveAnalysis.js';
+import {AdaptiveAnalysis,reducedEvidenceFrames} from '../src/sfx/AdaptiveAnalysis.js';
 import {directSequence,planAstraSequenceSegments} from '../src/sfx/AstraDirector.js';
 
 export async function testAdaptiveAnalysis(){
@@ -76,6 +76,11 @@ export async function testAdaptiveAnalysis(){
     assert.equal(wholeFilmCalls,1,'a long film receives one continuous full-film score request');
     assert.equal(wholeFilm.report.windows,1);
     assert.equal(wholeFilm.events.length,1,'full-film score remains intact without boundary duplication');
+    const recoveryFrames=Array.from({length:263},(_,index)=>({start:index/30,end:(index+1)/30,thumbnail:'fixture.jpg'}));
+    const reduced=reducedEvidenceFrames(recoveryFrames,128);
+    assert.equal(reduced.length,128,'transient recovery keeps the whole-film timeline but lowers visual evidence density');
+    assert.equal(reduced[0].start,0);
+    assert.equal(reduced.at(-1)?.start,recoveryFrames.at(-1)?.start);
     const wholeDir=await fs.mkdtemp(path.join(root,'whole-film-'));
     const adaptive=new AdaptiveAnalysis(wholeDir,()=>{});
     const wholeCalls:Array<{prompt:string;frames:number}> = [];

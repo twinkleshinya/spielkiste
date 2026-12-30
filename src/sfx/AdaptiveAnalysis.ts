@@ -15,6 +15,11 @@ export function spreadFrames(frames:Scene[],limit:number){
   return Array.from({length:limit},(_,i)=>frames[Math.round(i*(frames.length-1)/(limit-1))]);
 }
 export type Span={start:number;end:number};
+export function reducedEvidenceFrames(frames:Scene[],maxRecoveryFrames=96){
+  if(frames.length<=maxRecoveryFrames)return frames;
+  const count=Math.max(48,Math.min(maxRecoveryFrames,Math.ceil(frames.length*.55)));
+  return spreadFrames(frames,count);
+}
 export class TimingAnswerError extends Error {}
 export function recovery(error:unknown):{reason:string;wait:number}|undefined{
   if(error instanceof GatewayFailure){
@@ -99,9 +104,8 @@ export class AdaptiveAnalysis {
       // of visual evidence frames while keeping the complete absolute timeline.
       // This is transport recovery, never semantic time segmentation.
       const degrade=Boolean(options.preserveDensity&&transient&&!split&&networkRetries>=1&&frames.length>(options.maxRecoveryFrames??96));
-      const recoveryLimit=Math.max(48,Math.min(options.maxRecoveryFrames??96,Math.ceil(frames.length*.55)));
       const next=degrade
-        ? spreadFrames(frames,recoveryLimit)
+        ? reducedEvidenceFrames(frames,options.maxRecoveryFrames??96)
         : options.preserveDensity||options.split&&!split
           ? frames
           : spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
