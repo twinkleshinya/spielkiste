@@ -100,12 +100,13 @@ export async function directSequence(frames:Scene[],context:string,brief:string,
   // visual evidence sent to the gateway; it is not a duration cutoff and never
   // changes the score into independent semantic windows.
   const images=spreadFrames(frames,Math.min(SFX_WORKFLOW.timing.astraFrameBudget,Math.max(24,Math.ceil(duration*3))));
-  const question=prompt+
+  const makeQuestion=(count:number)=>prompt+
     `\n这是一次全片独立声音编排：从 0 到 ${duration} 秒一次完成，不分段、不按 12 秒窗口重编。`+
-    `\n输入画面共 ${images.length} 个绝对时间帧，必须先理解整片动作关系、连续技、角色和声音层次，再输出全片最终 cues。`+
+    `\n本次送入画面共 ${count} 个绝对时间帧，必须先理解整片动作关系、连续技、角色和声音层次，再输出全片最终 cues。`+
     `\n全片提纲：${context}。${brief}`+
     '\n只输出核心声部和有画面依据的连续细节；跨整片动作必须保持同一事件关系与节奏。不要输出分段说明或把边界动作拆成新的事件。每条 cue 必须包含稳定 id。只输出紧凑 JSON，不要输出分析过程。';
   const result=await adaptive.run('2/4 全片独立声音编排',images,async batch=>{
+    const question=makeQuestion(batch.length);
     const verified=await adaptive.verified(
       batch,
       SFX_WORKFLOW.version+question,

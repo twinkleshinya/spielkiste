@@ -55,8 +55,11 @@ export function parseWholeFilm(raw:unknown,duration:number,withBrief:boolean){
 }
 export async function analyzeWholeFilm(frames:Scene[],duration:number,outputDir:string,director:FrameDirector,options:AnalysisOptions,adaptive:AdaptiveAnalysis){
   const withBrief=Boolean(options.videoDescription?.trim()||options.soundRequirements?.trim());
-  const prompt=instructions+(withBrief?constrained:'')+`\n仅音效，不要音乐。共${frames.length}帧，时长${duration}秒。用户要求优先于上述通用建议。`+creativeContext(options);
-  const result=await adaptive.run('全片逐帧编排与要求核对',frames,async images=>adaptive.verified(images,'whole-film-voices-v2:'+prompt,()=>director.analyzeFrames(images,prompt,options.signal),raw=>parseWholeFilm(raw,duration,withBrief)),{preserveDensity:true});
+  const makePrompt=(count:number)=>instructions+(withBrief?constrained:'')+`\n仅音效，不要音乐。本次送入${count}帧，完整覆盖 0–${duration} 秒；保持整片连续编排，不按时间段拆分。用户要求优先于上述通用建议。`+creativeContext(options);
+  const result=await adaptive.run('全片逐帧编排与要求核对',frames,async images=>{
+    const prompt=makePrompt(images.length);
+    return adaptive.verified(images,'whole-film-voices-v2:'+prompt,()=>director.analyzeFrames(images,prompt,options.signal),raw=>parseWholeFilm(raw,duration,withBrief));
+  },{preserveDensity:true,maxRecoveryFrames:128});
   const {events,descriptionReview,context}=result;
   const contacts=new Set(events.filter(e=>e.direction?.kind==='strike').map(e=>e.start)).size;
   const report={descriptionReview,workflow:'whole-film-voices-v2',model:director.model!,windows:1,refinedContacts:0,timingNote:`${director.model} 全片 ${frames.length} 帧连续编排，${contacts} 个接触时刻、${events.length} 个独立声部；复用 ${adaptive.reused} 次画面判断。`};
