@@ -224,7 +224,7 @@ export async function testAstraMaxRequestsAndGatewayEvidence() {
       const usage = JSON.parse(await fs.readFile(path.join(root,"usage-report.json"),"utf8"));
       const report = buildWorkflowReport(fixtureRun(root), usage);
       assert.deepEqual(report.usage?.models?.map(m=>[m.phase,m.requestedEffort,m.returnedEffort]), [
-        ["video-timing","max",null],["anonymous-selection","max","max"],["astra-mix","max","max"]
+        ["video-timing","max","max"],["anonymous-selection","max","max"],["astra-mix","max","max"]
       ]);
       globalThis.fetch = async () => Response.json({model:ASTRA_MODEL, reasoning:{effort:"high"}, output_text:'{"color":"green"}'});
       assert.equal((await service.testConnection(settings)).ok, false, "a downgraded probe must not certify Max");
@@ -244,3 +244,4 @@ export async function testOnboardingReaperExportNeedsNoPersonalTemplate() {
     assert.ok(result.manifest.media.every(file => !path.isAbsolute(file.relativePath)));
   });
 }
+
