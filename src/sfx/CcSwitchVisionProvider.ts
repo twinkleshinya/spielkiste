@@ -127,8 +127,7 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
     const images=pages.map(page=>`data:image/jpeg;base64,${page.buffer.toString('base64')}`);
     const frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
-    // Streaming is opt-in. The adaptive retry controller owns retries even when
-    // non-streaming is selected, so the same request is not submitted twice here.
+    // Streaming is the default for Astra because it keeps long full-film requests`r`n    // alive at the gateway; set SFX_ASTRA_STREAM=0 only for a gateway without`r`n    // reliable Responses SSE. The adaptive retry controller owns retries, so`r`n    // the same request is not submitted twice at this layer.
     const streamAstra = process.env.SFX_ASTRA_STREAM !== "0";
     return withOutboundData('visual-frames',()=>config.wireApi==='responses'
       ?this.responses(config,prompt,images,signal,pageLabels,adaptive&&streamAstra,adaptive)
@@ -166,6 +165,7 @@ export async function readConfig(file?: string, modelOverride?:string, reasoning
     : await new AiConfigService().resolve(modelOverride, reasoningOverride);
   return { baseUrl: resolved.baseUrl, model: resolved.model, wireApi: resolved.wireApi, reasoningEffort: reasoningOverride || resolved.reasoningEffort || "high", bearer: resolved.bearer };
 }
+
 
 
 
