@@ -6,10 +6,12 @@ import {isAstra} from './WorkflowPolicy.js';
 import {runFfmpeg} from './FfmpegBinaries.js';
 
 // The stamped frames carry absolute timestamps. Group them in reading order for Astra.
-async function contactSheets(buffers:Buffer[],signal?:AbortSignal,detail=false){
+type ContactSheet = { buffer: Buffer; labels: number[]; startIndex: number };
+type PageLabels = number[] | number[][];
+async function contactSheets(buffers:Buffer[],labels:number[],signal?:AbortSignal,detail=false):Promise<ContactSheet[]>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'spielkiste-frames-'));
   try{
-    const files:string[]=[];
+    const pages:ContactSheet[]=[];
     const dense=!detail&&buffers.length>48;
     const size=detail?9:dense?24:16;
     for(let start=0;start<buffers.length;start+=size){
@@ -17,10 +19,31 @@ async function contactSheets(buffers:Buffer[],signal?:AbortSignal,detail=false){
       const file=path.join(dir,`sheet-${start}.jpg`);
       await Promise.all(batch.map((buffer,i)=>fs.writeFile(path.join(dir,`${start+i}.jpg`),buffer)));
       await runFfmpeg(['-v','error','-start_number',String(start),'-i',path.join(dir,'%d.jpg'),'-vf',`scale=${detail?544:dense?288:384}:${detail?576:dense?320:384}:force_original_aspect_ratio=decrease:force_divisible_by=2,tile=${cols}x${Math.ceil(batch.length/cols)}:nb_frames=${batch.length}`,'-frames:v','1','-q:v',dense?'6':'3',file],{cancelSignal:signal});
-      files.push(file);
+      pages.push({buffer:await fs.readFile(file),labels:labels.slice(start,start+batch.length),startIndex:start});
     }
-    return await Promise.all(files.map(file=>fs.readFile(file)));
+    return pages;
   }finally{await fs.rm(dir,{recursive:true,force:true});}
+}
+function labelsForPage(labels:PageLabels|undefined,index:number):number[]{
+  if(!labels)return [];
+  const value=(labels as Array<number|number[]>)[index];
+  return Array.isArray(value)?value:[Number(value)];
+}
+function responsesImageParts(images:string[],labels:PageLabels|undefined){
+  return images.flatMap((image_url,i)=>{
+    const times=labelsForPage(labels,i);
+    return times.length
+      ? [{type:'input_text',text:`PAGE ${i+1} ABSOLUTE TIMES ${times.map(time=>time.toFixed(3)).join(', ')}`},{type:'input_image',image_url}]
+      : [{type:'input_image',image_url}];
+  });
+}
+function chatImageParts(images:string[],labels:PageLabels|undefined){
+  return images.flatMap((image_url,i)=>{
+    const times=labelsForPage(labels,i);
+    return times.length
+      ? [{type:'text',text:`PAGE ${i+1} ABSOLUTE TIMES ${times.map(time=>time.toFixed(3)).join(', ')}`},{type:'image_url',image_url:{url:image_url}}]
+      : [{type:'image_url',image_url:{url:image_url}}];
+  });
 }
 import { Scene } from "./models.js";
 import { VideoUnderstandingProvider, VisionEventSchema } from "./SfxVideoAnalyzer.js";
@@ -95,16 +118,21 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
     const individual=prompt.startsWith('相邻帧独立核对')&&buffers.length<=9;
     const tiled=isAstra(config.model)&&buffers.length>4&&!individual;
     const detail=tiled&&(prompt.startsWith('独立逐击复核')||prompt.startsWith('逐帧复核这一条接触事件'));
-    const media=tiled?await contactSheets(buffers,signal,detail):buffers;
-    if(tiled)prompt+=`\n以下为时间顺序拼图，每页最多${detail?9:buffers.length>48?24:16}帧，${detail?3:buffers.length>48?6:buffers.length<=4?2:4}列，从左至右、从上到下读取，忽略末尾黑色空格。各帧对应的绝对时间（秒）为 ${JSON.stringify(scenes.map(s=>s.start))}。`;
+    const labels=scenes.map(s=>s.start);
+    const pages=tiled
+      ? await contactSheets(buffers,labels,signal,detail)
+      : buffers.map((buffer,i)=>({buffer,labels:[labels[i]],startIndex:i}));
+    const pageLabels:PageLabels|undefined=tiled?pages.map(page=>page.labels):labels;
+    if(tiled)prompt+=`\n以下为按时间顺序排列的${pages.length}页拼图。每页图像前会标注 PAGE 编号及该页从左至右、从上到下的绝对时间列表；一页内的时间列表与网格帧一一对应，不能把不同页面的帧混用。先理解全片，再按这些绝对时间输出点位。`;
     if(isAstra(config.model))prompt+='\n最终答案只能包含一个完整 JSON 对象。不要输出进度、前言、Markdown 或额外解释。证据字段简短，按要求的结构返回。';
-    const images=media.map(buffer=>`data:image/jpeg;base64,${buffer.toString('base64')}`);
-    const labels=scenes.map(s=>s.start),frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
-    // Stream Astra by default so long requests keep progress flowing. Set SFX_ASTRA_STREAM=0 for gateways without SSE.
-    // Streaming is opt-in. Some CC Switch builds stream reasoning tokens but omit
-    // the final JSON envelope; non-streaming remains the reliable default.
+    const images=pages.map(page=>`data:image/jpeg;base64,${page.buffer.toString('base64')}`);
+    const frames=buffers.map((buffer,i)=>frameEvidence(buffer,labels[i]));
+    // Streaming is opt-in. The adaptive retry controller owns retries even when
+    // non-streaming is selected, so the same request is not submitted twice here.
     const streamAstra = process.env.SFX_ASTRA_STREAM === "1";
-     return withOutboundData('visual-frames',()=>config.wireApi==='responses'?this.responses(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra):this.chatCompletions(config,prompt,images,signal,tiled?undefined:labels,adaptive && streamAstra),frames);
+    return withOutboundData('visual-frames',()=>config.wireApi==='responses'
+      ?this.responses(config,prompt,images,signal,pageLabels,adaptive&&streamAstra,adaptive)
+      :this.chatCompletions(config,prompt,images,signal,pageLabels,adaptive&&streamAstra,adaptive),frames);
   }
 
   private headers(config: CcSwitchConfig): Record<string, string> {
@@ -113,20 +141,20 @@ ${CONTACT_ANALYSIS_PROMPT}\n用户制作简报（必须遵从）：${creativeCon
     return headers;
   }
 
-  private async responses(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
+  private async responses(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: PageLabels, stream=false, retryManaged=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/responses`, {
       method: "POST", headers: this.headers(config), signal,
-      body: JSON.stringify({ model: config.model, ...(adaptive?{stream:true}:{}), ...(isAstra(config.model)?{max_completion_tokens:astraCompletionTokens(prompt)}:{}), reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "input_text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "input_image", image_url }] : [{ type: "input_image", image_url }])] }], temperature: 0.1 })
-    }, "video-timing", config.model, adaptive);
+      body: JSON.stringify({ model: config.model, ...(stream?{stream:true}:{}), ...(isAstra(config.model)?{max_completion_tokens:astraCompletionTokens(prompt)}:{}), reasoning: { effort: config.reasoningEffort || "high" }, input: [{ role: "user", content: [{ type: "input_text", text: prompt }, ...responsesImageParts(images,labels)] }], temperature: 0.1 })
+    }, "video-timing", config.model, retryManaged);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
   }
 
-  private async chatCompletions(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: number[], adaptive=false): Promise<string> {
+  private async chatCompletions(config: CcSwitchConfig, prompt: string, images: string[], signal?: AbortSignal, labels?: PageLabels, stream=false, retryManaged=false): Promise<string> {
     const { response, body } = await modelJson(`${config.baseUrl.replace(/\/$/, "")}/chat/completions`, {
       method: "POST", headers: this.headers(config), signal,
-      body: JSON.stringify({ model: config.model, ...(adaptive ? { stream: true } : {}), ...(isAstra(config.model)?{max_completion_tokens:astraCompletionTokens(prompt)}:{}), reasoning_effort: config.reasoningEffort || "high", temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...images.flatMap((image_url, i) => labels ? [{ type: "text", text: `ABSOLUTE TIME ${labels[i].toFixed(3)} seconds` }, { type: "image_url", image_url: { url: image_url } }] : [{ type: "image_url", image_url: { url: image_url } }])] }] })
-    }, "video-timing", config.model, adaptive);
+      body: JSON.stringify({ model: config.model, ...(stream ? { stream: true } : {}), ...(isAstra(config.model)?{max_completion_tokens:astraCompletionTokens(prompt)}:{}), reasoning_effort: config.reasoningEffort || "high", temperature: 0.1, messages: [{ role: "user", content: [{ type: "text", text: prompt }, ...chatImageParts(images,labels)] }] })
+    }, "video-timing", config.model, retryManaged);
     if (!response.ok) throw modelGatewayError(`${config.model} 画面分析 `,body,response.status,response.headers);
     return modelAnswerText(body);
   }
