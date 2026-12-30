@@ -77,7 +77,7 @@ export class AdaptiveAnalysis {
     return result;
   }
   get adjustments(){return this.steps.filter(s=>s.status==='调整').length;}
-  async run<T>(stage:string,frames:Scene[],work:(images:Scene[],attempt:number)=>Promise<T>,options:{split?:(attempt:number)=>Promise<T>;preserveDensity?:boolean}={},attempt=0,networkRetries=0):Promise<T>{
+  async run<T>(stage:string,frames:Scene[],work:(images:Scene[],attempt:number)=>Promise<T>,options:{split?:(attempt:number)=>Promise<T>;preserveDensity?:boolean;maxRecoveryFrames?:number}={},attempt=0,networkRetries=0):Promise<T>{
     await taskCheckpoint();this.signal?.throwIfAborted();
     if(!frames.length)throw new Error(`${stage}未取得有效画面`);
     const step={stage,frames:frames.length,start:frames[0].start,last:frames.at(-1)!.start,attempt,status:'分析中'};
@@ -92,10 +92,26 @@ export class AdaptiveAnalysis {
     }catch(error){
       step.status='失败';await save();
       const split=options.split&&frames.length>8&&(!(error instanceof GatewayFailure)||error.status===413||error.code==='context_length_exceeded'||frames.length>48)?options.split:undefined;
-      const next=options.preserveDensity||options.split&&!split?frames:spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
       const transient=error instanceof GatewayFailure&&[408,429,502,503,504].includes(error.status);
       const budget=transient&&!split?networkRetries:attempt;
-      await prepareRecovery(error,budget,split?`拆分${stage}，分别核对`:`${next===frames?'重试':'重新组织'}${stage}（${next.length} 帧）`,m=>this.progress(`AI ${m}`),this.signal);
+      // Keep the first retry identical so a transient gateway hiccup does not
+      // change the model's evidence. If it fails again, reduce only the number
+      // of visual evidence frames while keeping the complete absolute timeline.
+      // This is transport recovery, never semantic time segmentation.
+      const degrade=Boolean(options.preserveDensity&&transient&&!split&&networkRetries>=1&&frames.length>(options.maxRecoveryFrames??96));
+      const recoveryLimit=Math.max(48,Math.min(options.maxRecoveryFrames??96,Math.ceil(frames.length*.55)));
+      const next=degrade
+        ? spreadFrames(frames,recoveryLimit)
+        : options.preserveDensity||options.split&&!split
+          ? frames
+          : spreadFrames(frames,Math.max(2,Math.ceil(frames.length/2)));
+      const end=frames.at(-1)!.start.toFixed(3);
+      const label=split
+        ? `拆分${stage}，分别核对`
+        : degrade
+          ? `整片视觉证据降采样重试${stage}（${next.length} 帧，仍覆盖 0–${end} 秒）`
+          : `${next===frames?'重试':'重新组织'}${stage}（${next.length} 帧）`;
+      await prepareRecovery(error,budget,label,m=>this.progress(`AI ${m}`),this.signal);
       step.status='调整';await save();
       if(split)return split(attempt+1);
       return this.run(stage,next,work,options,transient?attempt:attempt+1,transient?networkRetries+1:networkRetries);
